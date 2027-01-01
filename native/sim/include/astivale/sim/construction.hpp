@@ -41,6 +41,10 @@ struct ConstructionRow {
   int64_t units_total = 0;
   int64_t units_done = 0;
   int64_t milli_progress = 0;  // 0..999 while queued
+  // ADR 0021 slice 2b: placement cell marker, -1/-1 =
+  // unplaced (district-wide build); else both 0..63.
+  int64_t cell_x = -1;
+  int64_t cell_z = -1;
 };
 struct ConstructionCompletion {
   uint64_t id = 0;
@@ -48,6 +52,8 @@ struct ConstructionCompletion {
   int kind = 0;
   int64_t units = 0;  // completed this month
   bool finished = false;
+  int64_t cell_x = -1;
+  int64_t cell_z = -1;
 };
 struct ConstructionCancel {
   bool applied = false;
@@ -55,6 +61,8 @@ struct ConstructionCancel {
   int kind = 0;
   int64_t units_done = 0;   // already landed, stays built
   int64_t units_unbuilt = 0;
+  int64_t cell_x = -1;
+  int64_t cell_z = -1;
 };
 struct ConstructionAdvance {
   std::vector<ConstructionCompletion> completions;
@@ -83,6 +91,10 @@ struct ConstructionQueue {
         return false;
       if (r.milli_progress < 0 || r.milli_progress > 999)
         return false;
+      const bool unplaced = r.cell_x == -1 && r.cell_z == -1;
+      const bool placed = r.cell_x >= 0 && r.cell_x < 64 &&
+                          r.cell_z >= 0 && r.cell_z < 64;
+      if (!unplaced && !placed) return false;
       // units_done must be the floored progress share.
       if (r.units_done !=
           r.units_total * r.milli_progress / 1000)
@@ -93,16 +105,23 @@ struct ConstructionQueue {
   // Returns the new row id, or 0 when rejected (hostile
   // input or broken queue); rejection mutates nothing.
   uint64_t enqueue(int64_t district, int kind,
-                   int64_t units) {
+                   int64_t units, int64_t cell_x = -1,
+                   int64_t cell_z = -1) {
     if (!invariants_hold()) return 0;
     if (district < 0 || kind < 0 || kind > 11 || units <= 0 ||
         units > kMaxQueuedUnits)
       return 0;
+    const bool unplaced = cell_x == -1 && cell_z == -1;
+    const bool placed = cell_x >= 0 && cell_x < 64 &&
+                        cell_z >= 0 && cell_z < 64;
+    if (!unplaced && !placed) return 0;
     ConstructionRow r;
     r.id = next_id++;
     r.district = district;
     r.kind = kind;
     r.units_total = units;
+    r.cell_x = cell_x;
+    r.cell_z = cell_z;
     rows.push_back(r);
     return r.id;
   }
@@ -117,6 +136,8 @@ struct ConstructionQueue {
       h = core::hash_mix(h, static_cast<uint64_t>(r.units_done));
       h = core::hash_mix(
           h, static_cast<uint64_t>(r.milli_progress));
+      // cell_x/cell_z enter the hash with AVCQ v2 in
+      // snapshot v17 (ADR 0021 slice 2b-ii).
     }
     return h;
   }
@@ -150,6 +171,8 @@ struct ConstructionQueue {
       out.units_done = rows[i].units_done;
       out.units_unbuilt =
           rows[i].units_total - rows[i].units_done;
+      out.cell_x = rows[i].cell_x;
+      out.cell_z = rows[i].cell_z;
       rows.erase(rows.begin() + static_cast<long>(i));
       return out;
     }
@@ -176,6 +199,8 @@ struct ConstructionQueue {
       c.kind = r.kind;
       c.units = done_now;
       c.finished = finished;
+      c.cell_x = r.cell_x;
+      c.cell_z = r.cell_z;
       out.completions.push_back(c);
       out.units_completed += done_now;
       if (!c.finished) kept.push_back(r);

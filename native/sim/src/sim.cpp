@@ -78,6 +78,10 @@ void Sim::tick() {
             construction_.cancel(
                 static_cast<uint64_t>(c.amount));
         if (!cancelled.applied) break;
+        if (cancelled.cell_x >= 0)
+          placement_.release_reserved(cancelled.district,
+                                      cancelled.cell_x,
+                                      cancelled.cell_z);
         const int64_t refund = cancellation_refund(
             cancelled.kind, cancelled.units_unbuilt);
         __int128 balance =
@@ -199,9 +203,26 @@ void Sim::tick() {
                                   0, 0, 0, 0};
             break;
           }
-          const uint64_t row_id =
-              construction_.enqueue(c.district, kind, q.built);
+          // ADR 0021 slice 2b: a placed build reserves its
+          // cell before enqueue; occupied/reserved/invalid
+          // cell fails closed with no spend. Unplaced
+          // (cell -1/-1) keeps district-wide behaviour.
+          const bool placed =
+              c.cell_x >= 0 || c.cell_z >= 0;
+          if (placed &&
+              (!ensure_placement(c.district) ||
+               !placement_.reserve(c.district, c.cell_x,
+                                   c.cell_z))) {
+            last_construction_ = {c.type, c.district, c.amount,
+                                  0, 0, 0, 0};
+            break;
+          }
+          const uint64_t row_id = construction_.enqueue(
+              c.district, kind, q.built, c.cell_x, c.cell_z);
           if (row_id == 0) {
+            if (placed)
+              placement_.release_reserved(c.district, c.cell_x,
+                                          c.cell_z);
             last_construction_ = {c.type, c.district, c.amount,
                                   0, 0, 0, 0};
             break;
@@ -292,6 +313,9 @@ void Sim::tick() {
       if (adv.applied)
         for (const ConstructionCompletion& done :
              adv.completions) {
+          if (done.finished && done.cell_x >= 0)
+            placement_.complete(done.district, done.cell_x,
+                                done.cell_z);
           if (done.units <= 0) continue;
           size_t idx = districts_.find(
               static_cast<int32_t>(done.district));
@@ -784,6 +808,9 @@ uint64_t Sim::state_hash() const {
       h, static_cast<uint64_t>(property_tax_milli_per_home_));
   h = core::hash_mix(h, construction_.state_hash());
   h = core::hash_mix(h, zoning_.state_hash());
+  // Placement enters the hash with snapshot v17 (ADR 0021
+  // slice 2b-ii); v16 cannot carry it and the shell does
+  // not expose placed builds before then.
   return h;
 }
 

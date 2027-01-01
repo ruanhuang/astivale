@@ -1,8 +1,15 @@
 # ADR 0021: Cell-level placement (design)
 
-Status: slice 1 pushed 2027-01-02 in commit 9ed510a
-(CI run 53192813180, host green at write time);
-slice 2a AVPL codec written locally, pending CI.
+Status: slices 1+2a pushed (9ed510a, a1d938e; CI runs
+53192813180, 53194632191 all success incl. emulator).
+Slice 2b-i wiring written locally 2027-01-02: Command
+cell_x/cell_z, reserve at enqueue / occupied on finish /
+release on cancel, fail-closed occupied+invalid cells,
+Sim placement grid + restore param. Hash + save coverage
+deferred to slice 2b-ii (snapshot v17 AVPL + AVCQ v2
+cell fields + hash mixes) because v16 cannot carry
+placement; the shell does not expose placed builds
+before 2b-ii, so no save can contain placement yet.
 
 Today player tools apply district-wide (ADR 0018): tap
 selects a district, Apply adds capacity to the whole
@@ -23,7 +30,11 @@ Slices:
   (24 B header + 512 B/district occupancy words, exact
   length/total/hash fail-closed) + from_words restore,
   ready for snapshot v17.
-- Slice 2b: tool application at a tapped cell: validated
+- Slice 2b-i (done locally): sim wiring below.
+  Slice 2b-ii: snapshot v17 (AVPL append, AVCQ v2 cell
+  fields, placement+cell in determinism hash, v16
+  migration empty grid after pre-placement hash check).
+  Tool application at a tapped cell: validated
   cell + tool -> construction queue entry for that
   district (existing costs/queue). One placement per cell
   [GT]: the cell is RESERVED at enqueue (second placement

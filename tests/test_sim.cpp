@@ -3393,6 +3393,74 @@ int main() {
     assert(pal.rejected_count() == 1);
     std::printf("tool palette ok entries=18 steps=5\n");
   }
+
+  // ADR 0021 slice 2b: placed build reserves its cell,
+  // second placement on it fails closed with no spend,
+  // completion marks occupied, cancel frees reservation.
+  {
+    sim::Sim placed(42);
+    const int64_t treasury0 = placed.treasury();
+    sim::Command build{1, sim::CommandType::kBuildHomes,
+                       100, 0, 3, 4};
+    placed.enqueue(build);
+    placed.tick();
+    assert(placed.placement().reserved(0, 3, 4));
+    assert(!placed.placement().occupied(0, 3, 4));
+    assert(placed.queued_units() == 100);
+    assert(placed.treasury() == treasury0 - 400);
+    // Same cell again: rejected, no spend, no queue growth.
+    placed.enqueue(build);
+    placed.tick();
+    assert(placed.last_construction().queued == 0);
+    assert(placed.queued_units() == 100);
+    assert(placed.treasury() == treasury0 - 400);
+    // Invalid cell fails closed too.
+    sim::Command bad{3, sim::CommandType::kBuildHomes,
+                     100, 0, 64, 0};
+    placed.enqueue(bad);
+    placed.tick();
+    assert(placed.queued_units() == 100);
+    assert(placed.treasury() == treasury0 - 400);
+    // Two monthly advances finish homes (build_months 2).
+    while (placed.tick_count() < 7200) placed.tick();
+    assert(placed.homes() == 100);
+    assert(placed.placement().occupied(0, 3, 4));
+    assert(!placed.placement().reserved(0, 3, 4));
+    assert(placed.placement().total_occupied() == 1);
+    // Occupied cell rejects a new placement.
+    sim::Command again{7201, sim::CommandType::kAddJobs,
+                       50, 0, 3, 4};
+    placed.enqueue(again);
+    placed.tick();
+    assert(placed.last_construction().queued == 0);
+    assert(placed.queued_units() == 0);
+    // Cancel frees the reservation for reuse.
+    sim::Sim cancelled(7);
+    sim::Command b2{1, sim::CommandType::kBuildHomes,
+                    100, 0, 10, 11};
+    cancelled.enqueue(b2);
+    cancelled.tick();
+    assert(cancelled.placement().reserved(0, 10, 11));
+    const uint64_t row_id =
+        cancelled.construction_queue().rows[0].id;
+    sim::Command cancel{2, sim::CommandType::kCancelConstruction,
+                        static_cast<int64_t>(row_id), 0};
+    cancelled.enqueue(cancel);
+    cancelled.tick();
+    assert(!cancelled.placement().reserved(0, 10, 11));
+    assert(cancelled.placement().total_reserved() == 0);
+    assert(cancelled.queued_units() == 0);
+    // Unplaced district-wide build leaves grid empty.
+    sim::Sim plain(9);
+    sim::Command b3{1, sim::CommandType::kBuildHomes,
+                    100, 0};
+    plain.enqueue(b3);
+    plain.tick();
+    assert(plain.queued_units() == 100);
+    assert(plain.placement().district_count() == 0);
+    std::printf("placement wiring ok reserved->occupied "
+                "cancel-frees fail-closed\n");
+  }
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }
