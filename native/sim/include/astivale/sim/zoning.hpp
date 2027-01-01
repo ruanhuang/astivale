@@ -1,6 +1,9 @@
 #pragma once
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <vector>
+#include "astivale/core/fixed.hpp"
 
 namespace astivale::sim {
 
@@ -119,5 +122,67 @@ inline ZoneQuote zone_quote(int use, int64_t requested,
   q.fully_funded = q.zoned == requested;
   return q;
 }
+
+// Zoned ceilings as Sim state (ADR 0009 slice 2): one row
+// per zoned district, insertion order, unique district ids.
+// A district with no row has ceiling 0 for every use (direct
+// builds still work; zoning only adds development). Hostile
+// rows fail invariants; restore drops a broken table whole.
+struct ZoningRow {
+  int32_t district = 0;
+  std::array<int64_t, kZoneUses> ceilings{};
+};
+struct ZoningTable {
+  std::vector<ZoningRow> rows;
+  bool invariants_hold() const {
+    for (size_t i = 0; i < rows.size(); ++i) {
+      if (rows[i].district < 0) return false;
+      for (int u = 0; u < kZoneUses; ++u)
+        if (rows[i].ceilings[u] < 0 ||
+            rows[i].ceilings[u] > kMaxZonedUnits)
+          return false;
+      for (size_t j = i + 1; j < rows.size(); ++j)
+        if (rows[j].district == rows[i].district) return false;
+    }
+    return true;
+  }
+  size_t find(int32_t district) const {
+    for (size_t i = 0; i < rows.size(); ++i)
+      if (rows[i].district == district) return i;
+    return rows.size();
+  }
+  // Find or append (append order is command order).
+  size_t ensure(int32_t district) {
+    const size_t i = find(district);
+    if (i < rows.size()) return i;
+    rows.push_back(ZoningRow{district, {}});
+    return rows.size() - 1;
+  }
+  std::array<int64_t, kZoneUses> ceilings_of(
+      int32_t district) const {
+    const size_t i = find(district);
+    return i < rows.size() ? rows[i].ceilings
+                           : std::array<int64_t, kZoneUses>{};
+  }
+  int64_t total_ceiling(int use) const {
+    __int128 t = 0;
+    if (use >= 0 && use < kZoneUses)
+      for (const auto& r : rows) t += r.ceilings[use];
+    return t > INT64_MAX ? INT64_MAX : static_cast<int64_t>(t);
+  }
+  uint64_t state_hash() const {
+    uint64_t h = core::kHashSeed;
+    h = core::hash_mix(h, rows.size());
+    for (const auto& r : rows) {
+      h = core::hash_mix(
+          h, static_cast<uint64_t>(
+                 static_cast<uint32_t>(r.district)));
+      for (int u = 0; u < kZoneUses; ++u)
+        h = core::hash_mix(
+            h, static_cast<uint64_t>(r.ceilings[u]));
+    }
+    return h;
+  }
+};
 
 }  // namespace astivale::sim

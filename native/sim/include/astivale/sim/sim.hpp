@@ -6,6 +6,7 @@
 #include "astivale/sim/budget.hpp"
 #include "astivale/sim/cohorts.hpp"
 #include "astivale/sim/construction.hpp"
+#include "astivale/sim/zoning.hpp"
 
 namespace astivale::sim {
 
@@ -40,6 +41,14 @@ enum class CommandType : uint32_t {
   // Cancel a queued build (ADR 0008 slice 3): amount is the
   // construction row id; refund 3/4 of unbuilt cost.
   kCancelConstruction = 20,
+  // Zone land (ADR 0009 slice 2): amount is the target
+  // ceiling for that use in the district, clamped to
+  // [0, kMaxZonedUnits]; raising a ceiling costs treasury
+  // per added unit (partial when unaffordable), lowering
+  // is free and never evicts built capacity (slice 3).
+  kZoneResidential = 21,
+  kZoneCommercial = 22,
+  kZoneCivic = 23,
 };
 
 struct Command {
@@ -63,7 +72,8 @@ class Sim {
                      DistrictTable districts, int64_t treasury = 0,
                      int64_t income_tax_per_mille = 100,
                      int64_t property_tax_milli_per_home = 1000,
-                     ConstructionQueue construction = {}) {
+                     ConstructionQueue construction = {},
+                     ZoningTable zoning = {}) {
     Sim sim(seed);
     sim.tick_ = tick;
     sim.cohorts_ = std::move(cohorts);
@@ -83,6 +93,8 @@ class Sim {
                : property_tax_milli_per_home);
     if (construction.invariants_hold())
       sim.construction_ = std::move(construction);
+    if (zoning.invariants_hold())
+      sim.zoning_ = std::move(zoning);
     return sim;
   }
   // Scalar restore: pre-v5 snapshot migration path only
@@ -104,8 +116,18 @@ class Sim {
     districts.transport_capacity[0] =
         nonneg(services.transport_capacity);
     districts.green_capacity[0] = nonneg(services.green_capacity);
+    ZoningTable zoning;
+    zoning.rows.push_back(
+        {0, {districts.homes[0] > kMaxZonedUnits
+                 ? kMaxZonedUnits
+                 : districts.homes[0],
+             districts.jobs[0] > kMaxZonedUnits
+                 ? kMaxZonedUnits
+                 : districts.jobs[0],
+             0}});
     return restore(seed, tick, std::move(cohorts),
-                   std::move(districts));
+                   std::move(districts), 0, 100, 1000,
+                   ConstructionQueue{}, std::move(zoning));
   }
   // Scalar restore: v1 snapshot migration path only (synthesises the
   // founding cohort; see snapshot.hpp decode).
@@ -137,6 +159,8 @@ class Sim {
   int64_t queued_units() const {
     return construction_.queued_units();
   }
+  // Zoned ceilings per district/use (ADR 0009 slice 2).
+  const ZoningTable& zoning() const { return zoning_; }
   int64_t employed() const {
     int64_t t = 0;
     for (int64_t v : cohorts_.employed) t += v;
@@ -183,6 +207,7 @@ class Sim {
   CohortTable cohorts_;
   DistrictTable districts_;  // homes/jobs/services per district
   ConstructionQueue construction_;
+  ZoningTable zoning_;
   int64_t treasury_ = kFoundingTreasury;
   int64_t income_tax_per_mille_ = 100;
   int64_t property_tax_milli_per_home_ = 1000;

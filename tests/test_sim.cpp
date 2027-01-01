@@ -1780,6 +1780,62 @@ int main() {
                 (long long)hi[2], (long long)lo[0],
                 (long long)lo[1], (long long)lo[2]);
   }
+  {
+    // ADR 0009 slice 2: zone commands cost treasury, partial
+    // when unaffordable; monthly development enqueues
+    // construction (never instant, never above ceiling);
+    // lowering a ceiling is free and evicts nothing.
+    sim::Sim z(7);
+    z.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
+    z.enqueue({1, sim::CommandType::kZoneResidential, 10000, 0});
+    z.enqueue({1, sim::CommandType::kZoneCommercial, 5000, 0});
+    z.enqueue({1, sim::CommandType::kZoneCivic, 7000, 0});
+    const int64_t treasury0 = z.treasury();
+    for (int i = 0; i < 3600; ++i) z.tick();  // month 1
+    // Zoning fees: 10000*1 + 5000*1 + 7000*2 = 29000.
+    assert(z.zoning().ceilings_of(0)[0] == 10000);
+    assert(z.zoning().ceilings_of(0)[2] == 7000);
+    assert(z.queued_units() > 0);       // development queued
+    assert(z.homes() == 0);             // not instant
+    const int64_t queued1 = z.queued_units();
+    for (int i = 0; i < 3600 * 11; ++i) z.tick();
+    // After a year homes landed but never above ceiling,
+    // built+queued still bounded by ceiling per use.
+    assert(z.homes() > 0 && z.homes() <= 10000);
+    int64_t qh = 0, qj = 0;
+    for (const auto& r : z.construction_queue().rows) {
+      if (r.kind == 0) qh += r.units_total - r.units_done;
+      if (r.kind == 1) qj += r.units_total - r.units_done;
+    }
+    assert(z.homes() + qh <= 10000);
+    assert(z.jobs() + qj <= 5000);
+    assert(z.services().food_capacity > 0);  // civic split
+    std::printf("zoning slice2 queued1=%lld homes12=%lld "
+                "jobs12=%lld treasury_delta=%lld\n",
+                (long long)queued1, (long long)z.homes(),
+                (long long)z.jobs(),
+                (long long)(z.treasury() - treasury0));
+    // Partial zoning when unaffordable + free dezone.
+    sim::Sim poor = sim::Sim::restore(
+        7, 0, sim::CohortTable{}, sim::DistrictTable{},
+        /*treasury=*/300, 100, 1000);
+    poor.enqueue({1, sim::CommandType::kZoneCivic, 1000, 3});
+    poor.tick();
+    assert(poor.zoning().ceilings_of(3)[2] == 150);  // 300/2
+    assert(poor.treasury() == 0);
+    assert(poor.last_construction().built == 150 &&
+           poor.last_construction().spent == 300);
+    poor.enqueue({2, sim::CommandType::kZoneCivic, 10, 3});
+    poor.tick();
+    assert(poor.zoning().ceilings_of(3)[2] == 10);
+    assert(poor.treasury() == 0);  // lowering free
+    // Hostile: negative district / huge target clamped.
+    sim::Sim hostile(7);
+    hostile.enqueue({1, sim::CommandType::kZoneResidential,
+                     INT64_MAX, -1});
+    hostile.tick();
+    assert(hostile.zoning().rows.empty());
+  }
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }

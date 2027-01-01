@@ -133,16 +133,24 @@ extern "C" void android_main(struct android_app* app) {
     districts.transport_capacity[i] = cap;
     districts.green_capacity[i] = cap;
   }
+  // Founding zoning (ADR 0009 slice 2): district 0 zoned
+  // above built (1200 homes / 400 jobs / 7000 civic vs
+  // 800/240/5600 built) so the first month develops queued
+  // construction -- smoke log evidence queued>0.
+  astivale::sim::ZoningTable zoning;
+  zoning.rows.push_back({0, {1200, 400, 7000}});
+  zoning.rows.push_back({1, {200, 60, 1400}});
   astivale::sim::Sim sim = astivale::sim::Sim::restore(
       42, 0, cohorts, districts,
-      astivale::sim::kFoundingTreasury - 51800, 100, 1000);
+      astivale::sim::kFoundingTreasury - 51800, 100, 1000,
+      astivale::sim::ConstructionQueue{}, zoning);
   // One game month so the monthly step assigns employment; the
   // log line is the emulator smoke's sim evidence.
   for (int i = 0; i < 3600; ++i) sim.tick();
   LOGI("astivale shell up: pop=%lld homes=%lld jobs=%lld "
        "employed=%lld income=%lld services=%lld/%lld/%lld "
        "treasury=%lld tax_pm=%lld prop_milli=%lld "
-       "budget_net=%lld queued=%lld hash=%016llx",
+       "budget_net=%lld queued=%lld zoned=%lld/%lld/%lld hash=%016llx",
        static_cast<long long>(sim.population()),
        static_cast<long long>(sim.homes()),
        static_cast<long long>(sim.jobs()),
@@ -157,6 +165,9 @@ extern "C" void android_main(struct android_app* app) {
            sim.property_tax_milli_per_home()),
        static_cast<long long>(sim.last_budget().net),
        static_cast<long long>(sim.queued_units()),
+       static_cast<long long>(sim.zoning().total_ceiling(0)),
+       static_cast<long long>(sim.zoning().total_ceiling(1)),
+       static_cast<long long>(sim.zoning().total_ceiling(2)),
        static_cast<unsigned long long>(sim.state_hash()));
   // Per-district evidence line for the emulator smoke logcat:
   // id:residents/employed/unemployed/utility_milli/worst_tier/dependency_per_mille/worst_staffing/worst_effective_tier/worst_condition/queued_units.

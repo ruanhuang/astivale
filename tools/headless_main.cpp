@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
         std::move(snap.districts), snap.treasury,
         snap.income_tax_per_mille,
         snap.property_tax_milli_per_home,
-        std::move(snap.construction));
+        std::move(snap.construction), std::move(snap.zoning));
     // Re-enqueue only commands still in the future at snapshot time.
     for (const auto& c : commands)
       if (c.tick > snap.tick) sim.enqueue(c);

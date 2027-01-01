@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
   Sim city = Sim::restore(42, 3600 * 12, a, districts);
   auto full = encode_snapshot(snapshot_of(city, 42));
   Snapshot back;
-  if (full.empty() || full[4] != 11 ||
+  if (full.empty() || full[4] != 12 ||
       !decode_snapshot(full.data(), full.size(), &back) ||
       back.homes != 400000 || back.jobs != 448000 ||
       back.districts.size() != 64 ||

@@ -1,6 +1,11 @@
 # ADR 0009: Land-use zoning (design)
 
-Status: slice 1 pure core written locally 2027-01-01
+Status: slices 1-2 implemented 2027-01-01 (slice 2: zone
+commands 21-23, ceilings in Sim + snapshot v12 AVZN,
+monthly development enqueues construction; demand
+600+utility_delta/2 [GT], civic split across services;
+zone 10000/5000/7000 -> homes 2313/jobs 1154 in 12 months).
+Slice 1 pure core:
 (native/sim/include/astivale/sim/zoning.hpp; A/B 12 months
 utility 900 develops 5917/2957/1181 of 10000/5000/2000
 ceilings vs utility 100 develops 914/454/178; exact

@@ -92,6 +92,48 @@ void Sim::tick() {
             -cancelled.units_unbuilt};
         break;
       }
+      case CommandType::kZoneResidential:
+      case CommandType::kZoneCommercial:
+      case CommandType::kZoneCivic: {
+        // ADR 0009 slice 2: amount = target ceiling. Raising
+        // costs zone_unit_cost per added unit, partial when
+        // unaffordable (exact spend, never deficit); lowering
+        // is free, built capacity stays (abandonment slice 3).
+        // A zero-affordable raise creates no rows.
+        if (c.district < 0) break;
+        const int use = static_cast<int>(c.type) -
+                        static_cast<int>(
+                            CommandType::kZoneResidential);
+        const int64_t target =
+            c.amount < 0 ? 0
+            : (c.amount > kMaxZonedUnits ? kMaxZonedUnits
+                                         : c.amount);
+        const int64_t current =
+            zoning_.ceilings_of(c.district)[use];
+        if (target == current) break;
+        if (target < current) {
+          zoning_.rows[zoning_.ensure(c.district)]
+              .ceilings[use] = target;
+          last_construction_ = {c.type, c.district, target,
+                                target - current, 0, 0, 0};
+          break;
+        }
+        const ZoneQuote q =
+            zone_quote(use, target - current, treasury_);
+        if (q.zoned == 0) {
+          last_construction_ = {c.type, c.district, target,
+                                0, 0, 0, 0};
+          break;
+        }
+        treasury_ -= q.spent;
+        zoning_.rows[zoning_.ensure(c.district)]
+            .ceilings[use] = current + q.zoned;
+        if (districts_.find(c.district) == districts_.size())
+          districts_.append_row(c.district);
+        last_construction_ = {c.type, c.district, target,
+                              q.zoned, q.spent, 0, 0};
+        break;
+      }
       case CommandType::kAddResidents: {
         // Residents join the first cohort of the target district;
         // a new district appends one cohort (append order is
@@ -386,6 +428,81 @@ void Sim::tick() {
                          utility_delta,
                          /*base_out_per_mille=*/20,
                          /*rho_per_mille=*/100);
+      // Zoning development (ADR 0009 slice 2): demand is the
+      // same readable utility that drives migration, mapped
+      // to [0,1000] milli; an empty zoned district still has
+      // founding demand 500 [GT] so first homes can appear.
+      // Developed units enqueue construction rows (ADR 0008)
+      // and land over build_months; the zoning fee is the
+      // only treasury cost (development itself is private /
+      // municipal auto-build [GT], revisit with playtest).
+      // Civic units split equally across the seven services
+      // (largest remainder, fixed order). Built+queued counts
+      // against the ceiling, so development never overshoots.
+      {
+        const std::array<int64_t, kZoneUses> ceilings =
+            zoning_.ceilings_of(d);
+        if (ceilings[0] > 0 || ceilings[1] > 0 ||
+            ceilings[2] > 0) {
+          const DistrictServices built_svc = d_services;
+          const int64_t civic_built =
+              built_svc.food_capacity +
+              built_svc.health_capacity +
+              built_svc.education_capacity +
+              built_svc.leisure_capacity +
+              built_svc.safety_capacity +
+              built_svc.transport_capacity +
+              built_svc.green_capacity;
+          std::array<int64_t, kZoneUses> built = {
+              d_homes, d_jobs, civic_built};
+          std::array<int64_t, kZoneUses> queued = {0, 0, 0};
+          for (const ConstructionRow& r : construction_.rows) {
+            if (r.district != d) continue;
+            const int64_t unbuilt =
+                r.units_total - r.units_done;
+            if (r.kind == 0) queued[0] += unbuilt;
+            else if (r.kind == 1) queued[1] += unbuilt;
+            else queued[2] += unbuilt;
+          }
+          // Built/queued can exceed the zoning cap via direct
+          // builds; clamp into the pure core's valid range
+          // (gap is then zero, never negative development).
+          for (int u = 0; u < kZoneUses; ++u) {
+            if (built[u] > kMaxZonedUnits)
+              built[u] = kMaxZonedUnits;
+            if (queued[u] > kMaxZonedUnits)
+              queued[u] = kMaxZonedUnits;
+          }
+          // Demand maps the migration utility delta (range
+          // about [-1000,750]) onto [0,1000] with a floor
+          // from the zoning itself: a zoned district with
+          // no homes yet reads low utility precisely
+          // because nothing is built, so raw utility would
+          // stall first development forever [GT].
+          int64_t demand = 600 + utility_delta / 2;
+          if (residents == 0 && demand < 500) demand = 500;
+          if (demand < 0) demand = 0;
+          if (demand > 1000) demand = 1000;
+          const ZoningMonth dev = zoning_develop_month(
+              ceilings, built, queued, demand);
+          if (dev.applied) {
+            if (dev.developed[0] > 0)
+              construction_.enqueue(d, 0, dev.developed[0]);
+            if (dev.developed[1] > 0)
+              construction_.enqueue(d, 1, dev.developed[1]);
+            if (dev.developed[2] > 0) {
+              const int64_t each = dev.developed[2] / 7;
+              const int64_t rem = dev.developed[2] % 7;
+              for (int svc = 0; svc < 7; ++svc) {
+                const int64_t units =
+                    each + (svc < rem ? 1 : 0);
+                if (units > 0)
+                  construction_.enqueue(d, 2 + svc, units);
+              }
+            }
+          }
+        }
+      }
     }
     // Employment follows workplaces (age-band participation,
     // ADR 0005 slice 2), commuting-aware per district:
@@ -423,6 +540,7 @@ uint64_t Sim::state_hash() const {
   h = core::hash_mix(
       h, static_cast<uint64_t>(property_tax_milli_per_home_));
   h = core::hash_mix(h, construction_.state_hash());
+  h = core::hash_mix(h, zoning_.state_hash());
   return h;
 }
 
