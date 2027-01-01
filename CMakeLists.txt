@@ -11,12 +11,55 @@ target_compile_options(astivale_sim PRIVATE -Wall -Wextra -fno-exceptions -fno-r
 if(ANDROID)
   # Phase 0 P6: GameActivity shell library (libastivale.so).
   find_package(game-activity REQUIRED CONFIG)
-  add_library(astivale SHARED native/platform/android_main.cpp)
+  # P3 shaders: compile GLSL -> SPIR-V with the NDK glslc at build
+  # time, embed as generated headers (no committed binaries).
+  find_program(ASTIVALE_GLSLC glslc
+    PATHS "${ANDROID_NDK}/shader-tools/${ANDROID_HOST_TAG}"
+          "$ENV{ANDROID_NDK_HOME}/shader-tools/linux-x86_64"
+    NO_DEFAULT_PATH)
+  if(NOT ASTIVALE_GLSLC)
+    # Fallback: any NDK installed under the SDK (CI layout).
+    file(GLOB ASTIVALE_GLSLC_CANDIDATES
+      "$ENV{ANDROID_HOME}/ndk/*/shader-tools/${ANDROID_HOST_TAG}/glslc"
+      "$ENV{ANDROID_SDK_ROOT}/ndk/*/shader-tools/${ANDROID_HOST_TAG}/glslc")
+    if(ASTIVALE_GLSLC_CANDIDATES)
+      list(GET ASTIVALE_GLSLC_CANDIDATES -1 ASTIVALE_GLSLC)
+    endif()
+  endif()
+  if(NOT ASTIVALE_GLSLC)
+    message(FATAL_ERROR "NDK glslc not found (ANDROID_NDK=${ANDROID_NDK})")
+  endif()
+  message(STATUS "Astivale glslc: ${ASTIVALE_GLSLC}")
+  set(ASTIVALE_SHADER_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated_shaders)
+  file(MAKE_DIRECTORY ${ASTIVALE_SHADER_DIR})
+  foreach(shader instanced_vert instanced_frag)
+    string(REPLACE "_" "." src_name ${shader})
+    add_custom_command(
+      OUTPUT ${ASTIVALE_SHADER_DIR}/${shader}_spv.h
+      COMMAND ${ASTIVALE_GLSLC} -O
+              ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${src_name}
+              -o ${ASTIVALE_SHADER_DIR}/${shader}.spv
+      COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/spv_to_header.py
+              ${ASTIVALE_SHADER_DIR}/${shader}.spv
+              ${ASTIVALE_SHADER_DIR}/${shader}_spv.h
+              ${shader}
+      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${src_name}
+              ${CMAKE_CURRENT_SOURCE_DIR}/tools/spv_to_header.py
+      COMMENT "glslc shaders/${src_name}")
+  endforeach()
+  add_library(astivale SHARED
+    native/platform/android_main.cpp
+    native/render/src/vulkan_renderer.cpp
+    ${ASTIVALE_SHADER_DIR}/instanced_vert_spv.h
+    ${ASTIVALE_SHADER_DIR}/instanced_frag_spv.h)
+  target_include_directories(astivale PRIVATE
+    native/render/include ${ASTIVALE_SHADER_DIR})
   target_link_libraries(astivale PRIVATE
     astivale_sim
     game-activity::game-activity_static
     android
-    log)
+    log
+    vulkan)
   # 16 KB page size is mandatory for native apps on Play.
   target_link_options(astivale PRIVATE
     "-Wl,-z,max-page-size=16384"
@@ -33,6 +76,10 @@ else()
   add_executable(astivale_determinism_tests tests/test_determinism.cpp)
   target_link_libraries(astivale_determinism_tests PRIVATE astivale_sim Threads::Threads)
   add_test(NAME astivale_determinism_tests COMMAND astivale_determinism_tests)
+  add_executable(astivale_scene_tests tests/test_scene.cpp)
+  target_include_directories(astivale_scene_tests PRIVATE
+    native/render/include)
+  add_test(NAME astivale_scene_tests COMMAND astivale_scene_tests)
   add_executable(astivale_bench_traffic bench/traffic_bench.cpp)
   add_test(NAME astivale_bench_traffic_quick
            COMMAND astivale_bench_traffic --quick)

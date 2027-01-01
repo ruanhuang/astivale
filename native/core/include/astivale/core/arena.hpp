@@ -21,7 +21,13 @@ class Arena {
 
   void* alloc(size_t bytes, size_t align = alignof(void*)) {
     if (!base_ || align == 0 || (align & (align - 1)) != 0) return nullptr;
-    size_t aligned = (used_ + align - 1) & ~(align - 1);
+    // Align the absolute address, not the offset: malloc only
+    // guarantees 16 B, so offset alignment breaks for align > 16
+    // whenever the base is not itself aligned (found 2027-01-01:
+    // ASan masked it, plain malloc exposed it).
+    uintptr_t cur = reinterpret_cast<uintptr_t>(base_ + used_);
+    uintptr_t aligned_addr = (cur + align - 1) & ~(uintptr_t)(align - 1);
+    size_t aligned = used_ + static_cast<size_t>(aligned_addr - cur);
     if (aligned > capacity_ || bytes > capacity_ - aligned) return nullptr;
     void* p = base_ + aligned;
     used_ = aligned + bytes;

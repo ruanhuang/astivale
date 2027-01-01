@@ -35,7 +35,7 @@ def main() -> int:
             continue
         checked += 1
         forbidden = list(RULES.get("/".join(rel.split("/")[:2]), ()))
-        if not rel.startswith("native/platform/"):
+        if not rel.startswith(("native/platform/", "native/render/")):
             forbidden += FORBIDDEN_EVERYWHERE_BUT_PLATFORM
         for lineno, line in enumerate(
             path.read_text(errors="replace").splitlines(), 1

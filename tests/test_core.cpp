@@ -19,6 +19,17 @@ int main() {
   assert(a && b);
   assert(reinterpret_cast<uintptr_t>(b) % 64 == 0);
   assert(arena.used() >= 164);
+  // Alignment sweep: absolute-address alignment for every power of
+  // two up to 256, from odd offsets (regression: offset-only
+  // alignment broke when malloc base was only 16 B aligned).
+  {
+    Arena sweep(65536);
+    for (size_t align = 8; align <= 256; align <<= 1) {
+      sweep.alloc(13);
+      void* p = sweep.alloc(32, align);
+      assert(p && reinterpret_cast<uintptr_t>(p) % align == 0);
+    }
+  }
   // Overflow is a clean nullptr, state unchanged.
   size_t before = arena.used();
   assert(arena.alloc(1 << 20) == nullptr);

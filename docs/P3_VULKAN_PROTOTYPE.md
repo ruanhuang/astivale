@@ -1,6 +1,9 @@
 # Phase 0 P3 — Vulkan instance scene prototype (design note)
 
-Status: design only, written 2027-01-01. No renderer code yet.
+Status: steps 1-2 written 2027-01-01 (shaders CI-verified in run
+53114269238; renderer + scene written locally, CI/device unverified
+until next push). Step 3 stats log to logcat is in the renderer;
+thermal status + instance-count intent extra still pending.
 Question (master plan 1.4): can a 12,000-20,000 instance city scene
 hold the tier-L frame budget (30 FPS) for 30 minutes without thermal
 collapse on a low-end phone? Only Nam's real phone can answer the
