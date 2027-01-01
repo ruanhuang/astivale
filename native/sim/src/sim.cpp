@@ -52,6 +52,15 @@ void Sim::tick() {
         homes_ = clamped_add(homes_, c.amount); break;
       case CommandType::kAddJobs:
         jobs_ = clamped_add(jobs_, c.amount); break;
+      case CommandType::kAddFoodCapacity:
+        services_.food_capacity =
+            clamped_add(services_.food_capacity, c.amount); break;
+      case CommandType::kAddHealthCapacity:
+        services_.health_capacity =
+            clamped_add(services_.health_capacity, c.amount); break;
+      case CommandType::kAddEducationCapacity:
+        services_.education_capacity =
+            clamped_add(services_.education_capacity, c.amount); break;
     }
   }
   pending_.swap(rest);
@@ -65,9 +74,9 @@ void Sim::tick() {
     // External migration (plan 11.4), per district. Utility
     // delta = (U_d - 500) + employment-opportunity term, where
     // U_d comes from district needs s_k (plan 11.3): housing is
-    // live (vacant share of capacity, 0 with no homes), the
-    // other seven needs stay neutral 500 until service coverage
-    // exists. Employment opportunity (jobs vs 60% participation,
+    // live (vacant share of capacity, 0 with no homes),
+    // food/health/education from service coverage, the other
+    // four needs neutral 500 until their systems exist. Employment opportunity (jobs vs 60% participation,
     // citywide until workplaces are per-district) maps to
     // [-500, 500] milliunits and stands in for the income part
     // of utility. Immigration scales with vacant capacity
@@ -87,11 +96,15 @@ void Sim::tick() {
                          : (delta > 500 ? 500
                                         : static_cast<int64_t>(delta));
     }
-    DistrictNeeds needs;
-    needs.housing = capacity > 0
+    // Food/health/education needs from live service coverage
+    // (citywide capacity vs total population until services are
+    // per-district; same coverage term for every district).
+    const int64_t housing_milli = capacity > 0
         ? static_cast<int64_t>(static_cast<__int128>(vacant) * 1000 /
                                capacity)
         : 0;
+    const DistrictNeeds needs =
+        needs_from_services(housing_milli, services_, pop);
     const int64_t utility_delta =
         pop == 0 && homes_ > 0
             ? 250  // new town with homes attracts settlers
@@ -137,6 +150,9 @@ uint64_t Sim::state_hash() const {
   h = core::hash_mix(h, tick_);
   h = core::hash_mix(h, static_cast<uint64_t>(homes_));
   h = core::hash_mix(h, static_cast<uint64_t>(jobs_));
+  h = core::hash_mix(h, static_cast<uint64_t>(services_.food_capacity));
+  h = core::hash_mix(h, static_cast<uint64_t>(services_.health_capacity));
+  h = core::hash_mix(h, static_cast<uint64_t>(services_.education_capacity));
   h = core::hash_mix(h, cohorts_.state_hash());
   return h;
 }

@@ -28,7 +28,12 @@ U_d = sum_k w_k * s_k over the eight plan 11.3 needs
 (housing 250, food 150, health/education 125, safety/transport
 100, leisure/environment 75 per mille). Housing s_k is live
 (vacant share of capacity, 0 with no homes); the other seven
-needs stay neutral 500 until service coverage exists.
+needs: food/health/education are live from service coverage
+(capacity in residents served at full coverage, commands
+kAddFood/Health/EducationCapacity, snapshot v4; coverage =
+min(1000, capacity*1000/population), citywide until services
+are per-district; empty city = 1000, no capacity = 0), the
+remaining four stay neutral 500 until their systems exist.
 Employment opportunity (jobs vs 60% participation, citywide
 until workplaces are per-district) maps to [-500, 500]
 milliunits and stands in for the income part of utility.
@@ -43,14 +48,16 @@ Observed host behaviour (seed 42): attractive district
 (delta +1000, 20k vacant) +9,820 / -90 in a month; unattractive
 (delta -1000) +180 / -4,910. Headless scenario (1000 homes,
 1500 jobs) equilibrates at pop ~2,500 of 3,000 capacity instead
-of pinning at the housing cap (per-district utility wiring,
-seed 42: 100k ticks pop 2514 hash b2ee00590c992977).
+of pinning at the housing cap. With placeholder service
+capacity 3000 each seeded, seed 42: 100k ticks pop 2710 hash
+e67207bfd5aaf803. A/B host test (2000 homes, 3000 jobs, 12
+months): no services pop 3596, full coverage pop 4173.
 
 ## Next
 
-- Live s_k from service coverage (food/health/education/...)
-  and per-district jobs/homes, replacing the neutral needs and
-  citywide employment term; per-group weights w_k(group).
+- Per-district services/jobs/homes, replacing the citywide
+  coverage and employment terms; live leisure/safety/
+  transport/environment s_k; per-group weights w_k(group).
 - Immigrant cohort split by age/income distribution via
   largest-remainder when cohort bands land (plan 11.4).
 - Tune rates against the Phase 3 vertical slice, not before.

@@ -11,6 +11,11 @@ enum class CommandType : uint32_t {
   kAddResidents = 1,
   kBuildHomes = 2,
   kAddJobs = 3,  // workplaces built/closed (amount may be negative)
+  // Service capacity built/closed, residents served at full
+  // coverage (plan 11.3 needs); amount may be negative.
+  kAddFoodCapacity = 4,
+  kAddHealthCapacity = 5,
+  kAddEducationCapacity = 6,
 };
 
 struct Command {
@@ -29,12 +34,17 @@ class Sim {
   explicit Sim(uint64_t seed) : seed_(seed) {}
   // Restore from a verified snapshot (save load).
   static Sim restore(uint64_t seed, uint64_t tick, CohortTable cohorts,
-                     int64_t homes, int64_t jobs = 0) {
+                     int64_t homes, int64_t jobs = 0,
+                     DistrictServices services = {}) {
     Sim sim(seed);
     sim.tick_ = tick;
     sim.cohorts_ = std::move(cohorts);
     sim.homes_ = homes > 0 ? homes : 0;
     sim.jobs_ = jobs > 0 ? jobs : 0;
+    auto nonneg = [](int64_t v) { return v > 0 ? v : int64_t{0}; };
+    sim.services_ = {nonneg(services.food_capacity),
+                     nonneg(services.health_capacity),
+                     nonneg(services.education_capacity)};
     return sim;
   }
   // Scalar restore: v1 snapshot migration path only (synthesises the
@@ -54,6 +64,7 @@ class Sim {
   int64_t population() const { return cohorts_.total_residents(); }
   int64_t homes() const { return homes_; }
   int64_t jobs() const { return jobs_; }
+  DistrictServices services() const { return services_; }
   int64_t employed() const {
     int64_t t = 0;
     for (int64_t v : cohorts_.employed) t += v;
@@ -74,6 +85,7 @@ class Sim {
   CohortTable cohorts_;
   int64_t homes_ = 0;
   int64_t jobs_ = 0;  // available workplaces; monthly step assigns
+  DistrictServices services_;  // citywide capacity until per-district
   std::vector<Command> pending_;
 };
 

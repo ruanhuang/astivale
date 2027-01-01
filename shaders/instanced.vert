@@ -15,12 +15,26 @@ layout(location = 0) out vec3 vNormal;
 layout(location = 1) out vec3 vColor;
 
 vec3 palette(uint seed) {
-    // Deterministic modern-city palette from the instance seed.
+    // Curated modern-city facades (muted, low saturation) picked
+    // by seed hash, with a slight per-building value variation.
+    // Random RGB read as confetti on the emulator screenshot;
+    // a fixed palette reads as a city and keeps the modern
+    // identity. Seed 7 is reserved for the ground slab.
+    if (seed == 7u) return vec3(0.36, 0.42, 0.38);
     uint h = seed * 2654435761u;
-    float r = float((h >> 16) & 255u) / 255.0;
-    float g = float((h >> 8) & 255u) / 255.0;
-    float b = float(h & 255u) / 255.0;
-    return mix(vec3(0.55, 0.58, 0.62), vec3(r, g, b), 0.35);
+    vec3 facades[8] = vec3[8](
+        vec3(0.82, 0.80, 0.76),  // warm white
+        vec3(0.76, 0.68, 0.56),  // sand
+        vec3(0.68, 0.48, 0.40),  // muted terracotta
+        vec3(0.46, 0.54, 0.62),  // slate blue
+        vec3(0.54, 0.62, 0.54),  // sage
+        vec3(0.62, 0.42, 0.38),  // brick
+        vec3(0.64, 0.66, 0.68),  // concrete
+        vec3(0.44, 0.58, 0.58)   // teal grey
+    );
+    vec3 base = facades[(h >> 24) & 7u];
+    float vary = 0.92 + float((h >> 16) & 31u) / 31.0 * 0.08;
+    return base * vary;
 }
 
 void main() {
@@ -28,4 +42,7 @@ void main() {
     gl_Position = cam.viewProj * vec4(world, 1.0);
     vNormal = inNormal;
     vColor = palette(instSeed);
+    // Roofs darker than facades so blocks read from above.
+    if (inNormal.y > 0.5 && instSeed != 7u)
+        vColor = mix(vColor, vec3(0.30, 0.31, 0.34), 0.45);
 }

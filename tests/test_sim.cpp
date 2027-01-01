@@ -441,6 +441,84 @@ int main() {
                 (long long)totals[0].residents,
                 (long long)totals[1].residents);
   }
+  // Service coverage -> needs s_k (plan 11.3): exact shares,
+  // saturation, empty district unpenalised, hostile clamps,
+  // utility monotonic in coverage.
+  {
+    assert(sim::service_coverage_milli(2000, 4000) == 500);
+    assert(sim::service_coverage_milli(4000, 4000) == 1000);
+    assert(sim::service_coverage_milli(999999, 10) == 1000);
+    assert(sim::service_coverage_milli(0, 4000) == 0);
+    assert(sim::service_coverage_milli(-5, 4000) == 0);
+    assert(sim::service_coverage_milli(0, 0) == 1000);
+    assert(sim::service_coverage_milli(100, -1) == 1000);
+    sim::DistrictServices none;
+    sim::DistrictNeeds bare =
+        sim::needs_from_services(500, none, 4000);
+    assert(bare.food == 0 && bare.health == 0 &&
+           bare.education == 0 && bare.leisure == 500);
+    sim::DistrictServices full{4000, 4000, 4000};
+    sim::DistrictNeeds served =
+        sim::needs_from_services(500, full, 4000);
+    assert(served.food == 1000 && served.health == 1000 &&
+           served.education == 1000);
+    assert(sim::district_utility_milli(served) >
+           sim::district_utility_milli(bare));
+    // Halving capacity never raises utility.
+    sim::DistrictServices half{2000, 2000, 2000};
+    int64_t u_half = sim::district_utility_milli(
+        sim::needs_from_services(500, half, 4000));
+    assert(u_half >= sim::district_utility_milli(bare) &&
+           u_half <= sim::district_utility_milli(served));
+  }
+  // Services wired into migration utility: identical cities,
+  // the one with full food/health/education coverage attracts
+  // strictly more residents over a year; deterministic.
+  {
+    auto run = [](bool services) {
+      sim::Sim city(42);
+      city.enqueue({1, sim::CommandType::kBuildHomes, 2000});
+      city.enqueue({1, sim::CommandType::kAddResidents, 500});
+      city.enqueue({1, sim::CommandType::kAddJobs, 3000});
+      if (services) {
+        city.enqueue({1, sim::CommandType::kAddFoodCapacity, 6000});
+        city.enqueue({1, sim::CommandType::kAddHealthCapacity, 6000});
+        city.enqueue(
+            {1, sim::CommandType::kAddEducationCapacity, 6000});
+      }
+      for (int i = 0; i < 3600 * 12; ++i) city.tick();
+      return city;
+    };
+    sim::Sim bare = run(false);
+    sim::Sim served = run(true);
+    sim::Sim served2 = run(true);
+    assert(served.population() > bare.population());
+    assert(served.state_hash() == served2.state_hash());
+    assert(served.services().food_capacity == 6000);
+    std::printf("services pop bare=%lld served=%lld\n",
+                (long long)bare.population(),
+                (long long)served.population());
+  }
+  // Hostile service commands clamp: negative capacity floors
+  // at 0, huge capacity saturates coverage (never negative
+  // utility), closing services is exact.
+  {
+    sim::Sim city(42);
+    city.enqueue({1, sim::CommandType::kBuildHomes, 1000});
+    city.enqueue({1, sim::CommandType::kAddResidents, 500});
+    city.enqueue({1, sim::CommandType::kAddFoodCapacity, -999});
+    city.enqueue(
+        {1, sim::CommandType::kAddHealthCapacity, INT64_MAX});
+    city.enqueue({1, sim::CommandType::kAddEducationCapacity, 700});
+    city.enqueue({2, sim::CommandType::kAddEducationCapacity, -700});
+    for (int i = 0; i < 3600; ++i) city.tick();
+    assert(city.services().food_capacity == 0);
+    assert(city.services().health_capacity ==
+           int64_t{4'000'000'000'000LL});  // clamped_add cap
+    assert(city.services().education_capacity == 0);
+    assert(city.cohorts().invariants_hold());
+    assert(sim::service_coverage_milli(INT64_MAX, 500) == 1000);
+  }
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }

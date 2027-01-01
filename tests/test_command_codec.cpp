@@ -9,15 +9,22 @@ int main() {
       {5000, CommandType::kAddResidents, -25},
       {6000, CommandType::kAddJobs, 300},
       {7000, CommandType::kAddResidents, 250, 5},
+      {8000, CommandType::kAddFoodCapacity, 900},
+      {8000, CommandType::kAddHealthCapacity, 450},
+      {8000, CommandType::kAddEducationCapacity, -50},
   };
   auto bytes = encode_command_log(42, cmds);
-  assert(bytes.size() == 24 + 5 * 24);  // v2 records
+  assert(bytes.size() == 24 + 8 * 24);  // v2 records
   uint64_t seed = 0;
   std::vector<Command> back;
   assert(decode_command_log(bytes.data(), bytes.size(), &seed, &back));
-  assert(seed == 42 && back.size() == 5);
+  assert(seed == 42 && back.size() == 8);
   assert(back[3].type == CommandType::kAddJobs && back[3].amount == 300);
   assert(back[4].district == 5 && back[4].amount == 250);
+  assert(back[5].type == CommandType::kAddFoodCapacity &&
+         back[5].amount == 900);
+  assert(back[7].type == CommandType::kAddEducationCapacity &&
+         back[7].amount == -50);
   assert(back[2].tick == 5000 && back[2].amount == -25);
   // Replay through codec yields identical hash to direct enqueue.
   auto run = [](uint64_t s, const std::vector<Command>& cs) {

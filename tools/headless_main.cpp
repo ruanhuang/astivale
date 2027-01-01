@@ -39,7 +39,10 @@ int main(int argc, char** argv) {
       {1, astivale::sim::CommandType::kBuildHomes, 1000},
       {1, astivale::sim::CommandType::kAddResidents, 500},
       {5000, astivale::sim::CommandType::kAddResidents, 2000},
-      {1, astivale::sim::CommandType::kAddJobs, 1500}};
+      {1, astivale::sim::CommandType::kAddJobs, 1500},
+      {1, astivale::sim::CommandType::kAddFoodCapacity, 3000},
+      {1, astivale::sim::CommandType::kAddHealthCapacity, 3000},
+      {1, astivale::sim::CommandType::kAddEducationCapacity, 3000}};
   astivale::sim::Sim sim(seed);
   if (load_path) {
     FILE* f = std::fopen(load_path, "rb");
@@ -59,7 +62,7 @@ int main(int argc, char** argv) {
     seed = snap.seed;
     sim = astivale::sim::Sim::restore(snap.seed, snap.tick,
                                       std::move(snap.cohorts), snap.homes,
-                                      snap.jobs);
+                                      snap.jobs, snap.services);
     // Re-enqueue only commands still in the future at snapshot time.
     for (const auto& c : commands)
       if (c.tick > snap.tick) sim.enqueue(c);

@@ -56,3 +56,8 @@ local emulator.
   screenshot 640x320 shows overlay "ready: rendering save=ok"
   over the instanced city. Frame ms on SwiftShader (p50 ~193)
   is software rendering, not device evidence.
+- Run 53133150642 (3f504ff): ALL SUCCESS. Logcat shell up
+  pop=641 homes=1000 jobs=300 employed=300 income=450000,
+  save self-check ok, renderer ready (SwiftShader). Screenshot:
+  avenue gaps read as a grid; facade colours still confetti
+  (curated palette written locally after this run, pending CI).

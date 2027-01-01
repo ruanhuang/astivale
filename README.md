@@ -8,8 +8,9 @@ fixed-point, command log per tick) and platform-independent.
 
 Status: Phase 0 prototypes mostly written; Phase 1 foundations
 started (log ring, headless runner, command-log/snapshot/save
-codecs with corruption tests (snapshot v3: cohorts + jobs inside
-Sim, population derived, v1/v2 saves migrate; district commands,
+codecs with corruption tests (snapshot v4: cohorts + jobs +
+service capacity inside Sim, population derived, v1/v2/v3 saves
+migrate; district commands,
 command log v2), save store on pinned SQLite 3.55.0
 fetched+hash-verified in CI, radix-heap traffic bench with
 identical flow checksum, per-district utility (needs s_k)

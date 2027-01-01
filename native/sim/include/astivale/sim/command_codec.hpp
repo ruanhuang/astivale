@@ -75,7 +75,10 @@ inline bool decode_command_log(const uint8_t* data, size_t size,
     uint32_t type = get_u32(off + 8);
     if (type != static_cast<uint32_t>(CommandType::kAddResidents) &&
         type != static_cast<uint32_t>(CommandType::kBuildHomes) &&
-        type != static_cast<uint32_t>(CommandType::kAddJobs))
+        type != static_cast<uint32_t>(CommandType::kAddJobs) &&
+        type != static_cast<uint32_t>(CommandType::kAddFoodCapacity) &&
+        type != static_cast<uint32_t>(CommandType::kAddHealthCapacity) &&
+        type != static_cast<uint32_t>(CommandType::kAddEducationCapacity))
       return false;
     Command c;
     c.tick = get_u64(off);

@@ -296,6 +296,41 @@ inline int64_t district_utility_milli(const DistrictNeeds& n) {
   return static_cast<int64_t>(acc / 1000);
 }
 
+// Service coverage feeding needs s_k (plan 11.3): a district's
+// food/health/education satisfaction is the share of residents
+// its service capacity can serve, in milliunits [0, 1000].
+// Capacity counts residents served at full coverage (a clinic
+// for 2,000 in a district of 4,000 gives health = 500). Pure
+// integer arithmetic; hostile inputs clamp: negative capacity
+// serves nobody, an empty district has no unmet need (1000, so
+// settlers are not repelled by services they do not yet need),
+// over-provision saturates at 1000 instead of inflating utility
+// past full satisfaction. Leisure/safety/transport/environment
+// stay neutral 500 until their systems exist; housing is
+// computed by the caller from vacant share.
+struct DistrictServices {
+  int64_t food_capacity = 0;
+  int64_t health_capacity = 0;
+  int64_t education_capacity = 0;
+};
+inline int64_t service_coverage_milli(int64_t capacity,
+                                      int64_t residents) {
+  if (residents <= 0) return 1000;
+  if (capacity <= 0) return 0;
+  __int128 milli = static_cast<__int128>(capacity) * 1000 / residents;
+  return milli > 1000 ? 1000 : static_cast<int64_t>(milli);
+}
+inline DistrictNeeds needs_from_services(int64_t housing_milli,
+                                         const DistrictServices& s,
+                                         int64_t residents) {
+  DistrictNeeds n;
+  n.housing = housing_milli;
+  n.food = service_coverage_milli(s.food_capacity, residents);
+  n.health = service_coverage_milli(s.health_capacity, residents);
+  n.education = service_coverage_milli(s.education_capacity, residents);
+  return n;
+}
+
 // External migration for one district (plan 11.4): the same
 // utility gap drives both flows against the outside account, so
 // total_after == total_before + immigrants - emigrants exactly.

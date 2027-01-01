@@ -68,3 +68,11 @@ v3 rules, corrupt old hashes fail closed. Headless scenario now
 builds 1500 jobs: seed 42, 100k ticks, pop 2706, employed 1500,
 hash 113f8e1d38183c46 (local, pending CI). Cohort bench asserts
 a full v3 round-trip at ~1M residents / 8192 cohorts.
+
+## Addendum: snapshot v4 (service capacity)
+
+Snapshot v4 header is 80 bytes (adds i64 food/health/education
+service capacity before the hash; hash covers services exactly
+as Sim::state_hash). v3/v2/v1 still decode with missing fields
+0 and re-hash under v4; corrupt old hashes fail closed.
+Service capacity is citywide until services are per-district.

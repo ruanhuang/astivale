@@ -108,16 +108,25 @@ extern "C" void android_main(struct android_app* app) {
   sim.enqueue({1, astivale::sim::CommandType::kAddResidents, 400, 0});
   sim.enqueue({1, astivale::sim::CommandType::kAddResidents, 100, 1});
   sim.enqueue({1, astivale::sim::CommandType::kAddJobs, 300});
+  // Placeholder service capacity for the demo town (plan 11.3).
+  sim.enqueue({1, astivale::sim::CommandType::kAddFoodCapacity, 1000});
+  sim.enqueue({1, astivale::sim::CommandType::kAddHealthCapacity, 1000});
+  sim.enqueue(
+      {1, astivale::sim::CommandType::kAddEducationCapacity, 1000});
   // One game month so the monthly step assigns employment; the
   // log line is the emulator smoke's sim evidence.
   for (int i = 0; i < 3600; ++i) sim.tick();
   LOGI("astivale shell up: pop=%lld homes=%lld jobs=%lld "
-       "employed=%lld income=%lld hash=%016llx",
+       "employed=%lld income=%lld services=%lld/%lld/%lld "
+       "hash=%016llx",
        static_cast<long long>(sim.population()),
        static_cast<long long>(sim.homes()),
        static_cast<long long>(sim.jobs()),
        static_cast<long long>(sim.employed()),
        static_cast<long long>(sim.total_income_raw() >> 32),
+       static_cast<long long>(sim.services().food_capacity),
+       static_cast<long long>(sim.services().health_capacity),
+       static_cast<long long>(sim.services().education_capacity),
        static_cast<unsigned long long>(sim.state_hash()));
 
   const char* internal_path =
