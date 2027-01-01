@@ -2620,6 +2620,42 @@ int main() {
       // from_words size mismatch fails closed.
       assert(sim::PlacementGrid::from_words(2, {1, 2})
                  .district_count() == 0);
+      // Slice 5a footprint rects: table, atomic reserve/
+      // complete/release/clear, edge+overlap fail closed
+      // with zero mutation (hash unchanged).
+      assert(sim::footprint_for_tool_id(1)->cells() == 1);
+      assert(sim::footprint_for_tool_id(4)->cells() == 4);
+      assert(sim::footprint_for_tool_id(12)->width == 2);
+      assert(sim::footprint_for_tool_id(13)->cells() == 1);
+      assert(!sim::footprint_for_tool_id(0));
+      assert(!sim::footprint_for_tool_id(15));
+      assert(!sim::footprint_for_tool_id(999999));
+      assert(sim::footprint_for_kind(0)->cells() == 1);
+      assert(sim::footprint_for_kind(11)->cells() == 4);
+      assert(!sim::footprint_for_kind(-1));
+      assert(!sim::footprint_for_kind(12));
+      sim::PlacementGrid fg(2);
+      assert(fg.reserve_rect(0, 10, 10, 2, 2));
+      assert(fg.total_reserved() == 4 && fg.reserved(0, 11, 11));
+      const uint64_t fh = fg.hash();
+      assert(!fg.reserve_rect(0, 11, 11, 2, 2));  // overlap
+      assert(!fg.reserve_rect(0, 63, 0, 2, 2));   // edge x
+      assert(!fg.reserve_rect(0, 0, 63, 2, 2));   // edge z
+      assert(!fg.reserve_rect(0, 0, 0, 0, 2));    // hostile w
+      assert(!fg.reserve_rect(0, 0, 0, 9, 1));    // over max
+      assert(!fg.reserve_rect(2, 0, 0, 1, 1));    // district
+      assert(!fg.complete_rect(0, 11, 10, 2, 2)); // wrong anchor
+      assert(!fg.clear_rect(0, 10, 10, 2, 2));    // not occupied
+      assert(fg.hash() == fh && fg.total_reserved() == 4);
+      assert(fg.complete_rect(0, 10, 10, 2, 2));
+      assert(fg.total_occupied() == 4 && fg.total_reserved() == 0);
+      assert(!fg.release_rect(0, 10, 10, 2, 2));
+      assert(fg.clear_rect(0, 10, 10, 2, 2));
+      assert(fg.total_occupied() == 0);
+      assert(fg.reserve_rect(1, 62, 62, 2, 2));  // far corner ok
+      assert(fg.release_rect(1, 62, 62, 2, 2));
+      assert(fg.total_reserved() == 0);
+      std::printf("placement footprint rect ok\n");
     }
     std::printf("geography slice1 cell99=%d,%d dist=%lld\n",
                 geo.grid_x[99], geo.grid_y[99],

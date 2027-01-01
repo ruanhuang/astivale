@@ -159,6 +159,74 @@ class PlacementGrid {
     return n;
   }
 
+  // ADR 0021 slice 5a footprint rects: anchor cell is the
+  // tapped cell, rect extends +x/+z. Every rect op is
+  // atomic: validate all cells first, mutate only when the
+  // whole rect qualifies; hostile size/edge overlap fails
+  // closed with no mutation. Max footprint 8x8 [GT].
+  bool can_reserve_rect(int64_t district, int64_t x, int64_t z,
+                        int64_t w, int64_t d) const {
+    if (!rect_in_range(district, x, z, w, d)) return false;
+    for (int64_t dz = 0; dz < d; ++dz)
+      for (int64_t dx = 0; dx < w; ++dx) {
+        const auto idx = index(district, x + dx, z + dz);
+        const uint64_t bit = 1ULL << (*idx % 64);
+        if ((words_[*idx / 64] | reserved_[*idx / 64]) & bit)
+          return false;
+      }
+    return true;
+  }
+  bool reserve_rect(int64_t district, int64_t x, int64_t z,
+                    int64_t w, int64_t d) {
+    if (!can_reserve_rect(district, x, z, w, d)) return false;
+    for (int64_t dz = 0; dz < d; ++dz)
+      for (int64_t dx = 0; dx < w; ++dx) {
+        const auto idx = index(district, x + dx, z + dz);
+        reserved_[*idx / 64] |= 1ULL << (*idx % 64);
+      }
+    reserved_total_ += w * d;
+    return true;
+  }
+  // Complete/release/clear require EVERY cell in the rect
+  // to be in the source state (a partial rect is corrupt
+  // or a wrong anchor: fail closed, no mutation).
+  bool complete_rect(int64_t district, int64_t x, int64_t z,
+                     int64_t w, int64_t d) {
+    if (!rect_all(district, x, z, w, d, true)) return false;
+    for (int64_t dz = 0; dz < d; ++dz)
+      for (int64_t dx = 0; dx < w; ++dx) {
+        const auto idx = index(district, x + dx, z + dz);
+        const uint64_t bit = 1ULL << (*idx % 64);
+        reserved_[*idx / 64] &= ~bit;
+        words_[*idx / 64] |= bit;
+      }
+    reserved_total_ -= w * d;
+    total_ += w * d;
+    return true;
+  }
+  bool release_rect(int64_t district, int64_t x, int64_t z,
+                    int64_t w, int64_t d) {
+    if (!rect_all(district, x, z, w, d, true)) return false;
+    for (int64_t dz = 0; dz < d; ++dz)
+      for (int64_t dx = 0; dx < w; ++dx) {
+        const auto idx = index(district, x + dx, z + dz);
+        reserved_[*idx / 64] &= ~(1ULL << (*idx % 64));
+      }
+    reserved_total_ -= w * d;
+    return true;
+  }
+  bool clear_rect(int64_t district, int64_t x, int64_t z,
+                  int64_t w, int64_t d) {
+    if (!rect_all(district, x, z, w, d, false)) return false;
+    for (int64_t dz = 0; dz < d; ++dz)
+      for (int64_t dx = 0; dx < w; ++dx) {
+        const auto idx = index(district, x + dx, z + dz);
+        words_[*idx / 64] &= ~(1ULL << (*idx % 64));
+      }
+    total_ -= w * d;
+    return true;
+  }
+
   int64_t total_occupied() const { return total_; }
 
   // FNV-1a over occupancy, for determinism checks once the
@@ -209,6 +277,30 @@ class PlacementGrid {
  private:
   static constexpr size_t kWordsPerDistrict =
       static_cast<size_t>(kPlacementCellsPerDistrict / 64);  // 64
+  bool rect_in_range(int64_t district, int64_t x, int64_t z,
+                     int64_t w, int64_t d) const {
+    return district >= 0 && district < districts_ && w >= 1 &&
+           d >= 1 && w <= 8 && d <= 8 && x >= 0 && z >= 0 &&
+           x + w <= kPlacementCellsPerSide &&
+           z + d <= kPlacementCellsPerSide;
+  }
+  // reserved_state=true: all cells reserved, none occupied.
+  // false: all cells occupied, none reserved.
+  bool rect_all(int64_t district, int64_t x, int64_t z,
+                int64_t w, int64_t d,
+                bool reserved_state) const {
+    if (!rect_in_range(district, x, z, w, d)) return false;
+    for (int64_t dz = 0; dz < d; ++dz)
+      for (int64_t dx = 0; dx < w; ++dx) {
+        const auto idx = index(district, x + dx, z + dz);
+        const uint64_t bit = 1ULL << (*idx % 64);
+        const bool occ = words_[*idx / 64] & bit;
+        const bool res = reserved_[*idx / 64] & bit;
+        if (reserved_state ? !(res && !occ) : !(occ && !res))
+          return false;
+      }
+    return true;
+  }
   std::optional<size_t> index(int64_t district, int64_t local_x,
                               int64_t local_z) const {
     if (district < 0 || district >= districts_ || local_x < 0 ||
@@ -225,6 +317,41 @@ class PlacementGrid {
   int64_t total_ = 0;
   int64_t reserved_total_ = 0;
 };
+
+// ADR 0021 slice 5a footprint per player tool id
+// (player_tools.hpp PlayerTool 1..14; kept as ids here to
+// avoid an include cycle). Homes/jobs 1x1, services and
+// utilities 2x2 [GT]; demolish mirrors its build tool.
+// Unknown/non-placement tool -> nullopt (fail closed).
+// Wiring into Sim reserve/complete/cancel/demolish is
+// slice 5b; until then placed builds stay 1x1 in sim state.
+struct Footprint {
+  int64_t width = 1;
+  int64_t depth = 1;
+  int64_t cells() const { return width * depth; }
+};
+inline std::optional<Footprint> footprint_for_tool_id(
+    uint32_t tool_id) {
+  switch (tool_id) {
+    case 1: case 2: case 13: case 14:  // homes/jobs + demolish
+      return Footprint{1, 1};
+    case 3: case 4: case 5: case 6: case 7: case 8:
+    case 9: case 10: case 11: case 12:  // services/utilities
+      return Footprint{2, 2};
+    default:
+      return std::nullopt;
+  }
+}
+
+// Construction kind (construction.hpp: 0 homes, 1 jobs,
+// 2..8 services, 9..11 utilities) -> footprint. Slice 5b
+// derives the rect from the persisted kind at reserve/
+// complete/cancel/demolish, so no save-format change.
+inline std::optional<Footprint> footprint_for_kind(int kind) {
+  if (kind == 0 || kind == 1) return Footprint{1, 1};
+  if (kind >= 2 && kind <= 11) return Footprint{2, 2};
+  return std::nullopt;
+}
 
 // ADR 0021 slice 2a: placement payload codec "AVPL" v1 for
 // snapshot v17: magic | u16 version=1 | u16 reserved=0 |

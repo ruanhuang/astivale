@@ -62,8 +62,14 @@ Slices:
   grid, bounded by the P3 instance budget; decorative
   city remains only for the founding demo.
 
-Open questions for balance evidence, not owner gates:
-footprint per tool (homes 1 cell? services 2x2?), whether
+Slice 5a (local, unverified until CI): footprint core --
+homes/jobs 1x1, services/utilities 2x2 [GT], atomic rect
+reserve/complete/release/clear on PlacementGrid (anchor =
+tapped cell, extends +x/+z, max 8x8, edge/overlap/hostile
+fail closed with no mutation). Slice 5b wires footprints
+into Sim reserve/complete/cancel/demolish + ghost size;
+until then placed builds stay 1x1 in sim state, so no save
+format change yet. Open: whether
 zoning ceilings or placement drives growth once both
 exist (ADR 0009 development may become the auto-builder
 for zoned cells the player has not placed manually).
