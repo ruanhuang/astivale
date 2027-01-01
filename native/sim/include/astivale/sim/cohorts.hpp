@@ -8,6 +8,7 @@
 #include "astivale/core/fixed.hpp"
 #include "astivale/sim/condition.hpp"
 #include "astivale/sim/geography.hpp"
+#include "astivale/sim/congestion.hpp"
 #include "astivale/sim/construction.hpp"
 #include "astivale/sim/land_value.hpp"
 #include "astivale/sim/pollution.hpp"
@@ -1139,6 +1140,13 @@ struct DistrictSummary {
   int32_t grid_x = 0;  // ADR 0013 slice 1: district cell
   int32_t grid_y = 0;
   int64_t centrality_milli = 500;  // ADR 0013 slice 3, derived
+  // ADR 0015 slice 2: commuter flows this district sends
+  // out / receives in under the current jobs+eligible
+  // reading, and congestion of (in+out) vs transport
+  // capacity. Derived, no utility effect yet (slice 3).
+  int64_t commuters_out = 0;
+  int64_t commuters_in = 0;
+  int64_t congestion_milli = 0;
 };
 // ADR 0013 slice 2: employment access from a home cell:
 // every district's jobs discounted by commute distance
@@ -1193,6 +1201,103 @@ inline int64_t district_centrality_milli(
   if (dx < 0) dx = -dx;
   if (dy < 0) dy = -dy;
   return centrality_milli(dx + dy);
+}
+// ADR 0015 slice 2: pure commuter matrix reading. Mirrors
+// assign_employment_districts exactly (local hires first,
+// surplus jobs hire nearest home districts first, id
+// tie-break) without mutating cohorts, so DistrictSummary
+// and the assignment report share one source. Sorted by
+// district id, union of cohort + built districts; broken
+// tables yield empty (fail closed). Conservation:
+// sum(out) == sum(in) == total commuters.
+struct CommuterFlow {
+  int32_t district = 0;
+  int64_t commuters_out = 0;  // residents working elsewhere
+  int64_t commuters_in = 0;   // workers arriving from elsewhere
+  // Sum of take * Manhattan distance over outbound commuters
+  // (ADR 0015 slice 3): average commute cells = this / out.
+  int64_t commuter_cells_out = 0;
+};
+inline std::vector<CommuterFlow> commuter_flows(
+    const CohortTable& table, const DistrictTable& districts) {
+  std::vector<CommuterFlow> out;
+  if (!table.invariants_hold() || !districts.invariants_hold())
+    return out;
+  std::vector<int32_t> ids;
+  for (int32_t d : table.district)
+    if (std::find(ids.begin(), ids.end(), d) == ids.end())
+      ids.push_back(d);
+  for (int32_t d : districts.district)
+    if (std::find(ids.begin(), ids.end(), d) == ids.end())
+      ids.push_back(d);
+  std::sort(ids.begin(), ids.end());
+  const size_t n = ids.size();
+  std::vector<int64_t> eligible(n, 0), jobs(n, 0), remaining(n, 0);
+  std::vector<GridCell> pos(n);
+  for (size_t k = 0; k < n; ++k) {
+    eligible[k] = cohort_eligible_workers(table, ids[k]);
+    const size_t row = districts.find(ids[k]);
+    jobs[k] = row < districts.size() ? districts.jobs[row] : 0;
+    pos[k] = row < districts.size()
+                 ? GridCell{districts.grid_x[row],
+                            districts.grid_y[row]}
+                 : spiral_cell(static_cast<int64_t>(k));
+    const int64_t local = jobs[k] < eligible[k] ? jobs[k]
+                                                : eligible[k];
+    remaining[k] = eligible[k] - local;
+    CommuterFlow f;
+    f.district = ids[k];
+    out.push_back(f);
+  }
+  for (size_t k = 0; k < n; ++k) {
+    int64_t surplus = jobs[k] - (eligible[k] - remaining[k]);
+    if (surplus <= 0) continue;
+    std::vector<size_t> cand;
+    for (size_t c = 0; c < n; ++c)
+      if (c != k && remaining[c] > 0) cand.push_back(c);
+    std::sort(cand.begin(), cand.end(), [&](size_t a, size_t b) {
+      const int64_t da = grid_distance(pos[k], pos[a]);
+      const int64_t db = grid_distance(pos[k], pos[b]);
+      return da != db ? da < db : ids[a] < ids[b];
+    });
+    for (size_t c : cand) {
+      if (surplus <= 0) break;
+      const int64_t take =
+          remaining[c] < surplus ? remaining[c] : surplus;
+      remaining[c] -= take;
+      surplus -= take;
+      out[c].commuters_out += take;
+      out[k].commuters_in += take;
+      out[c].commuter_cells_out +=
+          take * grid_distance(pos[k], pos[c]);
+    }
+  }
+  return out;
+}
+// ADR 0015 slice 3: resident-weighted commute penalty for
+// one district, in utility milli points [0, 300]. Base
+// penalty from congestion ((in+out) vs transport capacity)
+// + average outbound distance, scaled by the share of
+// residents who commute out (permille, capped 1000), so a
+// district where nobody commutes pays nothing and founding
+// towns with local jobs are unaffected. Hostile/empty
+// inputs read 0. Summary utility and Sim migration share it.
+inline int64_t district_commute_penalty_milli(
+    const CommuterFlow& flow, int64_t transport_capacity,
+    int64_t residents) {
+  if (residents <= 0 || flow.commuters_out <= 0) return 0;
+  const int64_t congestion = congestion_milli(
+      flow.commuters_in + flow.commuters_out, transport_capacity);
+  const int64_t avg_cells =
+      flow.commuters_out > 0
+          ? flow.commuter_cells_out / flow.commuters_out
+          : 0;
+  const int64_t base =
+      commute_utility_penalty_milli(congestion, avg_cells);
+  __int128 share = static_cast<__int128>(flow.commuters_out) *
+                   1000 / residents;
+  if (share > 1000) share = 1000;
+  return static_cast<int64_t>(base * share / 1000);
 }
 inline std::vector<DistrictSummary> district_summaries(
     const CohortTable& cohorts, const DistrictTable& districts,
@@ -1321,6 +1426,22 @@ inline std::vector<DistrictSummary> district_summaries(
         d.centrality_milli);
     d.land_value_milli = lv.applied ? lv.value_milli : 0;
   }
+  // ADR 0015 slice 2: commuter flows + congestion reading.
+  for (const CommuterFlow& f : commuter_flows(cohorts, districts)) {
+    auto it = std::find_if(out.begin(), out.end(), [&](const auto& d) {
+      return d.district == f.district;
+    });
+    if (it == out.end()) continue;
+    it->commuters_out = f.commuters_out;
+    it->commuters_in = f.commuters_in;
+    it->congestion_milli = congestion_milli(
+        f.commuters_in + f.commuters_out,
+        it->services.transport_capacity);
+    // ADR 0015 slice 3: summary utility is the same reading
+    // migration uses (before employment/tax terms).
+    it->utility_milli -= district_commute_penalty_milli(
+        f, it->services.transport_capacity, it->residents);
+  }
   return out;
 }
 
@@ -1347,6 +1468,9 @@ struct DistrictEmploymentResult {
   int64_t local_assigned = 0;
   int64_t commuters = 0;
   bool applied = false;
+  // ADR 0015 slice 2: per-district in/out, sorted by id;
+  // sum(out) == sum(in) == commuters when applied.
+  std::vector<CommuterFlow> flows;
 };
 inline DistrictEmploymentResult assign_employment_districts(
     CohortTable* table, const DistrictTable& districts) {
@@ -1442,9 +1566,17 @@ inline DistrictEmploymentResult assign_employment_districts(
     table->employed[i] = new_employed[i];
     out.assigned += new_employed[i];
   }
+  out.flows = commuter_flows(*table, districts);
+  int64_t flow_out = 0, flow_in = 0;
+  for (const CommuterFlow& f : out.flows) {
+    flow_out += f.commuters_out;
+    flow_in += f.commuters_in;
+  }
   out.applied = table->invariants_hold() && out.assigned == target &&
                 out.assigned ==
-                    out.local_assigned + out.commuters;
+                    out.local_assigned + out.commuters &&
+                flow_out == out.commuters &&
+                flow_in == out.commuters;
   return out;
 }
 

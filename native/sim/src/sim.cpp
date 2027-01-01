@@ -386,6 +386,10 @@ void Sim::tick() {
         ids.push_back(districts_.district[i]);
     std::sort(ids.begin(), ids.end());
     if (ids.empty()) ids.push_back(0);
+    // ADR 0015 slice 3: commuter reading at month entry,
+    // before migration moves anyone.
+    const std::vector<CommuterFlow> commute =
+        commuter_flows(cohorts_, districts_);
     for (int32_t d : ids) {
       int64_t residents = 0;
       int64_t employed_d = 0;
@@ -458,11 +462,19 @@ void Sim::tick() {
       const int64_t tax_burden_milli =
           income_tax_per_mille_ / 2 +
           property_tax_milli_per_home_ / 20;
+      // ADR 0015 slice 3: congested/long commutes lower the
+      // district's pull; settler bonus exempt (no commuters
+      // yet in an empty district).
+      int64_t commute_penalty = 0;
+      for (const CommuterFlow& f : commute)
+        if (f.district == d)
+          commute_penalty = district_commute_penalty_milli(
+              f, d_services.transport_capacity, residents);
       const int64_t utility_delta =
           residents == 0 && d_homes > 0
               ? 250  // new district with homes attracts settlers
               : (utility_milli - 500) + employment_milli -
-                    tax_burden_milli;
+                    tax_burden_milli - commute_penalty;
       external_migration(&cohorts_, seed_, tick_, d, vacant,
                          utility_delta,
                          /*base_out_per_mille=*/20,

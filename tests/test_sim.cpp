@@ -2493,6 +2493,103 @@ int main() {
     assert(sim::commute_utility_penalty_milli(-1, -1) == 0);
     std::printf("congestion core ok\n");
   }
+
+  // ADR 0015 slice 2: commuter matrix + congestion summary.
+  {
+    sim::CohortTable t;
+    t.resize(3);
+    t.district = {0, 1, 2};
+    t.residents = {1000, 1000, 100};  // eligible 850/850/85
+    sim::DistrictTable d;
+    d.append_row(0); d.jobs[0] = 300;
+    d.append_row(1); d.jobs[1] = 0;
+    d.append_row(2); d.jobs[2] = 500;  // surplus 415 from d1
+    d.transport_capacity[1] = 415;     // load 415 -> cong 1000
+    d.transport_capacity[2] = 830;     // load 415 -> cong 500
+    auto flows = sim::commuter_flows(t, d);
+    assert(flows.size() == 3);
+    assert(flows[0].commuters_out == 0 && flows[0].commuters_in == 0);
+    assert(flows[1].commuters_out == 415 && flows[1].commuters_in == 0);
+    assert(flows[2].commuters_out == 0 && flows[2].commuters_in == 415);
+    auto sums = sim::district_summaries(t, d);
+    assert(sums.size() == 3);
+    assert(sums[0].congestion_milli == 0);
+    assert(sums[1].commuters_out == 415 &&
+           sums[1].congestion_milli == 1000);
+    assert(sums[2].commuters_in == 415 &&
+           sums[2].congestion_milli == 500);
+    // Assignment report agrees; no transport -> cap 2000.
+    d.transport_capacity[1] = 0;
+    auto r = sim::assign_employment_districts(&t, d);
+    assert(r.applied && r.flows.size() == 3 &&
+           r.flows[1].commuters_out == r.commuters);
+    assert(sim::district_summaries(t, d)[1].congestion_milli == 2000);
+    // Broken table fails closed.
+    t.employed[0] = t.residents[0] + 1;
+    assert(sim::commuter_flows(t, d).empty());
+    std::printf("commuter matrix ok out1=415 cong=1000/500\n");
+  }
+
+  // ADR 0015 slice 3: commute penalty in utility/migration.
+  {
+    // Exact helper values: 415 out over 1 cell, 1000
+    // residents, no transport -> base 220, share 415 ->
+    // 91. Ample transport -> base 20 -> 8. Nobody out -> 0.
+    sim::CommuterFlow f;
+    f.district = 1;
+    f.commuters_out = 415;
+    f.commuter_cells_out = 415;
+    assert(sim::district_commute_penalty_milli(f, 0, 1000) == 91);
+    assert(sim::district_commute_penalty_milli(f, 100000, 1000) == 8);
+    assert(sim::district_commute_penalty_milli(f, 0, 0) == 0);
+    sim::CommuterFlow none;
+    assert(sim::district_commute_penalty_milli(none, 0, 1000) == 0);
+    // A/B twin: homes in d0, all jobs in d1, so residents
+    // commute; transport capacity 0 vs 600 (ample would bankrupt upkeep), 12 months.
+    auto city = [](int64_t transport) {
+      sim::CohortTable cohorts;
+      cohorts.append_row(0);
+      cohorts.residents[0] = 500;
+      sim::DistrictTable dt;
+      dt.append_row(0);
+      dt.homes[0] = 1000;
+      dt.food_capacity[0] = 3000;
+      dt.health_capacity[0] = 3000;
+      dt.education_capacity[0] = 3000;
+      dt.leisure_capacity[0] = 3000;
+      dt.safety_capacity[0] = 3000;
+      dt.transport_capacity[0] = transport;
+      dt.green_capacity[0] = 3000;
+      dt.power_capacity[0] = 1300;
+      dt.water_capacity[0] = 1300;
+      dt.append_row(1);
+      dt.jobs[1] = 2000;
+      dt.power_capacity[1] = 1300;
+      dt.water_capacity[1] = 1300;
+      return sim::Sim::restore(11, 0, cohorts, dt, 0, 100,
+                               1000, sim::ConstructionQueue{},
+                               sim::ZoningTable{});
+    };
+    sim::Sim congested = city(0);
+    sim::Sim ample = city(600);
+    auto c0 = sim::district_summaries(congested.cohorts(),
+                                      congested.districts());
+    auto a0 = sim::district_summaries(ample.cohorts(),
+                                      ample.districts());
+    assert(c0[0].commuters_out == 425 && a0[0].commuters_out == 425);
+    assert(c0[0].congestion_milli == 2000);
+    assert(c0[0].utility_milli < a0[0].utility_milli);
+    for (int i = 0; i < 3600 * 12; ++i) {
+      congested.tick();
+      ample.tick();
+    }
+    assert(ample.population() > congested.population());
+    std::printf("congestion slice3 util=%lld/%lld pop12=%lld/%lld\n",
+                (long long)c0[0].utility_milli,
+                (long long)a0[0].utility_milli,
+                (long long)congested.population(),
+                (long long)ample.population());
+  }
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }

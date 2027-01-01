@@ -19,8 +19,11 @@ external migration + wage income in the monthly step,
 docs/MIGRATION.md; district geography (spiral cells,
 snapshot v14, ADR 0013 slices 1-3 distance-ordered
 commuting + centrality land value), shell city
-persistence (city.db load-or-found + generation write,
-ADR 0014 slices 1-2, slice 2 local pending CI), per-district
+persistence (city.db load-or-found + generation write +
+bounded generations, ADR 0014 slices 1-3), traffic
+congestion reading (commuter matrix + per-district
+congestion vs transport capacity, ADR 0015 slices 1-2,
+no utility effect yet), per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with
 participation, immigrant distribution, aging and age-band

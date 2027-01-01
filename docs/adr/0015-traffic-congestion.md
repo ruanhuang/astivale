@@ -1,7 +1,12 @@
 # ADR 0015: Traffic congestion (design)
 
-Status: design + slice 1 implemented locally 2027-01-02
-(pure congestion core in congestion.hpp, pending CI).
+Status: slice 1 in CI from 2027-01-02; slice 2 implemented
+locally 2027-01-02 (commuter_flows pure reading shared by
+assignment report + DistrictSummary congestion, shell log
+field, exact tests); slice 3 implemented locally same day
+(resident-weighted commute penalty into summary utility +
+migration, A/B util 346/507 pop12 806/1012, headless hash
+unchanged 9108eb0cc316d38b; pending CI).
 Commuting is distance-ordered (ADR 0013 slice 2) but free:
 a commuter crossing the whole city costs the same utility
 as a local hire, and transport capacity only feeds the
