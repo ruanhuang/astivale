@@ -1048,6 +1048,10 @@ uint64_t Sim::state_hash() const {
   // ADR 0022 slice 4b-ii: placed-building registry.
   h = core::hash_mix(
       h, placed_registry_hash_canonical(registry_));
+  // ADR 0023 slice 2b: road cells (snapshot v19).
+  h = core::hash_mix(h, roads_.hash());
+  h = core::hash_mix(
+      h, static_cast<uint64_t>(roads_.district_count()));
   return h;
 }
 

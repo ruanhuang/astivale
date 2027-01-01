@@ -33,9 +33,13 @@ with occupied/reserved building cells.
   overlap/district mismatch. Roads deliberately NOT
   in state_hash yet: hashing before persistence would
   break v18 save reload.
-- Slice 2b (persistence): snapshot v19 AVRD payload +
-  v18 migration empty roads, roads join state_hash
-  with snapshot_hash_v18 kept for migration verify.
+- Slice 2b (persistence, local): snapshot v19 AVRD
+  payload after AVPB + v18-and-older migration empty
+  roads (padded to placement district count), roads
+  join state_hash with snapshot_hash_v18 kept for
+  migration verify; road district count always tracks
+  the placement grid; decode cross-checks no road cell
+  under a building/reservation.
 - Slice 3 (presentation): road cells project as flat
   dark instances in the placement scene; drag preview
   reuses tap-preview ghost with segment cells; district

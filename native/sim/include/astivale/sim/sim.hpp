@@ -133,8 +133,21 @@ class Sim {
     // (hash check then rejects a corrupt snapshot load).
     if (registry_consistent(registry, sim.placement_))
       sim.registry_ = std::move(registry);
-    // Fail closed: roads must match the placement grid's
-    // district count and never overlap a building cell.
+    // Fail closed: roads never overlap a building cell.
+    // A shorter road grid (pre-v19 migration) pads empty
+    // districts; a longer one is rejected whole.
+    if (roads.district_count() <
+        sim.placement_.district_count()) {
+      std::vector<uint64_t> w(
+          static_cast<size_t>(
+              sim.placement_.district_count()) *
+              (kPlacementCellsPerDistrict / 64),
+          0);
+      const auto& ow = roads.words();
+      for (size_t i = 0; i < ow.size(); ++i) w[i] = ow[i];
+      roads = RoadGrid::from_words(
+          sim.placement_.district_count(), std::move(w));
+    }
     if (roads.district_count() ==
         sim.placement_.district_count()) {
       bool overlap = false;
@@ -236,10 +249,9 @@ class Sim {
   const std::vector<PlacedBuilding>& placed_registry() const {
     return registry_;
   }
-  // Road cells (ADR 0023 slice 2a). Not in state_hash
-  // until snapshot v19 persists them (slice 2b); until
-  // then roads are session-volatile and tests hash
-  // roads().hash() directly.
+  // Road cells (ADR 0023): in state_hash and persisted
+  // by snapshot v19 AVRD (slice 2b). District count
+  // always tracks the placement grid's.
   const RoadGrid& roads() const { return roads_; }
   int64_t employed() const {
     int64_t t = 0;
@@ -322,7 +334,8 @@ class Sim {
   bool ensure_placement(int64_t district) {
     if (district < 0 || district >= kMaxPlacementDistricts)
       return false;
-    if (district < placement_.district_count()) return true;
+    if (district < placement_.district_count())
+      return ensure_roads(district);
     const int64_t want = district + 1;
     std::vector<uint64_t> w(
         static_cast<size_t>(want) *
@@ -335,7 +348,8 @@ class Sim {
     for (size_t i = 0; i < orr.size(); ++i) r[i] = orr[i];
     placement_ = PlacementGrid::from_words(
         want, std::move(w), std::move(r));
-    return placement_.district_count() == want;
+    return placement_.district_count() == want &&
+           ensure_roads(district);
   }
   int64_t treasury_ = kFoundingTreasury;
   int64_t income_tax_per_mille_ = 100;

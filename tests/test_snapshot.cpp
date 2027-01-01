@@ -13,7 +13,7 @@ int main() {
   for (int i = 0; i < 10000; ++i) sim.tick();
   Snapshot snap = snapshot_of(sim, 42);
   auto bytes = encode_snapshot(snap);
-  assert(bytes.size() > 136 && bytes[4] == 18);  // v17 + payloads
+  assert(bytes.size() > 136 && bytes[4] == 19);  // v17 + payloads
   assert(snap.treasury == sim.treasury() &&
          snap.income_tax_per_mille == 100 &&
          snap.property_tax_milli_per_home == 1000);
@@ -118,6 +118,74 @@ int main() {
     v17[128] ^= 0xFF;
     assert(!decode_snapshot(v17.data(), v17.size(), &mig17));
   }
+  // Roads (ADR 0023 slice 2b): paved cells survive
+  // snapshot v19 AVRD round-trip + restore; v18 bytes
+  // (no AVRD) migrate empty roads after v18 hash verify;
+  // corrupt AVRD / road-under-building fail closed.
+  {
+    Sim road(11);
+    road.enqueue({1, CommandType::kBuildHomes, 100, 0});
+    road.enqueue({2, CommandType::kPaveRoad,
+                  pack_road_segment(2, 3, 9, 3), 0});
+    road.enqueue({3, CommandType::kPaveRoad,
+                  pack_road_segment(9, 3, 9, 8), 0});
+    for (int i = 0; i < 100; ++i) road.tick();
+    assert(road.roads().total_cells() == 13);
+    Snapshot rsnap2 = snapshot_of(road, 11);
+    auto rbytes2 = encode_snapshot(rsnap2);
+    assert(!rbytes2.empty() && rbytes2[4] == 19);
+    Snapshot rback2;
+    assert(decode_snapshot(rbytes2.data(), rbytes2.size(),
+                           &rback2));
+    assert(rback2.roads.total_cells() == 13 &&
+           rback2.roads.is_road(0, 9, 8) &&
+           rback2.state_hash == road.state_hash());
+    Sim rrestored = Sim::restore(
+        rback2.seed, rback2.tick, rback2.cohorts,
+        rback2.districts, rback2.treasury,
+        rback2.income_tax_per_mille,
+        rback2.property_tax_milli_per_home,
+        rback2.construction, rback2.zoning,
+        rback2.placement, rback2.registry, rback2.roads);
+    assert(rrestored.state_hash() == road.state_hash() &&
+           rrestored.roads().total_cells() == 13);
+    // v18 fixture: strip AVRD, stamp v18 hash + version.
+    const size_t avrd_len =
+        kRoadPayloadHeader +
+        static_cast<size_t>(rsnap2.roads.district_count()) *
+            (kPlacementCellsPerDistrict / 64) * 8;
+    std::vector<uint8_t> v18(rbytes2.begin(),
+                             rbytes2.end() - avrd_len);
+    const uint64_t h18 = snapshot_hash_v18(rsnap2);
+    for (int i = 0; i < 8; ++i)
+      v18[128 + i] = static_cast<uint8_t>(h18 >> (8 * i));
+    v18[4] = 18;
+    Snapshot mig18;
+    assert(decode_snapshot(v18.data(), v18.size(), &mig18));
+    assert(mig18.roads.total_cells() == 0 &&
+           mig18.roads.district_count() ==
+               mig18.placement.district_count());
+    assert(mig18.state_hash == snapshot_hash(mig18));
+    v18[128] ^= 0xFF;
+    assert(!decode_snapshot(v18.data(), v18.size(), &mig18));
+    // Corrupt AVRD word fails closed.
+    auto bad_rd = rbytes2;
+    bad_rd[bad_rd.size() - 1] ^= 0xFF;
+    Snapshot out_rd;
+    assert(!decode_snapshot(bad_rd.data(), bad_rd.size(),
+                            &out_rd));
+    // Road under a reserved building cell cannot encode.
+    Sim clash(11);
+    clash.enqueue({1, CommandType::kBuildHomes, 10, 0, 4, 4});
+    for (int i = 0; i < 10; ++i) clash.tick();
+    Snapshot csnap = snapshot_of(clash, 11);
+    RoadGrid croads(csnap.placement.district_count());
+    PlacementGrid empty_grid(csnap.placement.district_count());
+    assert(croads.add_segment(empty_grid, 0, 4, 4, 4, 4));
+    csnap.roads = croads;
+    csnap.state_hash = snapshot_hash(csnap);
+    assert(encode_snapshot(csnap).empty());
+  }
   // Placed build (ADR 0021 slice 2b-ii): cell reserved in
   // queue + grid survives save/restore, completes to
   // occupied identically on both twins.
@@ -128,7 +196,7 @@ int main() {
     assert(placed.placement().reserved(0, 5, 9));
     Snapshot psnap = snapshot_of(placed, 7);
     auto pbytes = encode_snapshot(psnap);
-    assert(!pbytes.empty() && pbytes[4] == 18);
+    assert(!pbytes.empty() && pbytes[4] == 19);
     Snapshot pback;
     assert(decode_snapshot(pbytes.data(), pbytes.size(), &pback));
     assert(pback.construction.rows.size() == 1 &&
@@ -159,7 +227,7 @@ int main() {
            placed.placed_registry()[0].cell_z == 9);
     Snapshot rsnap = snapshot_of(placed, 7);
     auto rbytes = encode_snapshot(rsnap);
-    assert(!rbytes.empty() && rbytes[4] == 18);
+    assert(!rbytes.empty() && rbytes[4] == 19);
     Snapshot rback;
     assert(decode_snapshot(rbytes.data(), rbytes.size(),
                            &rback));
@@ -432,7 +500,7 @@ int main() {
     assert(migv2.jobs == 0 && migv2.state_hash == mig.state_hash);
     auto v3 = encode_snapshot(migv2);
     Snapshot migv3;
-    assert(!v3.empty() && v3[4] == 18);
+    assert(!v3.empty() && v3[4] == 19);
     assert(decode_snapshot(v3.data(), v3.size(), &migv3));
     assert(migv3.state_hash == mig.state_hash);
     // v3 migration: hand-built v3 bytes (jobs, no services, v3
@@ -476,7 +544,7 @@ int main() {
            migv4.districts.education_capacity[0] == 150);
     auto v6 = encode_snapshot(migv4);
     Snapshot migv6;
-    assert(!v6.empty() && v6[4] == 18);
+    assert(!v6.empty() && v6[4] == 19);
     assert(decode_snapshot(v6.data(), v6.size(), &migv6));
     assert(migv6.state_hash == migv4.state_hash);
     // v5 migration: hand-built v5 bytes (80-byte header, AVDT

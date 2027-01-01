@@ -789,7 +789,8 @@ bool VulkanRenderer::draw_frame(float time_sec,
     steep.yaw = time_sec * 0.05f;
     camera_view_proj(steep, aspect, 150.0f, u.view_proj);
   } else if (debug_draw_mode_ == 4 ||
-             debug_draw_mode_ == 5) {
+             debug_draw_mode_ == 5 ||
+             debug_draw_mode_ == 6) {
     Camera fixed;  // reproducible attract framing
     fixed.yaw = 0.6f;
     fixed.pitch = Camera::kAttractPitch;
@@ -829,11 +830,21 @@ bool VulkanRenderer::draw_frame(float time_sec,
   vkCmdBindVertexBuffers(cmd, 0, 2, bufs, offs);
   vkCmdBindIndexBuffer(cmd, m.index_buf, 0, VK_INDEX_TYPE_UINT16);
   // Mode 5: fixed-yaw instances only (streak isolation:
-  // same framing as mode 4, ground slab skipped).
-  if (debug_draw_mode_ != 2 && debug_draw_mode_ != 5)
+  // same framing as mode 4, ground slab skipped; still
+  // streaked, so the instance draw itself). Mode 6:
+  // same, but only the first half of the instances --
+  // if the left-edge streaks vanish they come from the
+  // second half (placement/preview tail), if they stay
+  // they are in the base city instances or the pipeline.
+  if (debug_draw_mode_ != 2 && debug_draw_mode_ != 5 &&
+      debug_draw_mode_ != 6)
     vkCmdDrawIndexed(cmd, 36, 1, 0, 0, m.instance_count);
-  if (debug_draw_mode_ != 1)
-    vkCmdDrawIndexed(cmd, 36, m.instance_count, 0, 0, 0);
+  if (debug_draw_mode_ != 1) {
+    const uint32_t draw_count =
+        debug_draw_mode_ == 6 ? m.instance_count / 2
+                              : m.instance_count;
+    vkCmdDrawIndexed(cmd, 36, draw_count, 0, 0, 0);
+  }
   vkCmdEndRenderPass(cmd);
   vkEndCommandBuffer(cmd);
 

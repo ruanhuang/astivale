@@ -7,6 +7,7 @@
 // closed atomically. Deterministic, integer-only; no sim
 // state, save format or presentation yet.
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <vector>
 
@@ -252,5 +253,81 @@ class RoadGrid {
   std::vector<uint64_t> words_;
   int64_t total_ = 0;
 };
+
+// ADR 0023 slice 2b: road payload codec "AVRD" v1
+// (snapshot v19 embeds it after AVPB; v18 saves have no
+// roads and migrate empty). Header 24: magic | u16 ver=1
+// | u16 reserved=0 | u32 district_count | u32 total_cells
+// | u64 hash, then district_count * 64 u64 words (LE).
+// Decode fails closed: exact length, district cap, total
+// == popcount, hash == grid hash, district count equal
+// to the placement grid's.
+inline constexpr size_t kRoadPayloadHeader = 24;
+
+inline std::vector<uint8_t> encode_roads(const RoadGrid& g) {
+  if (g.district_count() < 0 ||
+      g.district_count() > kMaxPlacementDistricts)
+    return {};
+  std::vector<uint8_t> out = {'A', 'V', 'R', 'D'};
+  auto put = [&](uint64_t v, int bytes) {
+    for (int i = 0; i < bytes; ++i)
+      out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+  };
+  put(1, 2); put(0, 2);
+  put(static_cast<uint64_t>(g.district_count()), 4);
+  put(static_cast<uint64_t>(g.total_cells()), 4);
+  put(g.hash(), 8);
+  for (uint64_t w : g.words()) put(w, 8);
+  return out;
+}
+
+inline std::optional<RoadGrid> decode_roads(
+    const uint8_t* data, size_t size,
+    int64_t district_count) {
+  if (!data || size < kRoadPayloadHeader ||
+      district_count < 0 ||
+      district_count > kMaxPlacementDistricts)
+    return std::nullopt;
+  if (std::memcmp(data, "AVRD", 4) != 0) return std::nullopt;
+  auto get = [&](size_t off, int bytes) {
+    uint64_t v = 0;
+    for (int i = bytes - 1; i >= 0; --i)
+      v = (v << 8) | data[off + static_cast<size_t>(i)];
+    return v;
+  };
+  if (get(4, 2) != 1 || get(6, 2) != 0) return std::nullopt;
+  if (get(8, 4) != static_cast<uint64_t>(district_count))
+    return std::nullopt;
+  const size_t words = static_cast<size_t>(district_count) *
+                       (kPlacementCellsPerDistrict / 64);
+  if (size != kRoadPayloadHeader + words * 8)
+    return std::nullopt;
+  std::vector<uint64_t> w;
+  w.reserve(words);
+  for (size_t i = 0; i < words; ++i)
+    w.push_back(get(kRoadPayloadHeader + i * 8, 8));
+  RoadGrid g = RoadGrid::from_words(district_count, std::move(w));
+  if (g.district_count() != district_count ||
+      g.total_cells() != static_cast<int64_t>(get(12, 4)) ||
+      g.hash() != get(16, 8))
+    return std::nullopt;
+  return g;
+}
+
+// Roads/buildings cross-check: same district count, no
+// road cell under a building or reservation.
+inline bool roads_consistent(const RoadGrid& roads,
+                             const PlacementGrid& buildings) {
+  if (roads.district_count() != buildings.district_count())
+    return false;
+  for (int64_t d = 0; d < roads.district_count(); ++d)
+    for (int64_t z = 0; z < kPlacementCellsPerSide; ++z)
+      for (int64_t x = 0; x < kPlacementCellsPerSide; ++x)
+        if (roads.is_road(d, x, z) &&
+            (buildings.occupied(d, x, z) ||
+             buildings.reserved(d, x, z)))
+          return false;
+  return true;
+}
 
 }  // namespace astivale::sim

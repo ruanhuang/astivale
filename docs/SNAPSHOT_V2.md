@@ -230,3 +230,17 @@ cross-checks every registry rect is occupied and
 non-overlapping; inconsistent registries fail closed.
 Sim records an entry on placed construction completion
 (player or auto) and drops it on demolish-at-cell.
+
+## Addendum: snapshot v19
+
+v19 appends the AVRD v1 road-cell bitmap after AVPB
+(header 24: magic, version, district count, total
+cells, hash; then 64 u64 words per district); roads
+enter the determinism hash (words + district count).
+v18 and older migrate empty roads padded to the
+placement district count after verifying their own
+hash (snapshot_hash_v18 for v18), then re-hash under
+v19. Decode cross-checks road district count equals
+the placement grid's and no road cell sits under a
+building or reservation; inconsistent roads fail
+closed.

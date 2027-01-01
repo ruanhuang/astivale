@@ -122,6 +122,15 @@ sleep 2
 sleep 10
 "$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-instances.png" || true
 "$ADB" logcat -d > "$OUT/logcat-fixed-instances.txt" || true
+# Sixth launch: fixed-yaw half instances (debug_draw 6).
+# Mode 5 streaked => instance draw; mode 6 halves the
+# instance count to split base city vs placement tail.
+"$ADB" shell am force-stop "$PKG" || true
+sleep 2
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 6 | tee "$OUT/launch6.log"
+sleep 10
+"$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-half.png" || true
+"$ADB" logcat -d > "$OUT/logcat-fixed-half.txt" || true
 ls -l "$OUT"
 
 FAIL=0
@@ -168,6 +177,10 @@ grep -q "astivale debug draw mode=5" "$OUT/logcat-fixed-instances.txt" \
   || { echo "FAIL fixed-instances debug launch not logged"; FAIL=1; }
 [ -s "$OUT/screenshot-fixed-instances.png" ] \
   || { echo "FAIL fixed-instances screenshot empty"; FAIL=1; }
+grep -q "astivale debug draw mode=6" "$OUT/logcat-fixed-half.txt" \
+  || { echo "FAIL fixed-half debug launch not logged"; FAIL=1; }
+[ -s "$OUT/screenshot-fixed-half.png" ] \
+  || { echo "FAIL fixed-half screenshot empty"; FAIL=1; }
 # Third launch must load the generation-2 save (regression:
 # read_generation chunk-count bug made it fall back).
 grep -q "astivale city=loaded generation=3 saved=1" "$OUT/logcat-steep.txt" \

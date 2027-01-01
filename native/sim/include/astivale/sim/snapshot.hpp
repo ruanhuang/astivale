@@ -1,6 +1,6 @@
 #pragma once
-// Deterministic sim snapshot codec v18 (docs/SNAPSHOT_V2.md,
-// ADR 0022 slice 4b-ii): "AVSS" | u16 version=18 | u16 reserved | u64 seed |
+// Deterministic sim snapshot codec v19 (docs/SNAPSHOT_V2.md,
+// ADR 0023 slice 2b): "AVSS" | u16 version=19 | u16 reserved | u64 seed |
 // u64 tick | i64 population | i64 homes | i64 jobs | 7 x i64
 // service capacity sums (food/health/education/leisure/safety/
 // transport/green) | i64 treasury | i64 income_tax_per_mille |
@@ -9,7 +9,8 @@
 // AVDT v7 district payload | AVCQ v2 construction-queue
 // payload (rows carry placement cell + auto_built) | AVZN
 // v1 zoning payload | AVPL v1 placement payload | AVPB v1
-// placed-building registry (136-byte header; header sums must equal district
+// placed-building registry | AVRD v1 road cells
+// (136-byte header; header sums must equal district
 // totals; queued units are not in the sums). Population is
 // redundant (must equal the cohort total). state_hash covers
 // seed/tick/district table (incl. condition)/cohorts/queue
@@ -23,7 +24,9 @@
 // rows without the four newer capacities), v4 (no district
 // payload), v3/v2/v1 still decode with default bands and
 // re-hash under v17; corrupt old hashes fail closed.
-// v17 (AVCQ v2, AVPL, no AVPB; migrates empty registry
+// v18 (AVPB, no AVRD; migrates empty roads after
+// verifying the v18 hash), v17 (AVCQ v2, AVPL, no AVPB;
+// migrates empty registry
 // after verifying the v17 hash), v16 (AVCQ v1, no AVPL; migrates empty placement grid
 // after verifying the v16 hash), v15 (AVDT v6, no goods
 // stock; migrates stock=0),
@@ -57,6 +60,7 @@ struct Snapshot {
   ZoningTable zoning;
   PlacementGrid placement{0};
   std::vector<PlacedBuilding> registry;
+  RoadGrid roads{0};
 };
 
 inline bool services_equal(const DistrictServices& a,
@@ -95,7 +99,30 @@ inline Snapshot snapshot_of(const Sim& sim, uint64_t seed) {
   s.zoning = sim.zoning();
   s.placement = sim.placement();
   s.registry = sim.placed_registry();
+  s.roads = sim.roads();
   return s;
+}
+
+// Snapshot-v18 hash: registry, pre-roads.
+inline uint64_t snapshot_hash_v18(const Snapshot& s) {
+  uint64_t h = core::kHashSeed;
+  h = core::hash_mix(h, s.seed);
+  h = core::hash_mix(h, s.tick);
+  h = core::hash_mix(h, s.districts.state_hash());
+  h = core::hash_mix(h, s.cohorts.state_hash());
+  h = core::hash_mix(h, static_cast<uint64_t>(s.treasury));
+  h = core::hash_mix(
+      h, static_cast<uint64_t>(s.income_tax_per_mille));
+  h = core::hash_mix(
+      h, static_cast<uint64_t>(s.property_tax_milli_per_home));
+  h = core::hash_mix(h, s.construction.state_hash());
+  h = core::hash_mix(h, s.zoning.state_hash());
+  h = core::hash_mix(h, s.placement.hash());
+  h = core::hash_mix(
+      h, static_cast<uint64_t>(s.placement.district_count()));
+  h = core::hash_mix(
+      h, placed_registry_hash_canonical(s.registry));
+  return h;
 }
 
 // Hash of a snapshot's fields, recomputed exactly as
@@ -118,6 +145,9 @@ inline uint64_t snapshot_hash(const Snapshot& s) {
       h, static_cast<uint64_t>(s.placement.district_count()));
   h = core::hash_mix(
       h, placed_registry_hash_canonical(s.registry));
+  h = core::hash_mix(h, s.roads.hash());
+  h = core::hash_mix(
+      h, static_cast<uint64_t>(s.roads.district_count()));
   return h;
 }
 
@@ -784,6 +814,7 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   if (!placement_consistent(s)) return {};
   if (!registry_consistent(s.registry, s.placement))
     return {};
+  if (!roads_consistent(s.roads, s.placement)) return {};
   if (s.cohorts.total_residents() != s.population) return {};
   const DistrictServices sums = s.districts.total_services();
   if (s.districts.total_homes() != s.homes ||
@@ -800,11 +831,13 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   std::vector<uint8_t> ppayload = encode_placement(s.placement);
   std::vector<uint8_t> bpayload = encode_placed_registry(
       s.registry, s.placement.district_count());
+  std::vector<uint8_t> rpayload = encode_roads(s.roads);
   if (payload.empty() || dpayload.empty() || qpayload.empty() ||
       zpayload.empty() || bpayload.empty() ||
+      rpayload.empty() ||
       !decode_placement(ppayload.data(), ppayload.size()))
     return {};
-  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 18, 0, 0, 0};
+  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 19, 0, 0, 0};
   auto put64 = [&](uint64_t v) {
     for (int i = 0; i < 8; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
   };
@@ -830,6 +863,7 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   out.insert(out.end(), zpayload.begin(), zpayload.end());
   out.insert(out.end(), ppayload.begin(), ppayload.end());
   out.insert(out.end(), bpayload.begin(), bpayload.end());
+  out.insert(out.end(), rpayload.begin(), rpayload.end());
   return out;
 }
 
@@ -849,7 +883,7 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   s.tick = get64(16);
   s.population = static_cast<int64_t>(get64(24));
   s.homes = static_cast<int64_t>(get64(32));
-  if (data[4] >= 10 && data[4] <= 18) {
+  if (data[4] >= 10 && data[4] <= 19) {
     if (size < 136) return false;
     s.jobs = static_cast<int64_t>(get64(40));
     s.services.food_capacity = static_cast<int64_t>(get64(48));
@@ -933,7 +967,7 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
     *out = std::move(s);
     return true;
   }
-  if (data[4] < 2 || data[4] > 18) return false;
+  if (data[4] < 2 || data[4] > 19) return false;
   const size_t header = data[4] >= 10 ? 136
       : (data[4] >= 8 ? 128
       : (data[4] >= 6 ? 112
@@ -1033,13 +1067,38 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
           auto grid = decode_placement(pp, plen);
           if (!grid) return false;
           s.placement = std::move(*grid);
+          // AVPB length from its header; v19 then carries
+          // AVRD exact rest, v18 ends at AVPB.
+          const uint8_t* bp = pp + plen;
+          const size_t brest = prest - plen;
+          if (brest < kPlacedPayloadHeader) return false;
+          uint32_t bcount = 0;
+          for (int i = 3; i >= 0; --i)
+            bcount = (bcount << 8) | bp[12 + i];
+          if (bcount >
+              static_cast<uint32_t>(kMaxPlacedBuildings))
+            return false;
+          const size_t blen = kPlacedPayloadHeader +
+              static_cast<size_t>(bcount) *
+                  kPlacedPayloadRow;
+          if (brest < blen) return false;
           auto reg = decode_placed_registry(
-              pp + plen, prest - plen,
-              s.placement.district_count());
+              bp, blen, s.placement.district_count());
           if (!reg) return false;
           s.registry = std::move(*reg);
           if (!registry_consistent(s.registry, s.placement))
             return false;
+          if (data[4] >= 19) {
+            auto roads = decode_roads(
+                bp + blen, brest - blen,
+                s.placement.district_count());
+            if (!roads) return false;
+            s.roads = std::move(*roads);
+            if (!roads_consistent(s.roads, s.placement))
+              return false;
+          } else if (brest != blen) {
+            return false;
+          }
         } else {
           auto grid = decode_placement(zp + zlen, rest - zlen);
           if (!grid) return false;
@@ -1069,54 +1128,59 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   }
   s.cohorts = std::move(cohorts);
   if (s.cohorts.total_residents() != s.population) return false;
-  if (data[4] == 18) {
+  if (data[4] < 19)
+    s.roads = RoadGrid(s.placement.district_count());
+  if (data[4] == 19) {
     if (snapshot_hash(s) != s.state_hash) return false;
+  } else if (data[4] == 18) {
+    if (snapshot_hash_v18(s) != s.state_hash) return false;
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else if (data[4] == 17) {
     if (snapshot_hash_v17(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v18
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else if (data[4] == 16) {
     if (snapshot_hash_v16(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v18
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else if (data[4] == 15) {
     if (snapshot_hash_v15(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v18
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else if (data[4] == 14) {
     if (snapshot_hash_v14(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v18
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else if (data[4] == 13) {
     if (snapshot_hash_v13(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v18
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else if (data[4] == 12) {
     if (snapshot_hash_v12(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v18
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else if (data[4] == 11) {
     if (snapshot_hash_v11(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v18
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else if (data[4] == 10) {
     if (snapshot_hash_v10(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v18
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else if (data[4] == 9) {
     if (snapshot_hash_v9(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v18
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else if (data[4] == 8) {
     if (snapshot_hash_v8(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v18
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else if (data[4] == 7) {
     if (snapshot_hash_v7(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v18
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else if (data[4] == 6) {
     if (snapshot_hash_v6(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v18
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else if (data[4] == 5) {
     if (snapshot_hash_v5(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v18
+    s.state_hash = snapshot_hash(s);  // migrate to v19
   } else {
     // Pre-v5: verify the old scalar hash, synthesise the
     // founding district-0 row, re-hash under v11.
@@ -1173,7 +1237,7 @@ inline CityLoadResult load_or_found(
       snap.seed, snap.tick, snap.cohorts, snap.districts,
       snap.treasury, snap.income_tax_per_mille,
       snap.property_tax_milli_per_home, snap.construction,
-      snap.zoning, snap.placement, snap.registry);
+      snap.zoning, snap.placement, snap.registry, snap.roads);
   if (restored.state_hash() != snap.state_hash) {
     out.outcome = CityLoadOutcome::kFallbackCorrupt;
     return out;
