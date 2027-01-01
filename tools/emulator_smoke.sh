@@ -32,7 +32,10 @@ echo "== create AVD =="
 # CI evidence 2027-01-01 (run 53123202459): avdmanager and emulator
 # disagreed on the AVD home, emulator exited "Unknown AVD name" and
 # adb wait-for-device hung to the 25-min job timeout. Pin one home.
-export ANDROID_AVD_HOME="$PWD/$OUT/avd"
+# AVD home OUTSIDE $OUT: the AVD dir is ~1.3 GB and $OUT is
+# uploaded as evidence artifact (budget blowup 2027-01-01:
+# emulator-smoke artifacts reached 2.6 GB, cap is 150 MB).
+export ANDROID_AVD_HOME="$PWD/.emu-avd"
 mkdir -p "$ANDROID_AVD_HOME"
 echo no | "$AVDMANAGER" create avd \
   -n "$AVD" -k "$IMAGE" --force >"$OUT/avdmanager.log" 2>&1 \
