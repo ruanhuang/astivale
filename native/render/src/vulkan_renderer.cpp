@@ -92,12 +92,13 @@ void mat_mul(const float a[16], const float b[16], float out[16]) {
 // Orbit camera view-projection (Vulkan clip space, y flipped).
 void orbit_view_proj(float t, float aspect, float out[16]) {
   const float ang = t * 0.05f;
-  // Closer orbit than the full-city framing: at 2800/1700 the
-  // 12k-instance city read as a flat dense slab on the emulator
-  // screenshot (buildings <=90 m in a ~3.8 km grid). All
-  // instances still draw; only the viewpoint moves.
-  const float eye[3] = {std::sin(ang) * 1500.0f, 1050.0f,
-                        std::cos(ang) * 1500.0f};
+  // Low, close orbit: at 2800/1700 and even 1500/1050 the
+  // 12k-instance city read as a flat dense slab on emulator
+  // screenshots (~3.8 km grid). A lower angle gives the
+  // downtown towers a skyline silhouette. All instances still
+  // draw; only the viewpoint moves.
+  const float eye[3] = {std::sin(ang) * 1150.0f, 620.0f,
+                        std::cos(ang) * 1150.0f};
   float fwd[3] = {-eye[0], -eye[1], -eye[2]};
   float fl = std::sqrt(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
   for (float& v : fwd) v /= fl;

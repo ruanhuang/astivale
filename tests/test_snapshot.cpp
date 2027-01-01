@@ -13,7 +13,7 @@ int main() {
   for (int i = 0; i < 10000; ++i) sim.tick();
   Snapshot snap = snapshot_of(sim, 42);
   auto bytes = encode_snapshot(snap);
-  assert(bytes.size() > 80 && bytes[4] == 4);  // v4 + cohort payload
+  assert(bytes.size() > 112 && bytes[4] == 6);  // v6 + payloads
   Snapshot back;
   assert(decode_snapshot(bytes.data(), bytes.size(), &back));
   assert(back.tick == 10000 && back.homes == 1000 && back.jobs == 200);
@@ -35,8 +35,11 @@ int main() {
   // Restore + continue must match the original continuing, including
   // a future command enqueued on both.
   assert(back.cohorts.state_hash() == sim.cohorts().state_hash());
+  assert(back.districts.size() == 1 &&
+         back.districts.homes[0] == 1000 &&
+         back.districts.jobs[0] == 200);
   Sim restored = Sim::restore(back.seed, back.tick, back.cohorts,
-                              back.homes, back.jobs, back.services);
+                              back.districts);
   assert(restored.state_hash() == sim.state_hash());
   sim.enqueue({20000, CommandType::kAddResidents, 100});
   restored.enqueue({20000, CommandType::kAddResidents, 100});
@@ -78,7 +81,7 @@ int main() {
     assert(migv2.jobs == 0 && migv2.state_hash == mig.state_hash);
     auto v3 = encode_snapshot(migv2);
     Snapshot migv3;
-    assert(!v3.empty() && v3[4] == 4);
+    assert(!v3.empty() && v3[4] == 6);
     assert(decode_snapshot(v3.data(), v3.size(), &migv3));
     assert(migv3.state_hash == mig.state_hash);
     // v3 migration: hand-built v3 bytes (jobs, no services, v3
@@ -100,6 +103,72 @@ int main() {
     assert(!decode_snapshot(v3b.data(), v3b.size(), &migv3b));
     v2b[47] ^= 0xFF;  // corrupt v2 hash: fails closed
     assert(!decode_snapshot(v2b.data(), v2b.size(), &migv3));
+    // v4 migration: hand-built v4 bytes (services, scalar v4
+    // hash, no district payload) decode to a district-0 row
+    // and re-encode as v6 round-tripping.
+    Snapshot v4snap = mig;
+    v4snap.services = {600, 300, 150};
+    std::vector<uint8_t> v4b = {'A','V','S','S',4,0,0,0};
+    auto put64c = [&](uint64_t v) {
+      for (int i = 0; i < 8; ++i) v4b.push_back(uint8_t(v >> (8*i)));
+    };
+    put64c(v4snap.seed); put64c(v4snap.tick);
+    put64c(uint64_t(v4snap.population));
+    put64c(uint64_t(v4snap.homes)); put64c(0);  // jobs
+    put64c(600); put64c(300); put64c(150);
+    put64c(snapshot_hash_v4(v4snap));
+    v4b.insert(v4b.end(), payload.begin(), payload.end());
+    Snapshot migv4;
+    assert(decode_snapshot(v4b.data(), v4b.size(), &migv4));
+    assert(migv4.districts.size() == 1 &&
+           migv4.districts.food_capacity[0] == 600 &&
+           migv4.districts.education_capacity[0] == 150);
+    auto v6 = encode_snapshot(migv4);
+    Snapshot migv6;
+    assert(!v6.empty() && v6[4] == 6);
+    assert(decode_snapshot(v6.data(), v6.size(), &migv6));
+    assert(migv6.state_hash == migv4.state_hash);
+    // v5 migration: hand-built v5 bytes (80-byte header, AVDT
+    // v1 district payload, v5 hash) decode and re-encode v6.
+    {
+      Snapshot v5snap = migv4;
+      std::vector<uint8_t> v5b = {'A','V','S','S',5,0,0,0};
+      auto put64d = [&](uint64_t v) {
+        for (int i = 0; i < 8; ++i)
+          v5b.push_back(uint8_t(v >> (8*i)));
+      };
+      put64d(v5snap.seed); put64d(v5snap.tick);
+      put64d(uint64_t(v5snap.population));
+      put64d(uint64_t(v5snap.homes)); put64d(uint64_t(v5snap.jobs));
+      put64d(600); put64d(300); put64d(150);
+      put64d(snapshot_hash_v5(v5snap));
+      v5b.insert(v5b.end(), payload.begin(), payload.end());
+      // AVDT v1 payload for the single district-0 row.
+      std::vector<uint8_t> dt = {'A','V','D','T',1,0,0,0,
+                                 1,0,0,0,0,0,0,0};
+      auto put32d = [&](uint32_t v) {
+        for (int i = 0; i < 4; ++i)
+          dt.push_back(uint8_t(v >> (8*i)));
+      };
+      auto put64e = [&](uint64_t v) {
+        for (int i = 0; i < 8; ++i)
+          dt.push_back(uint8_t(v >> (8*i)));
+      };
+      put32d(0);
+      put64e(uint64_t(v5snap.homes)); put64e(uint64_t(v5snap.jobs));
+      put64e(600); put64e(300); put64e(150);
+      put64e(v5snap.districts.state_hash_v5());
+      v5b.insert(v5b.end(), dt.begin(), dt.end());
+      Snapshot migv5;
+      assert(decode_snapshot(v5b.data(), v5b.size(), &migv5));
+      assert(migv5.districts.size() == 1 &&
+             migv5.districts.leisure_capacity[0] == 0 &&
+             migv5.state_hash == migv4.state_hash);
+      v5b[79] ^= 0xFF;  // corrupt v5 hash: fails closed
+      assert(!decode_snapshot(v5b.data(), v5b.size(), &migv5));
+    }
+    v4b[79] ^= 0xFF;  // corrupt v4 hash: fails closed
+    assert(!decode_snapshot(v4b.data(), v4b.size(), &migv4));
   }
   // Corrupt v1 hash fails closed.
   uint8_t bad_v1[sizeof(v1)];

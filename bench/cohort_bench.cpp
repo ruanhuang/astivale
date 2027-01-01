@@ -77,20 +77,38 @@ int main(int argc, char** argv) {
     std::printf("COHORT BENCH FAIL snapshot roundtrip\n");
     return 1;
   }
-  // Full Sim snapshot v4 round-trip at 1M scale (P4): jobs field,
-  // header hash and cohort payload must survive byte-exact state.
-  Sim city = Sim::restore(42, 3600 * 12, a, 400000, 450000);
+  // Full Sim snapshot v6 round-trip at 1M scale (P4, ADR 0004):
+  // 64 district rows with homes/jobs/services, header sums,
+  // hash and both payloads must survive byte-exact state.
+  DistrictTable districts;
+  for (int d = 0; d < 64; ++d) {
+    districts.append_row(d);
+    districts.homes[d] = 6250;
+    districts.jobs[d] = 7000;
+    districts.food_capacity[d] = 16000;
+    districts.health_capacity[d] = 16000;
+    districts.education_capacity[d] = 16000;
+    districts.leisure_capacity[d] = 16000;
+    districts.safety_capacity[d] = 16000;
+    districts.transport_capacity[d] = 16000;
+    districts.green_capacity[d] = 16000;
+  }
+  Sim city = Sim::restore(42, 3600 * 12, a, districts);
   auto full = encode_snapshot(snapshot_of(city, 42));
   Snapshot back;
-  if (full.empty() || !decode_snapshot(full.data(), full.size(), &back) ||
-      back.jobs != 450000 || back.state_hash != city.state_hash() ||
+  if (full.empty() || full[4] != 6 ||
+      !decode_snapshot(full.data(), full.size(), &back) ||
+      back.homes != 400000 || back.jobs != 448000 ||
+      back.districts.size() != 64 ||
+      back.districts.state_hash() != districts.state_hash() ||
+      back.state_hash != city.state_hash() ||
       back.cohorts.state_hash() != a.state_hash()) {
-    std::printf("COHORT BENCH FAIL sim snapshot v4 roundtrip\n");
+    std::printf("COHORT BENCH FAIL sim snapshot v6 roundtrip\n");
     return 1;
   }
   std::printf(
       "cohort bench: cohorts=%zu pop %lld -> %lld, 12 monthly steps "
-      "in %.2f ms (host only), snapshot %zu bytes, sim snapshot v4 "
+      "in %.2f ms (host only), snapshot %zu bytes, sim snapshot v6 "
       "%zu bytes, hash=%016llx\n",
       a.size(), (long long)pop0, (long long)a.total_residents(), ms_a,
       snap.size(), full.size(), (unsigned long long)a.state_hash());

@@ -12,13 +12,17 @@ int main() {
       {8000, CommandType::kAddFoodCapacity, 900},
       {8000, CommandType::kAddHealthCapacity, 450},
       {8000, CommandType::kAddEducationCapacity, -50},
+      // Per-district built state (ADR 0004) replays identically.
+      {8100, CommandType::kBuildHomes, 800, 5},
+      {8100, CommandType::kAddJobs, 400, 5},
+      {8100, CommandType::kAddFoodCapacity, 700, 5},
   };
   auto bytes = encode_command_log(42, cmds);
-  assert(bytes.size() == 24 + 8 * 24);  // v2 records
+  assert(bytes.size() == 24 + 11 * 24);  // v2 records
   uint64_t seed = 0;
   std::vector<Command> back;
   assert(decode_command_log(bytes.data(), bytes.size(), &seed, &back));
-  assert(seed == 42 && back.size() == 8);
+  assert(seed == 42 && back.size() == 11);
   assert(back[3].type == CommandType::kAddJobs && back[3].amount == 300);
   assert(back[4].district == 5 && back[4].amount == 250);
   assert(back[5].type == CommandType::kAddFoodCapacity &&
@@ -26,6 +30,10 @@ int main() {
   assert(back[7].type == CommandType::kAddEducationCapacity &&
          back[7].amount == -50);
   assert(back[2].tick == 5000 && back[2].amount == -25);
+  assert(back[8].district == 5 &&
+         back[8].type == CommandType::kBuildHomes &&
+         back[10].district == 5 &&
+         back[10].type == CommandType::kAddFoodCapacity);
   // Replay through codec yields identical hash to direct enqueue.
   auto run = [](uint64_t s, const std::vector<Command>& cs) {
     Sim sim(s);

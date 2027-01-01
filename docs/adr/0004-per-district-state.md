@@ -1,7 +1,13 @@
 # ADR 0004 — Per-district homes/jobs/services (design, 2027-01-01)
 
-Status: decided, not yet implemented. Next sim unit after the
-services/snapshot-v4 pile is verified in CI.
+Status: implemented locally 2027-01-01 (session 18:52),
+pending CI on the next push. Acceptance evidence (host):
+two-district 6-month test, housed district 500 -> 2373,
+unhoused 500 -> 451, serviced district 1 -> 2898; snapshot
+v6 round-trip + v5/v4 migration fixtures (all eight needs
+live since the same session's second unit); ctest 21/21,
+ASan/UBSan sim+snapshot pass. Headless seed 42 100k ticks:
+pop 2844, hash b979be5a94faa54d.
 
 ## Context
 

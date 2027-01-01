@@ -16,13 +16,17 @@ enum class CommandType : uint32_t {
   kAddFoodCapacity = 4,
   kAddHealthCapacity = 5,
   kAddEducationCapacity = 6,
+  kAddLeisureCapacity = 7,
+  kAddSafetyCapacity = 8,
+  kAddTransportCapacity = 9,
+  kAddGreenCapacity = 10,  // parks/green space (environment)
 };
 
 struct Command {
   uint64_t tick = 0;
   CommandType type = CommandType::kAddResidents;
   int64_t amount = 0;
-  int32_t district = 0;  // target district (kAddResidents)
+  int32_t district = 0;  // target district (all types, ADR 0004)
 };
 
 // Deterministic aggregate sim: authoritative population state is the
@@ -32,20 +36,39 @@ struct Command {
 class Sim {
  public:
   explicit Sim(uint64_t seed) : seed_(seed) {}
-  // Restore from a verified snapshot (save load).
+  // Restore from a verified snapshot (save load, v5 district
+  // table). Rows failing invariants are dropped whole (fail
+  // closed: a corrupt table never partially restores).
   static Sim restore(uint64_t seed, uint64_t tick, CohortTable cohorts,
-                     int64_t homes, int64_t jobs = 0,
-                     DistrictServices services = {}) {
+                     DistrictTable districts) {
     Sim sim(seed);
     sim.tick_ = tick;
     sim.cohorts_ = std::move(cohorts);
-    sim.homes_ = homes > 0 ? homes : 0;
-    sim.jobs_ = jobs > 0 ? jobs : 0;
-    auto nonneg = [](int64_t v) { return v > 0 ? v : int64_t{0}; };
-    sim.services_ = {nonneg(services.food_capacity),
-                     nonneg(services.health_capacity),
-                     nonneg(services.education_capacity)};
+    if (districts.invariants_hold())
+      sim.districts_ = std::move(districts);
     return sim;
+  }
+  // Scalar restore: pre-v5 snapshot migration path only
+  // (synthesises the founding district-0 row; see snapshot.hpp).
+  static Sim restore(uint64_t seed, uint64_t tick, CohortTable cohorts,
+                     int64_t homes, int64_t jobs = 0,
+                     DistrictServices services = {}) {
+    DistrictTable districts;
+    districts.append_row(0);
+    auto nonneg = [](int64_t v) { return v > 0 ? v : int64_t{0}; };
+    districts.homes[0] = nonneg(homes);
+    districts.jobs[0] = nonneg(jobs);
+    districts.food_capacity[0] = nonneg(services.food_capacity);
+    districts.health_capacity[0] = nonneg(services.health_capacity);
+    districts.education_capacity[0] =
+        nonneg(services.education_capacity);
+    districts.leisure_capacity[0] = nonneg(services.leisure_capacity);
+    districts.safety_capacity[0] = nonneg(services.safety_capacity);
+    districts.transport_capacity[0] =
+        nonneg(services.transport_capacity);
+    districts.green_capacity[0] = nonneg(services.green_capacity);
+    return restore(seed, tick, std::move(cohorts),
+                   std::move(districts));
   }
   // Scalar restore: v1 snapshot migration path only (synthesises the
   // founding cohort; see snapshot.hpp decode).
@@ -62,9 +85,13 @@ class Sim {
   void tick();
   uint64_t tick_count() const { return tick_; }
   int64_t population() const { return cohorts_.total_residents(); }
-  int64_t homes() const { return homes_; }
-  int64_t jobs() const { return jobs_; }
-  DistrictServices services() const { return services_; }
+  // Citywide totals are derived sums over districts (ADR 0004).
+  int64_t homes() const { return districts_.total_homes(); }
+  int64_t jobs() const { return districts_.total_jobs(); }
+  DistrictServices services() const {
+    return districts_.total_services();
+  }
+  const DistrictTable& districts() const { return districts_; }
   int64_t employed() const {
     int64_t t = 0;
     for (int64_t v : cohorts_.employed) t += v;
@@ -83,9 +110,7 @@ class Sim {
   uint64_t seed_;
   uint64_t tick_ = 0;
   CohortTable cohorts_;
-  int64_t homes_ = 0;
-  int64_t jobs_ = 0;  // available workplaces; monthly step assigns
-  DistrictServices services_;  // citywide capacity until per-district
+  DistrictTable districts_;  // homes/jobs/services per district
   std::vector<Command> pending_;
 };
 

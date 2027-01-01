@@ -61,3 +61,12 @@ local emulator.
   save self-check ok, renderer ready (SwiftShader). Screenshot:
   avenue gaps read as a grid; facade colours still confetti
   (curated palette written locally after this run, pending CI).
+- Run 53134708063 (2a8b660): ALL SUCCESS (service coverage +
+  snapshot v4 + curated palette). Logcat shell up pop=687
+  homes=1000 jobs=300 employed=300 income=450000
+  services=1000/1000/1000, save self-check ok, renderer
+  ready (SwiftShader, frame p50 ~222 ms software rendering,
+  not device evidence). Screenshot: palette muted/readable,
+  city still reads as a dense slab at orbit 1500/1050;
+  skyline height exaggeration + lower camera (1150/620)
+  written locally after this run, pending CI.

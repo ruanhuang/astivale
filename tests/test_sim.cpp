@@ -418,28 +418,52 @@ int main() {
     assert(sim::district_utility_milli(hi) >
            sim::district_utility_milli(lo));
   }
-  // Per-district migration wiring: both districts receive
-  // immigrants from shared vacant capacity, deterministically.
+  // Per-district built state (ADR 0004): homes/jobs/services
+  // honour the command district; only the district with homes
+  // and services grows, the unserved district stagnates or
+  // shrinks; deterministic. Negative-district builds and
+  // closing nonexistent state create nothing.
   {
-    auto run = [] {
+    auto run = [](bool serve_d1) {
       sim::Sim city(42);
-      city.enqueue({1, sim::CommandType::kBuildHomes, 2000});
+      city.enqueue({1, sim::CommandType::kBuildHomes, 2000, 0});
       city.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
       city.enqueue({1, sim::CommandType::kAddResidents, 500, 1});
-      city.enqueue({1, sim::CommandType::kAddJobs, 3000});
-      for (int i = 0; i < 3600; ++i) city.tick();
+      city.enqueue({1, sim::CommandType::kAddJobs, 3000, 0});
+      if (serve_d1) {
+        city.enqueue({1, sim::CommandType::kBuildHomes, 2000, 1});
+        city.enqueue({1, sim::CommandType::kAddJobs, 3000, 1});
+        city.enqueue(
+            {1, sim::CommandType::kAddFoodCapacity, 6000, 1});
+        city.enqueue(
+            {1, sim::CommandType::kAddHealthCapacity, 6000, 1});
+        city.enqueue(
+            {1, sim::CommandType::kAddEducationCapacity, 6000, 1});
+      }
+      city.enqueue({1, sim::CommandType::kBuildHomes, 999, -1});
+      city.enqueue({1, sim::CommandType::kBuildHomes, -50, 7});
+      for (int i = 0; i < 3600 * 6; ++i) city.tick();
       return city;
     };
-    sim::Sim a = run();
-    sim::Sim b = run();
-    auto totals = sim::district_totals(a.cohorts());
+    sim::Sim bare = run(false);
+    sim::Sim bare2 = run(false);
+    auto totals = sim::district_totals(bare.cohorts());
     assert(totals.size() == 2);
-    assert(totals[0].residents > 500 && totals[1].residents > 500);
-    assert(a.population() <= 6000 && a.cohorts().invariants_hold());
-    assert(a.state_hash() == b.state_hash());
-    std::printf("per-district migration d0=%lld d1=%lld\n",
+    assert(totals[0].residents > 500);   // housed district grows
+    assert(totals[1].residents <= 500);  // no homes: stagnates
+    assert(bare.homes() == 2000 && bare.jobs() == 3000);
+    assert(bare.districts().size() == 1);  // no phantom rows
+    assert(bare.state_hash() == bare2.state_hash());
+    sim::Sim served = run(true);
+    auto st = sim::district_totals(served.cohorts());
+    assert(st[1].residents > 500);  // serviced district grows
+    assert(served.homes() == 4000 &&
+           served.services().food_capacity == 6000);
+    assert(served.districts().invariants_hold());
+    std::printf("per-district bare d0=%lld d1=%lld served d1=%lld\n",
                 (long long)totals[0].residents,
-                (long long)totals[1].residents);
+                (long long)totals[1].residents,
+                (long long)st[1].residents);
   }
   // Service coverage -> needs s_k (plan 11.3): exact shares,
   // saturation, empty district unpenalised, hostile clamps,
@@ -456,12 +480,21 @@ int main() {
     sim::DistrictNeeds bare =
         sim::needs_from_services(500, none, 4000);
     assert(bare.food == 0 && bare.health == 0 &&
-           bare.education == 0 && bare.leisure == 500);
+           bare.education == 0 && bare.leisure == 0 &&
+           bare.safety == 0 && bare.transport == 0 &&
+           bare.environment == 0);
     sim::DistrictServices full{4000, 4000, 4000};
     sim::DistrictNeeds served =
         sim::needs_from_services(500, full, 4000);
     assert(served.food == 1000 && served.health == 1000 &&
            served.education == 1000);
+    // All seven service needs live from capacity.
+    sim::DistrictServices all{4000, 4000, 4000, 2000, 1000, 4000,
+                              0};
+    sim::DistrictNeeds live =
+        sim::needs_from_services(500, all, 4000);
+    assert(live.leisure == 500 && live.safety == 250 &&
+           live.transport == 1000 && live.environment == 0);
     assert(sim::district_utility_milli(served) >
            sim::district_utility_milli(bare));
     // Halving capacity never raises utility.
@@ -518,6 +551,31 @@ int main() {
     assert(city.services().education_capacity == 0);
     assert(city.cohorts().invariants_hold());
     assert(sim::service_coverage_milli(INT64_MAX, 500) == 1000);
+  }
+  // District summaries join cohorts + built state, sorted,
+  // union of both tables, utility reflects services/housing.
+  {
+    sim::Sim city(42);
+    city.enqueue({1, sim::CommandType::kBuildHomes, 1000, 2});
+    city.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
+    city.enqueue({1, sim::CommandType::kAddFoodCapacity, 500, 0});
+    city.enqueue({1, sim::CommandType::kAddHealthCapacity, 500, 0});
+    city.enqueue(
+        {1, sim::CommandType::kAddEducationCapacity, 500, 0});
+    city.tick();
+    auto sums = sim::district_summaries(city.cohorts(),
+                                        city.districts());
+    assert(sums.size() == 2);
+    assert(sums[0].district == 0 && sums[0].residents == 500 &&
+           sums[0].homes == 0 &&
+           sums[0].services.food_capacity == 500);
+    assert(sums[1].district == 2 && sums[1].residents == 0 &&
+           sums[1].homes == 1000);
+    // Empty serviced-by-vacancy district beats homeless one.
+    assert(sums[1].utility_milli > sums[0].utility_milli);
+    sim::DistrictTable broken;
+    broken.district.push_back(-1);
+    assert(sim::district_summaries(city.cohorts(), broken).empty());
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

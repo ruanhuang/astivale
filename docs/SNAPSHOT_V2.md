@@ -64,7 +64,15 @@ until age bands drive it), exact conservation; no jobs means
 employed falls to 0. `state_hash` mixes jobs after homes.
 Snapshot v3 header is 56 bytes (adds i64 jobs before the hash);
 v2 and v1 snapshots still decode with jobs=0 and re-hash under
-v3 rules, corrupt old hashes fail closed. Headless scenario now
+v3 rules, corrupt old hashes fail closed.
+
+## Addendum: snapshot v6 (all service needs)
+
+Snapshot v6 header is 112 bytes (adds leisure/safety/
+transport/green capacity sums); district payload AVDT v2 rows
+are 76 bytes (district + homes/jobs + 7 capacities). v5
+decodes via the v5 table hash and re-hashes under v6; v4 and
+older as before. All eight needs s_k are now live. Headless scenario now
 builds 1500 jobs: seed 42, 100k ticks, pop 2706, employed 1500,
 hash 113f8e1d38183c46 (local, pending CI). Cohort bench asserts
 a full v3 round-trip at ~1M residents / 8192 cohorts.
@@ -75,4 +83,31 @@ Snapshot v4 header is 80 bytes (adds i64 food/health/education
 service capacity before the hash; hash covers services exactly
 as Sim::state_hash). v3/v2/v1 still decode with missing fields
 0 and re-hash under v4; corrupt old hashes fail closed.
+
+## Addendum: snapshot v6 (all service needs)
+
+Snapshot v6 header is 112 bytes (adds leisure/safety/
+transport/green capacity sums); district payload AVDT v2 rows
+are 76 bytes (district + homes/jobs + 7 capacities). v5
+decodes via the v5 table hash and re-hashes under v6; v4 and
+older as before. All eight needs s_k are now live.
 Service capacity is citywide until services are per-district.
+
+## Addendum: snapshot v5 (per-district state, ADR 0004)
+
+Snapshot v5 keeps the 80-byte header (homes/jobs/services are
+derived sums, must equal district totals) and appends an AVDT
+district payload after the AVCS cohort payload: 16-byte header,
+44-byte rows (district + homes/jobs/food/health/education),
+table hash. State hash covers seed/tick/district table/cohorts.
+v4/v3/v2/v1 decode by synthesising the founding district-0 row
+from the scalar fields and re-hashing under v5; corrupt old
+hashes fail closed.
+
+## Addendum: snapshot v6 (all service needs)
+
+Snapshot v6 header is 112 bytes (adds leisure/safety/
+transport/green capacity sums); district payload AVDT v2 rows
+are 76 bytes (district + homes/jobs + 7 capacities). v5
+decodes via the v5 table hash and re-hashes under v6; v4 and
+older as before. All eight needs s_k are now live.

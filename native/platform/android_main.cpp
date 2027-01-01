@@ -104,15 +104,27 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /*vm*/,
 extern "C" void android_main(struct android_app* app) {
   LOGI("astivale android_main entered");
   astivale::sim::Sim sim(42);
-  sim.enqueue({1, astivale::sim::CommandType::kBuildHomes, 1000});
-  sim.enqueue({1, astivale::sim::CommandType::kAddResidents, 400, 0});
-  sim.enqueue({1, astivale::sim::CommandType::kAddResidents, 100, 1});
-  sim.enqueue({1, astivale::sim::CommandType::kAddJobs, 300});
-  // Placeholder service capacity for the demo town (plan 11.3).
-  sim.enqueue({1, astivale::sim::CommandType::kAddFoodCapacity, 1000});
-  sim.enqueue({1, astivale::sim::CommandType::kAddHealthCapacity, 1000});
-  sim.enqueue(
-      {1, astivale::sim::CommandType::kAddEducationCapacity, 1000});
+  // Demo town across two districts (per-district state, ADR
+  // 0004): district 0 centre, district 1 suburb, each with its
+  // own homes/jobs/service capacity so neither stagnates.
+  using astivale::sim::CommandType;
+  const CommandType kServices[] = {
+      CommandType::kAddFoodCapacity, CommandType::kAddHealthCapacity,
+      CommandType::kAddEducationCapacity,
+      CommandType::kAddLeisureCapacity,
+      CommandType::kAddSafetyCapacity,
+      CommandType::kAddTransportCapacity,
+      CommandType::kAddGreenCapacity};
+  sim.enqueue({1, CommandType::kBuildHomes, 800, 0});
+  sim.enqueue({1, CommandType::kBuildHomes, 200, 1});
+  sim.enqueue({1, CommandType::kAddResidents, 400, 0});
+  sim.enqueue({1, CommandType::kAddResidents, 100, 1});
+  sim.enqueue({1, CommandType::kAddJobs, 240, 0});
+  sim.enqueue({1, CommandType::kAddJobs, 60, 1});
+  for (CommandType t : kServices) {
+    sim.enqueue({1, t, 800, 0});
+    sim.enqueue({1, t, 200, 1});
+  }
   // One game month so the monthly step assigns employment; the
   // log line is the emulator smoke's sim evidence.
   for (int i = 0; i < 3600; ++i) sim.tick();

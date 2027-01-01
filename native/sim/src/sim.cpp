@@ -49,86 +49,114 @@ void Sim::tick() {
         break;
       }
       case CommandType::kBuildHomes:
-        homes_ = clamped_add(homes_, c.amount); break;
       case CommandType::kAddJobs:
-        jobs_ = clamped_add(jobs_, c.amount); break;
       case CommandType::kAddFoodCapacity:
-        services_.food_capacity =
-            clamped_add(services_.food_capacity, c.amount); break;
       case CommandType::kAddHealthCapacity:
-        services_.health_capacity =
-            clamped_add(services_.health_capacity, c.amount); break;
       case CommandType::kAddEducationCapacity:
-        services_.education_capacity =
-            clamped_add(services_.education_capacity, c.amount); break;
+      case CommandType::kAddLeisureCapacity:
+      case CommandType::kAddSafetyCapacity:
+      case CommandType::kAddTransportCapacity:
+      case CommandType::kAddGreenCapacity: {
+        // Built state honours the command district (ADR 0004);
+        // negative district is corrupt: ignored. A new district
+        // row appears only on a positive build, so closing
+        // something that does not exist creates nothing.
+        if (c.district < 0) break;
+        size_t idx = districts_.find(c.district);
+        if (idx == districts_.size()) {
+          if (c.amount <= 0) break;
+          idx = districts_.append_row(c.district);
+        }
+        int64_t* field = &districts_.homes[idx];
+        if (c.type == CommandType::kAddJobs)
+          field = &districts_.jobs[idx];
+        else if (c.type == CommandType::kAddFoodCapacity)
+          field = &districts_.food_capacity[idx];
+        else if (c.type == CommandType::kAddHealthCapacity)
+          field = &districts_.health_capacity[idx];
+        else if (c.type == CommandType::kAddEducationCapacity)
+          field = &districts_.education_capacity[idx];
+        else if (c.type == CommandType::kAddLeisureCapacity)
+          field = &districts_.leisure_capacity[idx];
+        else if (c.type == CommandType::kAddSafetyCapacity)
+          field = &districts_.safety_capacity[idx];
+        else if (c.type == CommandType::kAddTransportCapacity)
+          field = &districts_.transport_capacity[idx];
+        else if (c.type == CommandType::kAddGreenCapacity)
+          field = &districts_.green_capacity[idx];
+        *field = clamped_add(*field, c.amount);
+        break;
+      }
     }
   }
   pending_.swap(rest);
   // Monthly demographic step over cohorts, housing-capped. Integer
   // only; seed/tick-keyed stochastic rounding (cohorts.hpp).
   if (tick_ % 3600 == 0) {
-    const int64_t capacity = homes_ > 0 ? homes_ * 3 : -1;
+    const int64_t total_homes = homes();
+    const int64_t capacity = total_homes > 0 ? total_homes * 3 : -1;
     if (population() > 0)
       cohort_monthly_step(&cohorts_, seed_, tick_, kBirthPerMille,
                           kDeathPerMille, capacity);
-    // External migration (plan 11.4), per district. Utility
-    // delta = (U_d - 500) + employment-opportunity term, where
-    // U_d comes from district needs s_k (plan 11.3): housing is
-    // live (vacant share of capacity, 0 with no homes),
-    // food/health/education from service coverage, the other
-    // four needs neutral 500 until their systems exist. Employment opportunity (jobs vs 60% participation,
-    // citywide until workplaces are per-district) maps to
-    // [-500, 500] milliunits and stands in for the income part
-    // of utility. Immigration scales with vacant capacity
-    // (homes * 3 - population), allocated across districts
-    // proportional to residents with exact total (floor shares,
-    // leftover +1 in district order); an empty city gives all
-    // vacant capacity to the founding district so settlers can
-    // arrive. Rates are placeholders [GT], not benchmarks.
-    const int64_t pop = population();
-    const int64_t vacant = capacity > pop ? capacity - pop : 0;
-    int64_t employment_milli = -500;
-    if (pop > 0) {
-      __int128 ratio = static_cast<__int128>(jobs_) * 1000 /
-                       (static_cast<__int128>(pop) * 3 / 5 + 1);
-      __int128 delta = (ratio - 1000) / 2;
-      employment_milli = delta < -500 ? -500
-                         : (delta > 500 ? 500
-                                        : static_cast<int64_t>(delta));
-    }
-    // Food/health/education needs from live service coverage
-    // (citywide capacity vs total population until services are
-    // per-district; same coverage term for every district).
-    const int64_t housing_milli = capacity > 0
-        ? static_cast<int64_t>(static_cast<__int128>(vacant) * 1000 /
-                               capacity)
-        : 0;
-    const DistrictNeeds needs =
-        needs_from_services(housing_milli, services_, pop);
-    const int64_t utility_delta =
-        pop == 0 && homes_ > 0
-            ? 250  // new town with homes attracts settlers
-            : (district_utility_milli(needs) - 500) + employment_milli;
-    std::vector<DistrictTotals> districts = district_totals(cohorts_);
-    if (districts.empty()) districts.push_back({0, 0, 0});
-    std::vector<int64_t> vacant_share(districts.size(), 0);
-    if (pop > 0) {
-      int64_t allocated = 0;
-      for (size_t i = 0; i < districts.size(); ++i) {
-        vacant_share[i] = static_cast<int64_t>(
-            static_cast<__int128>(vacant) * districts[i].residents / pop);
-        allocated += vacant_share[i];
+    // External migration (plan 11.4), per district with real
+    // per-district state (ADR 0004): utility delta = (U_d - 500)
+    // + employment-opportunity term, where U_d comes from
+    // district needs s_k (plan 11.3): housing from the district
+    // vacant share, food/health/education from district service
+    // coverage vs district residents, other four needs neutral
+    // 500 until their systems exist. Employment opportunity
+    // (district jobs vs 60% of district residents) maps to
+    // [-500, 500] milliunits. Immigration is capped by the
+    // district's own vacant capacity; an empty district with
+    // homes attracts settlers at +250. Rates are placeholders
+    // [GT], not benchmarks. District iteration is sorted by id
+    // (union of cohort districts and built-state rows).
+    std::vector<DistrictTotals> totals = district_totals(cohorts_);
+    std::vector<int32_t> ids;
+    for (const auto& t : totals) ids.push_back(t.district);
+    for (size_t i = 0; i < districts_.size(); ++i)
+      if (std::find(ids.begin(), ids.end(), districts_.district[i]) ==
+          ids.end())
+        ids.push_back(districts_.district[i]);
+    std::sort(ids.begin(), ids.end());
+    if (ids.empty()) ids.push_back(0);
+    for (int32_t d : ids) {
+      int64_t residents = 0;
+      for (const auto& t : totals)
+        if (t.district == d) residents = t.residents;
+      const size_t row = districts_.find(d);
+      const int64_t d_homes = row < districts_.size()
+                                  ? districts_.homes[row] : 0;
+      const int64_t d_jobs = row < districts_.size()
+                                 ? districts_.jobs[row] : 0;
+      const DistrictServices d_services =
+          row < districts_.size() ? districts_.services_of(row)
+                                  : DistrictServices{};
+      const int64_t d_capacity = d_homes * 3;
+      const int64_t vacant =
+          d_capacity > residents ? d_capacity - residents : 0;
+      const int64_t housing_milli = d_capacity > 0
+          ? static_cast<int64_t>(static_cast<__int128>(vacant) *
+                                 1000 / d_capacity)
+          : 0;
+      const DistrictNeeds needs =
+          needs_from_services(housing_milli, d_services, residents);
+      int64_t employment_milli = -500;
+      if (residents > 0) {
+        __int128 ratio = static_cast<__int128>(d_jobs) * 1000 /
+                         (static_cast<__int128>(residents) * 3 / 5 + 1);
+        __int128 delta = (ratio - 1000) / 2;
+        employment_milli = delta < -500 ? -500
+                           : (delta > 500 ? 500
+                                          : static_cast<int64_t>(delta));
       }
-      for (size_t i = 0; allocated < vacant && i < districts.size(); ++i) {
-        vacant_share[i] += 1;
-        ++allocated;
-      }
-    } else {
-      vacant_share[0] = vacant;
-    }
-    for (size_t i = 0; i < districts.size(); ++i) {
-      external_migration(&cohorts_, seed_, tick_, districts[i].district,
-                         vacant_share[i], utility_delta,
+      const int64_t utility_delta =
+          residents == 0 && d_homes > 0
+              ? 250  // new district with homes attracts settlers
+              : (district_utility_milli(needs) - 500) +
+                    employment_milli;
+      external_migration(&cohorts_, seed_, tick_, d, vacant,
+                         utility_delta,
                          /*base_out_per_mille=*/20,
                          /*rho_per_mille=*/100);
     }
@@ -136,7 +164,7 @@ void Sim::tick() {
     // until age bands drive it): exact conservation, deterministic.
     // No jobs => employed falls to 0 at the monthly step.
     if (population() > 0) {
-      assign_employment(&cohorts_, jobs_, 600);
+      assign_employment(&cohorts_, jobs(), 600);
       // Wage income follows employment (placeholder 1500
       // units/worker/month until sector wages land, plan 11.4).
       assign_income(&cohorts_, int64_t{1500} << core::Fixed::kFracBits);
@@ -148,11 +176,7 @@ uint64_t Sim::state_hash() const {
   uint64_t h = core::kHashSeed;
   h = core::hash_mix(h, seed_);
   h = core::hash_mix(h, tick_);
-  h = core::hash_mix(h, static_cast<uint64_t>(homes_));
-  h = core::hash_mix(h, static_cast<uint64_t>(jobs_));
-  h = core::hash_mix(h, static_cast<uint64_t>(services_.food_capacity));
-  h = core::hash_mix(h, static_cast<uint64_t>(services_.health_capacity));
-  h = core::hash_mix(h, static_cast<uint64_t>(services_.education_capacity));
+  h = core::hash_mix(h, districts_.state_hash());
   h = core::hash_mix(h, cohorts_.state_hash());
   return h;
 }

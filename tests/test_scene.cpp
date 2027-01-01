@@ -13,7 +13,7 @@ int main() {
   if (scene_checksum(make_city_scene(20000, 43)) == scene_checksum(a))
     return 3;
   for (const Instance& in : a) {
-    if (in.scale[1] < 2.0f || in.scale[1] > 95.0f) return 4;
+    if (in.scale[1] < 2.0f || in.scale[1] > 175.0f) return 4;
     if (in.scale[0] < 10.0f || in.scale[0] > 15.0f) return 5;
     if (in.scale[2] < 10.0f || in.scale[2] > 15.0f) return 6;
     // Heights quantise to 3.2 m floors.
@@ -34,6 +34,24 @@ int main() {
     if (std::fabs(mean_x) > 22.0) return 11;
   }
   if (!make_city_scene(0, 42).empty()) return 12;
+  // Skyline profile: downtown towers exist and the centre is
+  // much taller than the edge (presentation exaggeration).
+  {
+    float max_h = 0, centre_sum = 0, edge_sum = 0;
+    int centre_n = 0, edge_n = 0;
+    for (const Instance& in : a) {
+      if (in.scale[1] > max_h) max_h = in.scale[1];
+      float r2 = in.pos[0] * in.pos[0] + in.pos[2] * in.pos[2];
+      if (r2 < 300.0f * 300.0f) { centre_sum += in.scale[1]; ++centre_n; }
+      if (r2 > 1500.0f * 1500.0f) { edge_sum += in.scale[1]; ++edge_n; }
+    }
+    if (max_h < 120.0f) return 13;
+    if (centre_n == 0 || edge_n == 0) return 14;
+    if (centre_sum / centre_n < 2.5f * (edge_sum / edge_n))
+      return 15;
+    std::printf("scene skyline max=%.1f centre=%.1f edge=%.1f\n",
+                max_h, centre_sum / centre_n, edge_sum / edge_n);
+  }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),
               a.size() * sizeof(Instance));

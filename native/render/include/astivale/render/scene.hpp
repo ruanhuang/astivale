@@ -27,8 +27,11 @@ inline uint32_t hash32(uint32_t x) {
 // Grid city centred on origin, 22 m pitch with a 16 m avenue
 // gap every 8 blocks so streets read from altitude instead of a
 // dense noise field. Footprints 10-15 m leave visible street
-// space; heights quantise to 3.2 m floors (min 2) and fall off
-// from the centre so the skyline reads as a city. Rows derive
+// space; heights quantise to 3.2 m floors (min 2), fall off
+// quadratically from the centre and gain a downtown tower
+// boost (presentation exaggeration: at true scale a 90 m
+// building in a 3.8 km grid reads as a flat slab from the
+// orbit camera, emulator screenshot 2027-01-01). Rows derive
 // from count, so any count stays centred. Deterministic in
 // (count, seed); presentation only, never sim state.
 inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
@@ -54,9 +57,12 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
         ? (static_cast<float>(gz) / static_cast<float>(rows - 1)) * 2.0f - 1.0f
         : 0.0f;
     const float centre = 1.0f - (cx * cx + cz * cz) * 0.5f;
-    const float raw_height =
-        (8.0f + static_cast<float>(h % 1000) / 1000.0f * 82.0f) *
-        (centre > 0.25f ? centre : 0.25f);
+    const float u = static_cast<float>(h % 1000) / 1000.0f;
+    const float u2 = static_cast<float>((h >> 10) % 1000) / 1000.0f;
+    float raw_height = (8.0f + u * 82.0f) *
+                       (0.15f + 0.85f * centre * centre);
+    if (centre > 0.8f)  // downtown towers up to ~+80 m
+      raw_height += (centre - 0.8f) * 400.0f * u2;
     const uint32_t floors = raw_height < 6.4f
         ? 2u
         : static_cast<uint32_t>(raw_height / 3.2f + 0.5f);

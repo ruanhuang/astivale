@@ -1,15 +1,31 @@
 #pragma once
-// Deterministic sim snapshot codec v4 (docs/SNAPSHOT_V2.md):
-// "AVSS" | u16 version=4 | u16 reserved | u64 seed | u64 tick |
-// i64 population | i64 homes | i64 jobs | i64 food_capacity |
-// i64 health_capacity | i64 education_capacity | u64 state_hash |
-// AVCS cohort payload (80-byte header). Population is redundant
-// (must equal the cohort total on decode, kept for cheap
-// listing); state_hash covers seed/tick/homes/jobs/services/
-// cohorts exactly as Sim::state_hash. Decode fails closed on
-// any mismatch. v3 (56-byte header, no services), v2 (48-byte,
-// no jobs) and v1 (48 bytes, no cohorts, old scalar hash) still
-// decode with the missing fields 0 and re-hash under v4.
+// Deterministic sim snapshot codec v5 (docs/SNAPSHOT_V2.md,
+// ADR 0004): "AVSS" | u16 version=5 | u16 reserved | u64 seed |
+// u64 tick | i64 population | i64 homes | i64 jobs |
+// i64 food_capacity | i64 health_capacity |
+// i64 education_capacity | u64 state_hash | AVCS cohort payload
+// | AVDT district payload (80-byte header; homes/jobs/services
+// header fields are derived sums, must equal district totals).
+// Population is redundant (must equal the cohort total).
+// state_hash covers seed/tick/district table/cohorts exactly
+// as Sim::state_hash. Decode fails closed on any mismatch.
+// v4 (same header, no district payload), v3 (56-byte, no
+// services), v2 (48-byte, no jobs) and v1 (48 bytes, no
+// cohorts, old scalar hash) still decode by synthesising the
+// founding district-0 row and re-hashing under v5.
+#pragma once
+// Deterministic sim snapshot codec v6 (docs/SNAPSHOT_V2.md,
+// ADR 0004): "AVSS" | u16 version=6 | u16 reserved | u64 seed |
+// u64 tick | i64 population | i64 homes | i64 jobs | 7 x i64
+// service capacity sums (food/health/education/leisure/safety/
+// transport/green) | u64 state_hash | AVCS cohort payload |
+// AVDT v2 district payload (112-byte header; header sums must
+// equal district totals). Population is redundant (must equal
+// the cohort total). state_hash covers seed/tick/district
+// table/cohorts exactly as Sim::state_hash. Decode fails
+// closed on any mismatch. v5 (80-byte header, AVDT v1 rows
+// without the four newer capacities), v4 (no district
+// payload), v3/v2/v1 still decode and re-hash under v6.
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -28,7 +44,25 @@ struct Snapshot {
   DistrictServices services;
   uint64_t state_hash = 0;
   CohortTable cohorts;
+  DistrictTable districts;
 };
+
+inline bool services_equal(const DistrictServices& a,
+                           const DistrictServices& b) {
+  return a.food_capacity == b.food_capacity &&
+         a.health_capacity == b.health_capacity &&
+         a.education_capacity == b.education_capacity &&
+         a.leisure_capacity == b.leisure_capacity &&
+         a.safety_capacity == b.safety_capacity &&
+         a.transport_capacity == b.transport_capacity &&
+         a.green_capacity == b.green_capacity;
+}
+inline bool services_nonneg(const DistrictServices& a) {
+  return a.food_capacity >= 0 && a.health_capacity >= 0 &&
+         a.education_capacity >= 0 && a.leisure_capacity >= 0 &&
+         a.safety_capacity >= 0 && a.transport_capacity >= 0 &&
+         a.green_capacity >= 0;
+}
 
 inline Snapshot snapshot_of(const Sim& sim, uint64_t seed) {
   Snapshot s;
@@ -40,11 +74,34 @@ inline Snapshot snapshot_of(const Sim& sim, uint64_t seed) {
   s.services = sim.services();
   s.state_hash = sim.state_hash();
   s.cohorts = sim.cohorts();
+  s.districts = sim.districts();
   return s;
 }
 
-// Hash of a snapshot's fields, recomputed exactly as Sim::state_hash.
+// Hash of a snapshot's fields, recomputed exactly as
+// Sim::state_hash (v5: district table, not scalar sums).
 inline uint64_t snapshot_hash(const Snapshot& s) {
+  uint64_t h = core::kHashSeed;
+  h = core::hash_mix(h, s.seed);
+  h = core::hash_mix(h, s.tick);
+  h = core::hash_mix(h, s.districts.state_hash());
+  h = core::hash_mix(h, s.cohorts.state_hash());
+  return h;
+}
+
+// Snapshot-v5 hash: district table without the four newer
+// capacity columns (see DistrictTable::state_hash_v5).
+inline uint64_t snapshot_hash_v5(const Snapshot& s) {
+  uint64_t h = core::kHashSeed;
+  h = core::hash_mix(h, s.seed);
+  h = core::hash_mix(h, s.tick);
+  h = core::hash_mix(h, s.districts.state_hash_v5());
+  h = core::hash_mix(h, s.cohorts.state_hash());
+  return h;
+}
+
+// Pre-v5 hash (v4 snapshots): scalar homes/jobs/services.
+inline uint64_t snapshot_hash_v4(const Snapshot& s) {
   uint64_t h = core::kHashSeed;
   h = core::hash_mix(h, s.seed);
   h = core::hash_mix(h, s.tick);
@@ -79,18 +136,115 @@ inline uint64_t snapshot_hash_v2(const Snapshot& s) {
   return h;
 }
 
+
+// District table payload "AVDT" v2: header 16 (magic, version,
+// u32 count, u32 reserved) | per row i32 district + 9 x i64
+// (homes, jobs, 7 service capacities; 76 bytes) | u64 table
+// hash. v1 rows (44 bytes, 3 capacities) still decode with the
+// newer capacities 0. Exact size, bounded count, invariants +
+// hash verified.
+inline constexpr uint32_t kMaxSnapshotDistricts = 1'000'000;
+inline std::vector<uint8_t> encode_district_snapshot(
+    const DistrictTable& table) {
+  if (!table.invariants_hold()) return {};
+  if (table.size() > kMaxSnapshotDistricts) return {};
+  std::vector<uint8_t> out = {'A', 'V', 'D', 'T', 2, 0, 0, 0};
+  auto put32 = [&](uint32_t v) {
+    for (int i = 0; i < 4; ++i)
+      out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+  };
+  auto put64 = [&](uint64_t v) {
+    for (int i = 0; i < 8; ++i)
+      out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+  };
+  put32(static_cast<uint32_t>(table.size()));
+  put32(0);
+  for (size_t i = 0; i < table.size(); ++i) {
+    put32(static_cast<uint32_t>(table.district[i]));
+    put64(static_cast<uint64_t>(table.homes[i]));
+    put64(static_cast<uint64_t>(table.jobs[i]));
+    put64(static_cast<uint64_t>(table.food_capacity[i]));
+    put64(static_cast<uint64_t>(table.health_capacity[i]));
+    put64(static_cast<uint64_t>(table.education_capacity[i]));
+    put64(static_cast<uint64_t>(table.leisure_capacity[i]));
+    put64(static_cast<uint64_t>(table.safety_capacity[i]));
+    put64(static_cast<uint64_t>(table.transport_capacity[i]));
+    put64(static_cast<uint64_t>(table.green_capacity[i]));
+  }
+  put64(table.state_hash());
+  return out;
+}
+inline bool decode_district_snapshot(const uint8_t* data, size_t size,
+                                     DistrictTable* out) {
+  if (!data || !out || size < 24) return false;
+  if (data[0] != 'A' || data[1] != 'V' || data[2] != 'D' ||
+      data[3] != 'T')
+    return false;
+  if ((data[4] != 1 && data[4] != 2) || data[5] != 0 ||
+      data[6] != 0 || data[7] != 0)
+    return false;
+  const size_t row = data[4] == 2 ? 76 : 44;
+  auto get32 = [&](size_t off) {
+    uint32_t v = 0;
+    for (int i = 3; i >= 0; --i) v = (v << 8) | data[off + i];
+    return v;
+  };
+  auto get64 = [&](size_t off) {
+    uint64_t v = 0;
+    for (int i = 7; i >= 0; --i) v = (v << 8) | data[off + i];
+    return v;
+  };
+  const uint32_t count = get32(8);
+  if (get32(12) != 0 || count > kMaxSnapshotDistricts) return false;
+  if (size != 16 + static_cast<size_t>(count) * row + 8) return false;
+  DistrictTable table;
+  size_t off = 16;
+  for (uint32_t i = 0; i < count; ++i) {
+    table.append_row(static_cast<int32_t>(get32(off)));
+    table.homes[i] = static_cast<int64_t>(get64(off + 4));
+    table.jobs[i] = static_cast<int64_t>(get64(off + 12));
+    table.food_capacity[i] = static_cast<int64_t>(get64(off + 20));
+    table.health_capacity[i] = static_cast<int64_t>(get64(off + 28));
+    table.education_capacity[i] =
+        static_cast<int64_t>(get64(off + 36));
+    if (row == 76) {
+      table.leisure_capacity[i] =
+          static_cast<int64_t>(get64(off + 44));
+      table.safety_capacity[i] =
+          static_cast<int64_t>(get64(off + 52));
+      table.transport_capacity[i] =
+          static_cast<int64_t>(get64(off + 60));
+      table.green_capacity[i] =
+          static_cast<int64_t>(get64(off + 68));
+    }
+    off += row;
+  }
+  if (!table.invariants_hold()) return false;
+  const uint64_t want =
+      row == 76 ? table.state_hash() : table.state_hash_v5();
+  if (want != get64(off)) return false;
+  *out = std::move(table);
+  return true;
+}
+
 inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   if (s.population < 0 || s.homes < 0 || s.jobs < 0 ||
-      s.services.food_capacity < 0 ||
-      s.services.health_capacity < 0 ||
-      s.services.education_capacity < 0)
+      !services_nonneg(s.services))
     return {};
   if (!s.cohorts.invariants_hold()) return {};
+  if (!s.districts.invariants_hold()) return {};
   if (s.cohorts.total_residents() != s.population) return {};
+  const DistrictServices sums = s.districts.total_services();
+  if (s.districts.total_homes() != s.homes ||
+      s.districts.total_jobs() != s.jobs ||
+      !services_equal(sums, s.services))
+    return {};
   if (snapshot_hash(s) != s.state_hash) return {};
   std::vector<uint8_t> payload = encode_cohort_snapshot(s.cohorts);
-  if (payload.empty()) return {};
-  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 4, 0, 0, 0};
+  std::vector<uint8_t> dpayload =
+      encode_district_snapshot(s.districts);
+  if (payload.empty() || dpayload.empty()) return {};
+  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 6, 0, 0, 0};
   auto put64 = [&](uint64_t v) {
     for (int i = 0; i < 8; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
   };
@@ -102,8 +256,13 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   put64(static_cast<uint64_t>(s.services.food_capacity));
   put64(static_cast<uint64_t>(s.services.health_capacity));
   put64(static_cast<uint64_t>(s.services.education_capacity));
+  put64(static_cast<uint64_t>(s.services.leisure_capacity));
+  put64(static_cast<uint64_t>(s.services.safety_capacity));
+  put64(static_cast<uint64_t>(s.services.transport_capacity));
+  put64(static_cast<uint64_t>(s.services.green_capacity));
   put64(s.state_hash);
   out.insert(out.end(), payload.begin(), payload.end());
+  out.insert(out.end(), dpayload.begin(), dpayload.end());
   return out;
 }
 
@@ -123,7 +282,18 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   s.tick = get64(16);
   s.population = static_cast<int64_t>(get64(24));
   s.homes = static_cast<int64_t>(get64(32));
-  if (data[4] == 4) {
+  if (data[4] == 6) {
+    if (size < 112) return false;
+    s.jobs = static_cast<int64_t>(get64(40));
+    s.services.food_capacity = static_cast<int64_t>(get64(48));
+    s.services.health_capacity = static_cast<int64_t>(get64(56));
+    s.services.education_capacity = static_cast<int64_t>(get64(64));
+    s.services.leisure_capacity = static_cast<int64_t>(get64(72));
+    s.services.safety_capacity = static_cast<int64_t>(get64(80));
+    s.services.transport_capacity = static_cast<int64_t>(get64(88));
+    s.services.green_capacity = static_cast<int64_t>(get64(96));
+    s.state_hash = get64(104);
+  } else if (data[4] == 4 || data[4] == 5) {
     if (size < 80) return false;
     s.jobs = static_cast<int64_t>(get64(40));
     s.services.food_capacity = static_cast<int64_t>(get64(48));
@@ -139,9 +309,7 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
     s.state_hash = get64(40);
   }
   if (s.population < 0 || s.homes < 0 || s.jobs < 0 ||
-      s.services.food_capacity < 0 ||
-      s.services.health_capacity < 0 ||
-      s.services.education_capacity < 0)
+      !services_nonneg(s.services))
     return false;
   if (data[4] == 1) {
     // v1 migration: verify the old scalar hash, then synthesise the
@@ -156,25 +324,72 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
     s.cohorts.resize(1);
     s.cohorts.residents[0] = s.population;
     s.cohorts.employed[0] = s.population * 3 / 5;
+    s.districts.append_row(0);
+    s.districts.homes[0] = s.homes;
     s.state_hash = snapshot_hash(s);
     *out = std::move(s);
     return true;
   }
-  if (data[4] != 2 && data[4] != 3 && data[4] != 4) return false;
-  const size_t header = data[4] == 4 ? 80 : (data[4] == 3 ? 56 : 48);
+  if (data[4] < 2 || data[4] > 6) return false;
+  const size_t header = data[4] == 6 ? 112
+      : (data[4] >= 4 ? 80 : (data[4] == 3 ? 56 : 48));
   CohortTable cohorts;
-  if (!decode_cohort_snapshot(data + header, size - header, &cohorts))
-    return false;
+  if (data[4] >= 5) {
+    // Cohort payload length from its own header, then the
+    // district payload must consume the rest exactly.
+    if (size < header + kCohortSnapshotHeader + 8) return false;
+    const uint8_t* cp = data + header;
+    if (cp[0] != 'A' || cp[1] != 'V' || cp[2] != 'C' || cp[3] != 'S')
+      return false;
+    uint32_t count = 0;
+    for (int i = 3; i >= 0; --i) count = (count << 8) | cp[8 + i];
+    if (count > kMaxSnapshotCohorts) return false;
+    const size_t clen = kCohortSnapshotHeader +
+                        static_cast<size_t>(count) *
+                            kCohortSnapshotRow +
+                        8;
+    if (size < header + clen) return false;
+    if (!decode_cohort_snapshot(cp, clen, &cohorts)) return false;
+    if (size < header + clen + 5 ||
+        data[header + clen + 4] != (data[4] == 6 ? 2 : 1))
+      return false;
+    DistrictTable districts;
+    if (!decode_district_snapshot(data + header + clen,
+                                  size - header - clen, &districts))
+      return false;
+    s.districts = std::move(districts);
+    const DistrictServices sums = s.districts.total_services();
+    if (s.districts.total_homes() != s.homes ||
+        s.districts.total_jobs() != s.jobs ||
+        !services_equal(sums, s.services))
+      return false;
+  } else {
+    if (!decode_cohort_snapshot(data + header, size - header,
+                                &cohorts))
+      return false;
+  }
   s.cohorts = std::move(cohorts);
   if (s.cohorts.total_residents() != s.population) return false;
-  if (data[4] == 2) {
-    if (snapshot_hash_v2(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v4, jobs/services=0
-  } else if (data[4] == 3) {
-    if (snapshot_hash_v3(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v4, services=0
-  } else if (snapshot_hash(s) != s.state_hash) {
-    return false;
+  if (data[4] == 6) {
+    if (snapshot_hash(s) != s.state_hash) return false;
+  } else if (data[4] == 5) {
+    if (snapshot_hash_v5(s) != s.state_hash) return false;
+    s.state_hash = snapshot_hash(s);  // migrate to v6
+  } else {
+    // Pre-v5: verify the old scalar hash, synthesise the
+    // founding district-0 row, re-hash under v6.
+    const uint64_t old = data[4] == 2   ? snapshot_hash_v2(s)
+                         : data[4] == 3 ? snapshot_hash_v3(s)
+                                        : snapshot_hash_v4(s);
+    if (old != s.state_hash) return false;
+    s.districts.append_row(0);
+    s.districts.homes[0] = s.homes;
+    s.districts.jobs[0] = s.jobs;
+    s.districts.food_capacity[0] = s.services.food_capacity;
+    s.districts.health_capacity[0] = s.services.health_capacity;
+    s.districts.education_capacity[0] =
+        s.services.education_capacity;
+    s.state_hash = snapshot_hash(s);
   }
   *out = std::move(s);
   return true;

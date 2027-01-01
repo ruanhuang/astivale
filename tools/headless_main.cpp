@@ -42,7 +42,11 @@ int main(int argc, char** argv) {
       {1, astivale::sim::CommandType::kAddJobs, 1500},
       {1, astivale::sim::CommandType::kAddFoodCapacity, 3000},
       {1, astivale::sim::CommandType::kAddHealthCapacity, 3000},
-      {1, astivale::sim::CommandType::kAddEducationCapacity, 3000}};
+      {1, astivale::sim::CommandType::kAddEducationCapacity, 3000},
+      {1, astivale::sim::CommandType::kAddLeisureCapacity, 3000},
+      {1, astivale::sim::CommandType::kAddSafetyCapacity, 3000},
+      {1, astivale::sim::CommandType::kAddTransportCapacity, 3000},
+      {1, astivale::sim::CommandType::kAddGreenCapacity, 3000}};
   astivale::sim::Sim sim(seed);
   if (load_path) {
     FILE* f = std::fopen(load_path, "rb");
@@ -60,9 +64,11 @@ int main(int argc, char** argv) {
       return 1;
     }
     seed = snap.seed;
+    // District table restore (snapshot v6): scalar restore
+    // would collapse every district into district 0.
     sim = astivale::sim::Sim::restore(snap.seed, snap.tick,
-                                      std::move(snap.cohorts), snap.homes,
-                                      snap.jobs, snap.services);
+                                      std::move(snap.cohorts),
+                                      std::move(snap.districts));
     // Re-enqueue only commands still in the future at snapshot time.
     for (const auto& c : commands)
       if (c.tick > snap.tick) sim.enqueue(c);
@@ -97,5 +103,8 @@ int main(int argc, char** argv) {
     }
     std::fclose(f);
   }
-  return (sim.homes() == 1000 && sim.population() >= 0) ? 0 : 1;
+  return (sim.population() >= 0 && sim.cohorts().invariants_hold() &&
+          sim.districts().invariants_hold())
+             ? 0
+             : 1;
 }

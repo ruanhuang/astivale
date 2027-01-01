@@ -305,13 +305,18 @@ inline int64_t district_utility_milli(const DistrictNeeds& n) {
 // serves nobody, an empty district has no unmet need (1000, so
 // settlers are not repelled by services they do not yet need),
 // over-provision saturates at 1000 instead of inflating utility
-// past full satisfaction. Leisure/safety/transport/environment
-// stay neutral 500 until their systems exist; housing is
-// computed by the caller from vacant share.
+// past full satisfaction. All seven service needs are live
+// from capacity (food/health/education/leisure/safety/
+// transport/green-environment); housing is computed by the
+// caller from vacant share.
 struct DistrictServices {
   int64_t food_capacity = 0;
   int64_t health_capacity = 0;
   int64_t education_capacity = 0;
+  int64_t leisure_capacity = 0;
+  int64_t safety_capacity = 0;
+  int64_t transport_capacity = 0;
+  int64_t green_capacity = 0;  // parks/green space (environment)
 };
 inline int64_t service_coverage_milli(int64_t capacity,
                                       int64_t residents) {
@@ -320,6 +325,134 @@ inline int64_t service_coverage_milli(int64_t capacity,
   __int128 milli = static_cast<__int128>(capacity) * 1000 / residents;
   return milli > 1000 ? 1000 : static_cast<int64_t>(milli);
 }
+
+// Per-district built state (ADR 0004): homes, jobs and service
+// capacity per district as a SoA table like cohorts. Citywide
+// totals are derived sums, never stored. Rows are unique by
+// district id; reads sort by id so append order never affects
+// hashes or results. Invariants: consistent lengths, district
+// >= 0, all counts >= 0, no duplicate district rows.
+struct DistrictTable {
+  std::vector<int32_t> district;
+  std::vector<int64_t> homes;
+  std::vector<int64_t> jobs;
+  std::vector<int64_t> food_capacity;
+  std::vector<int64_t> health_capacity;
+  std::vector<int64_t> education_capacity;
+  std::vector<int64_t> leisure_capacity;
+  std::vector<int64_t> safety_capacity;
+  std::vector<int64_t> transport_capacity;
+  std::vector<int64_t> green_capacity;
+
+  size_t size() const { return district.size(); }
+  bool invariants_hold() const {
+    if (homes.size() != size() || jobs.size() != size() ||
+        food_capacity.size() != size() ||
+        health_capacity.size() != size() ||
+        education_capacity.size() != size() ||
+        leisure_capacity.size() != size() ||
+        safety_capacity.size() != size() ||
+        transport_capacity.size() != size() ||
+        green_capacity.size() != size())
+      return false;
+    for (size_t i = 0; i < size(); ++i) {
+      if (district[i] < 0 || homes[i] < 0 || jobs[i] < 0 ||
+          food_capacity[i] < 0 || health_capacity[i] < 0 ||
+          education_capacity[i] < 0 || leisure_capacity[i] < 0 ||
+          safety_capacity[i] < 0 || transport_capacity[i] < 0 ||
+          green_capacity[i] < 0)
+        return false;
+      for (size_t j = i + 1; j < size(); ++j)
+        if (district[j] == district[i]) return false;
+    }
+    return true;
+  }
+  // Index of district row, or size() when absent.
+  size_t find(int32_t d) const {
+    for (size_t i = 0; i < size(); ++i)
+      if (district[i] == d) return i;
+    return size();
+  }
+  size_t append_row(int32_t d) {
+    district.push_back(d);
+    homes.push_back(0);
+    jobs.push_back(0);
+    food_capacity.push_back(0);
+    health_capacity.push_back(0);
+    education_capacity.push_back(0);
+    leisure_capacity.push_back(0);
+    safety_capacity.push_back(0);
+    transport_capacity.push_back(0);
+    green_capacity.push_back(0);
+    return size() - 1;
+  }
+  int64_t total_homes() const {
+    __int128 t = 0;
+    for (int64_t v : homes) t += v;
+    return t > INT64_MAX ? INT64_MAX : static_cast<int64_t>(t);
+  }
+  int64_t total_jobs() const {
+    __int128 t = 0;
+    for (int64_t v : jobs) t += v;
+    return t > INT64_MAX ? INT64_MAX : static_cast<int64_t>(t);
+  }
+  DistrictServices total_services() const {
+    __int128 acc[7] = {};
+    for (size_t i = 0; i < size(); ++i) {
+      acc[0] += food_capacity[i];
+      acc[1] += health_capacity[i];
+      acc[2] += education_capacity[i];
+      acc[3] += leisure_capacity[i];
+      acc[4] += safety_capacity[i];
+      acc[5] += transport_capacity[i];
+      acc[6] += green_capacity[i];
+    }
+    auto sat = [](__int128 v) {
+      return v > INT64_MAX ? INT64_MAX : static_cast<int64_t>(v);
+    };
+    return {sat(acc[0]), sat(acc[1]), sat(acc[2]), sat(acc[3]),
+            sat(acc[4]), sat(acc[5]), sat(acc[6])};
+  }
+  DistrictServices services_of(size_t i) const {
+    return {food_capacity[i], health_capacity[i],
+            education_capacity[i], leisure_capacity[i],
+            safety_capacity[i], transport_capacity[i],
+            green_capacity[i]};
+  }
+  uint64_t state_hash() const { return hash_impl(true); }
+  // Snapshot-v5 table hash (before leisure/safety/transport/
+  // green columns existed); only for verifying v5 payloads.
+  uint64_t state_hash_v5() const { return hash_impl(false); }
+
+ private:
+  uint64_t hash_impl(bool all_fields) const {
+    std::vector<size_t> order(size());
+    for (size_t i = 0; i < size(); ++i) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+      return district[a] < district[b];
+    });
+    uint64_t h = core::kHashSeed;
+    for (size_t i : order) {
+      h = core::hash_mix(h, static_cast<uint64_t>(district[i]));
+      h = core::hash_mix(h, static_cast<uint64_t>(homes[i]));
+      h = core::hash_mix(h, static_cast<uint64_t>(jobs[i]));
+      h = core::hash_mix(h, static_cast<uint64_t>(food_capacity[i]));
+      h = core::hash_mix(h, static_cast<uint64_t>(health_capacity[i]));
+      h = core::hash_mix(
+          h, static_cast<uint64_t>(education_capacity[i]));
+      if (all_fields) {
+        h = core::hash_mix(
+            h, static_cast<uint64_t>(leisure_capacity[i]));
+        h = core::hash_mix(h, static_cast<uint64_t>(safety_capacity[i]));
+        h = core::hash_mix(
+            h, static_cast<uint64_t>(transport_capacity[i]));
+        h = core::hash_mix(h, static_cast<uint64_t>(green_capacity[i]));
+      }
+    }
+    return h;
+  }
+};
+
 inline DistrictNeeds needs_from_services(int64_t housing_milli,
                                          const DistrictServices& s,
                                          int64_t residents) {
@@ -328,7 +461,70 @@ inline DistrictNeeds needs_from_services(int64_t housing_milli,
   n.food = service_coverage_milli(s.food_capacity, residents);
   n.health = service_coverage_milli(s.health_capacity, residents);
   n.education = service_coverage_milli(s.education_capacity, residents);
+  n.leisure = service_coverage_milli(s.leisure_capacity, residents);
+  n.safety = service_coverage_milli(s.safety_capacity, residents);
+  n.transport = service_coverage_milli(s.transport_capacity, residents);
+  n.environment = service_coverage_milli(s.green_capacity, residents);
   return n;
+}
+
+
+// Per-district summary for HUD/presentation: residents/employed
+// from cohorts joined with built state, sorted by district id,
+// union of both tables (a district with homes but no residents
+// still appears). Utility is the same U_d the migration step
+// uses (without the employment-opportunity term). Broken input
+// table yields an empty result (fail closed).
+struct DistrictSummary {
+  int32_t district = 0;
+  int64_t residents = 0;
+  int64_t employed = 0;
+  int64_t homes = 0;
+  int64_t jobs = 0;
+  DistrictServices services;
+  int64_t utility_milli = 500;
+};
+inline std::vector<DistrictSummary> district_summaries(
+    const CohortTable& cohorts, const DistrictTable& districts) {
+  std::vector<DistrictSummary> out;
+  if (!cohorts.invariants_hold() || !districts.invariants_hold())
+    return out;
+  for (const auto& t : district_totals(cohorts)) {
+    DistrictSummary d;
+    d.district = t.district;
+    d.residents = t.residents;
+    d.employed = t.employed;
+    out.push_back(d);
+  }
+  for (size_t i = 0; i < districts.size(); ++i) {
+    auto it = std::find_if(out.begin(), out.end(), [&](const auto& d) {
+      return d.district == districts.district[i];
+    });
+    if (it == out.end()) {
+      DistrictSummary d;
+      d.district = districts.district[i];
+      out.push_back(d);
+      it = out.end() - 1;
+    }
+    it->homes = districts.homes[i];
+    it->jobs = districts.jobs[i];
+    it->services = districts.services_of(i);
+  }
+  std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
+    return a.district < b.district;
+  });
+  for (auto& d : out) {
+    const int64_t capacity = d.homes * 3;
+    const int64_t vacant =
+        capacity > d.residents ? capacity - d.residents : 0;
+    const int64_t housing = capacity > 0
+        ? static_cast<int64_t>(static_cast<__int128>(vacant) * 1000 /
+                               capacity)
+        : 0;
+    d.utility_milli = district_utility_milli(
+        needs_from_services(housing, d.services, d.residents));
+  }
+  return out;
 }
 
 // External migration for one district (plan 11.4): the same
