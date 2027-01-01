@@ -9,10 +9,14 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <string>
+#include <vector>
 
 #include "astivale/render/p3_config.hpp"
 #include "astivale/render/vulkan_renderer.hpp"
+#include "astivale/save/sqlite_store.hpp"
 #include "astivale/sim/sim.hpp"
+#include "astivale/sim/snapshot.hpp"
 
 #define LOG_TAG "astivale"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -26,6 +30,36 @@ std::atomic<uint32_t> g_instance_count{
     astivale::render::kP3DefaultInstances};
 // Live renderer for the JNI stats overlay; set/cleared by android_main.
 std::atomic<astivale::render::VulkanRenderer*> g_renderer{nullptr};
+// Save self-check result for the overlay: 0 pending, 1 ok, 2 fail.
+std::atomic<int> g_save_state{0};
+
+// Defensive startup probe of the real save path (SQLite WAL store
+// in internal storage): write one generation holding the sim
+// snapshot, read it back, verify bytes. Any failure is logged and
+// shown on the overlay; it must never crash the shell. The probe
+// file is separate from player saves (none exist yet).
+bool save_self_check(const char* internal_path,
+                     const astivale::sim::Sim& sim) {
+  if (internal_path == nullptr || internal_path[0] == '\0') return false;
+  const std::string path =
+      std::string(internal_path) + "/save_probe.db";
+  astivale::save::SqliteStore store;
+  if (!store.open(path)) return false;
+  const std::vector<uint8_t> blob = astivale::sim::encode_snapshot(
+      astivale::sim::snapshot_of(sim, sim.seed()));
+  if (blob.empty()) return false;
+  astivale::save::ChunkRow row;
+  row.morton = 0;
+  row.blob = blob;
+  if (!store.write_generation(1, static_cast<int64_t>(sim.tick_count()),
+                              {row}))
+    return false;
+  astivale::save::GenerationInfo info;
+  std::vector<astivale::save::ChunkRow> back;
+  if (!store.read_generation(1, &info, &back)) return false;
+  return back.size() == 1 && back[0].blob == blob &&
+         info.generation == 1;
+}
 
 struct Shell {
   astivale::render::VulkanRenderer renderer;
@@ -70,6 +104,17 @@ extern "C" void android_main(struct android_app* app) {
        static_cast<long long>(sim.population()),
        static_cast<long long>(sim.homes()),
        static_cast<unsigned long long>(sim.state_hash()));
+
+  const char* internal_path =
+      app->activity != nullptr ? app->activity->internalDataPath
+                               : nullptr;
+  const bool save_ok = save_self_check(internal_path, sim);
+  g_save_state.store(save_ok ? 1 : 2);
+  if (save_ok) {
+    LOGI("astivale save self-check ok (SQLite WAL, generation 1)");
+  } else {
+    LOGE("astivale save self-check FAILED; shell stays alive");
+  }
 
   Shell shell;
   g_renderer.store(&shell.renderer);
@@ -122,13 +167,17 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
   } else {
     const auto f = r->frame_stats();
     std::snprintf(buf, sizeof(buf),
-                  "Astivale P3 v0.0.2 instances=%u frames=%llu\n"
-                  "frame ms p50=%.1f p95=%.1f p99=%.1f\n%s",
+                  "Astivale P3 v0.0.3 instances=%u frames=%llu\n"
+                  "frame ms p50=%.1f p95=%.1f p99=%.1f save=%s\n%s",
                   f.instances,
                   static_cast<unsigned long long>(f.total_frames),
                   static_cast<double>(f.p50_ms),
                   static_cast<double>(f.p95_ms),
-                  static_cast<double>(f.p99_ms), f.status.data());
+                  static_cast<double>(f.p99_ms),
+                  g_save_state.load() == 1   ? "ok"
+                  : g_save_state.load() == 2 ? "FAIL"
+                                             : "pending",
+                  f.status.data());
   }
   return env->NewStringUTF(buf);
 }

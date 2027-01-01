@@ -1,12 +1,17 @@
 #pragma once
-// Deterministic sim snapshot codec v1 (save-module foundation).
-// "AVSS" | u16 version=1 | u16 reserved | u64 seed | u64 tick |
-// i64 population | i64 homes | u64 state_hash   (48 bytes total)
-// The embedded hash is verified on decode against a reconstructed
-// state, so a corrupted snapshot fails closed instead of loading.
+// Deterministic sim snapshot codec v2 (docs/SNAPSHOT_V2.md):
+// "AVSS" | u16 version=2 | u16 reserved | u64 seed | u64 tick |
+// i64 population | i64 homes | u64 state_hash | AVCS cohort payload
+// Population is redundant (must equal the cohort total on decode,
+// kept for cheap listing); state_hash covers seed/tick/homes/cohorts
+// exactly as Sim::state_hash. Decode fails closed on any mismatch.
+// v1 snapshots (48 bytes, no cohorts, old scalar hash) still decode
+// by synthesising the founding cohort (migration, decision 5).
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
+#include "astivale/sim/cohort_snapshot.hpp"
 #include "astivale/sim/sim.hpp"
 
 namespace astivale::sim {
@@ -17,15 +22,38 @@ struct Snapshot {
   int64_t population = 0;
   int64_t homes = 0;
   uint64_t state_hash = 0;
+  CohortTable cohorts;
 };
 
 inline Snapshot snapshot_of(const Sim& sim, uint64_t seed) {
-  return {seed, sim.tick_count(), sim.population(), sim.homes(),
-          sim.state_hash()};
+  Snapshot s;
+  s.seed = seed;
+  s.tick = sim.tick_count();
+  s.population = sim.population();
+  s.homes = sim.homes();
+  s.state_hash = sim.state_hash();
+  s.cohorts = sim.cohorts();
+  return s;
+}
+
+// Hash of a snapshot's fields, recomputed exactly as Sim::state_hash.
+inline uint64_t snapshot_hash(const Snapshot& s) {
+  uint64_t h = core::kHashSeed;
+  h = core::hash_mix(h, s.seed);
+  h = core::hash_mix(h, s.tick);
+  h = core::hash_mix(h, static_cast<uint64_t>(s.homes));
+  h = core::hash_mix(h, s.cohorts.state_hash());
+  return h;
 }
 
 inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
-  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 1, 0, 0, 0};
+  if (s.population < 0 || s.homes < 0) return {};
+  if (!s.cohorts.invariants_hold()) return {};
+  if (s.cohorts.total_residents() != s.population) return {};
+  if (snapshot_hash(s) != s.state_hash) return {};
+  std::vector<uint8_t> payload = encode_cohort_snapshot(s.cohorts);
+  if (payload.empty()) return {};
+  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 2, 0, 0, 0};
   auto put64 = [&](uint64_t v) {
     for (int i = 0; i < 8; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
   };
@@ -34,36 +62,53 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   put64(static_cast<uint64_t>(s.population));
   put64(static_cast<uint64_t>(s.homes));
   put64(s.state_hash);
+  out.insert(out.end(), payload.begin(), payload.end());
   return out;
-}
-
-// Hash of a snapshot's fields, recomputed exactly as Sim::state_hash.
-inline uint64_t snapshot_hash(const Snapshot& s) {
-  uint64_t h = core::kHashSeed;
-  h = core::hash_mix(h, s.seed);
-  h = core::hash_mix(h, s.tick);
-  h = core::hash_mix(h, static_cast<uint64_t>(s.population));
-  h = core::hash_mix(h, static_cast<uint64_t>(s.homes));
-  return h;
 }
 
 inline bool decode_snapshot(const uint8_t* data, size_t size,
                             Snapshot* out) {
-  if (!data || !out || size != 48) return false;
+  if (!data || !out || size < 48) return false;
   if (data[0] != 'A' || data[1] != 'V' || data[2] != 'S' || data[3] != 'S')
     return false;
-  if (data[4] != 1 || data[5] != 0 || data[6] != 0 || data[7] != 0)
-    return false;
+  if (data[5] != 0 || data[6] != 0 || data[7] != 0) return false;
   auto get64 = [&](size_t off) {
     uint64_t v = 0;
     for (int i = 7; i >= 0; --i) v = (v << 8) | data[off + i];
     return v;
   };
-  Snapshot s{get64(8), get64(16), static_cast<int64_t>(get64(24)),
-             static_cast<int64_t>(get64(32)), get64(40)};
+  Snapshot s;
+  s.seed = get64(8);
+  s.tick = get64(16);
+  s.population = static_cast<int64_t>(get64(24));
+  s.homes = static_cast<int64_t>(get64(32));
+  s.state_hash = get64(40);
   if (s.population < 0 || s.homes < 0) return false;
+  if (data[4] == 1) {
+    // v1 migration: verify the old scalar hash, then synthesise the
+    // founding cohort and re-hash under v2 rules.
+    if (size != 48) return false;
+    uint64_t h = core::kHashSeed;
+    h = core::hash_mix(h, s.seed);
+    h = core::hash_mix(h, s.tick);
+    h = core::hash_mix(h, static_cast<uint64_t>(s.population));
+    h = core::hash_mix(h, static_cast<uint64_t>(s.homes));
+    if (h != s.state_hash) return false;
+    s.cohorts.resize(1);
+    s.cohorts.residents[0] = s.population;
+    s.cohorts.employed[0] = s.population * 3 / 5;
+    s.state_hash = snapshot_hash(s);
+    *out = std::move(s);
+    return true;
+  }
+  if (data[4] != 2) return false;
+  CohortTable cohorts;
+  if (!decode_cohort_snapshot(data + 48, size - 48, &cohorts))
+    return false;
+  s.cohorts = std::move(cohorts);
+  if (s.cohorts.total_residents() != s.population) return false;
   if (snapshot_hash(s) != s.state_hash) return false;
-  *out = s;
+  *out = std::move(s);
   return true;
 }
 

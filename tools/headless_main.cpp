@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include "astivale/core/log.hpp"
 #include "astivale/save/container.hpp"
 #include "astivale/sim/sim.hpp"
@@ -55,8 +56,8 @@ int main(int argc, char** argv) {
       return 1;
     }
     seed = snap.seed;
-    sim = astivale::sim::Sim::restore(snap.seed, snap.tick, snap.population,
-                                      snap.homes);
+    sim = astivale::sim::Sim::restore(snap.seed, snap.tick,
+                                      std::move(snap.cohorts), snap.homes);
     // Re-enqueue only commands still in the future at snapshot time.
     for (const auto& c : commands)
       if (c.tick > snap.tick) sim.enqueue(c);

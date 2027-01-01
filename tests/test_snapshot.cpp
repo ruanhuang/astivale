@@ -9,7 +9,7 @@ int main() {
   for (int i = 0; i < 10000; ++i) sim.tick();
   Snapshot snap = snapshot_of(sim, 42);
   auto bytes = encode_snapshot(snap);
-  assert(bytes.size() == 48);
+  assert(bytes.size() > 48 && bytes[4] == 2);  // v2 + cohort payload
   Snapshot back;
   assert(decode_snapshot(bytes.data(), bytes.size(), &back));
   assert(back.tick == 10000 && back.homes == 1000);
@@ -19,14 +19,16 @@ int main() {
   for (size_t i = 8; i < bytes.size(); ++i) {
     auto bad = bytes;
     bad[i] ^= 0xFF;
-    Snapshot out{1, 2, 3, 4, 5};
+    Snapshot out;
+    out.seed = 1; out.tick = 2;
     assert(!decode_snapshot(bad.data(), bad.size(), &out));
     assert(out.seed == 1 && out.tick == 2);
   }
   assert(!decode_snapshot(bytes.data(), bytes.size() - 1, &back));
   // Restore + continue must match the original continuing, including
   // a future command enqueued on both.
-  Sim restored = Sim::restore(back.seed, back.tick, back.population,
+  assert(back.cohorts.state_hash() == sim.cohorts().state_hash());
+  Sim restored = Sim::restore(back.seed, back.tick, back.cohorts,
                               back.homes);
   assert(restored.state_hash() == sim.state_hash());
   sim.enqueue({20000, CommandType::kAddResidents, 100});
@@ -34,6 +36,28 @@ int main() {
   for (int i = 0; i < 50000; ++i) { sim.tick(); restored.tick(); }
   assert(restored.state_hash() == sim.state_hash());
   assert(restored.population() == sim.population());
+  // v1 migration fixture: seed 42, tick 10000, pop 500, homes 1000,
+  // old scalar hash. Decodes to one founding cohort (employed 300)
+  // and re-encodes as v2 that round-trips.
+  const uint8_t v1[] = {65,86,83,83,1,0,0,0,42,0,0,0,0,0,0,0,16,39,0,0,
+      0,0,0,0,244,1,0,0,0,0,0,0,232,3,0,0,0,0,0,0,172,178,168,49,30,
+      120,156,116};
+  Snapshot mig;
+  assert(decode_snapshot(v1, sizeof(v1), &mig));
+  assert(mig.population == 500 && mig.homes == 1000 && mig.tick == 10000);
+  assert(mig.cohorts.size() == 1 && mig.cohorts.residents[0] == 500);
+  assert(mig.cohorts.employed[0] == 300 && mig.cohorts.income[0] == 0);
+  Sim mig_sim = Sim::restore(mig.seed, mig.tick, mig.cohorts, mig.homes);
+  assert(mig_sim.state_hash() == mig.state_hash);
+  auto v2 = encode_snapshot(mig);
+  Snapshot mig2;
+  assert(!v2.empty() && decode_snapshot(v2.data(), v2.size(), &mig2));
+  assert(mig2.state_hash == mig.state_hash);
+  // Corrupt v1 hash fails closed.
+  uint8_t bad_v1[sizeof(v1)];
+  for (size_t i = 0; i < sizeof(v1); ++i) bad_v1[i] = v1[i];
+  bad_v1[47] ^= 0xFF;
+  assert(!decode_snapshot(bad_v1, sizeof(bad_v1), &mig2));
   std::printf("SNAPSHOT TESTS PASSED\n");
   return 0;
 }

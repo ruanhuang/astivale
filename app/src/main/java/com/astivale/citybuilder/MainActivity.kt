@@ -34,9 +34,9 @@ class MainActivity : GameActivity() {
     }
 
     private fun safeGetStats(): String {
-        loadError?.let { return "Astivale P3 v0.0.2 LOI TAI THU VIEN:\n$it" }
+        loadError?.let { return "Astivale P3 v0.0.3 LOI TAI THU VIEN:\n$it" }
         return try { nativeGetStats() } catch (t: Throwable) {
-            "Astivale P3 v0.0.2 LOI:\n$t"
+            "Astivale P3 v0.0.3 LOI:\n$t"
         }
     }
 

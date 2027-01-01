@@ -76,10 +76,14 @@ struct CohortStepResult {
 };
 inline constexpr int64_t kMaxCohortResidents = int64_t{4'000'000'000'000LL};
 
+// capacity >= 0 caps total residents after the step: births that
+// would exceed it are not counted (exact accounting preserved).
+// -1 (default) means uncapped.
 inline CohortStepResult cohort_monthly_step(CohortTable* table,
                                             uint64_t seed, uint64_t tick,
                                             int64_t birth_per_mille,
-                                            int64_t death_per_mille) {
+                                            int64_t death_per_mille,
+                                            int64_t capacity = -1) {
   CohortStepResult out;
   if (!table || !table->invariants_hold()) return out;
   auto clamp_rate = [](int64_t r) {
@@ -87,6 +91,7 @@ inline CohortStepResult cohort_monthly_step(CohortTable* table,
   };
   const int64_t birth_rate = clamp_rate(birth_per_mille);
   const int64_t death_rate = clamp_rate(death_per_mille);
+  __int128 running_total = table->total_residents();
   for (size_t i = 0; i < table->size(); ++i) {
     const int64_t before = table->residents[i];
     if (before == 0) continue;
@@ -103,6 +108,14 @@ inline CohortStepResult cohort_monthly_step(CohortTable* table,
     int64_t deaths = core::stochastic_round(
         expected(death_rate), core::rng_next(seed, key_base + 1));
     if (deaths > before + births) deaths = before + births;
+    if (capacity >= 0) {
+      // running_total includes not-yet-stepped cohorts at their
+      // before counts, so capping against it never overshoots.
+      __int128 headroom = static_cast<__int128>(capacity) -
+                          (running_total - deaths);
+      if (headroom < births) births = headroom > 0 ? static_cast<int64_t>(headroom) : 0;
+      if (deaths > before + births) deaths = before + births;
+    }
     __int128 after128 = static_cast<__int128>(before) + births - deaths;
     int64_t after = after128 > kMaxCohortResidents
                         ? kMaxCohortResidents
@@ -116,6 +129,7 @@ inline CohortStepResult cohort_monthly_step(CohortTable* table,
     }
     if (table->employed[i] > after) table->employed[i] = after;
     table->residents[i] = after;
+    running_total += after - before;
     out.births += births;
     out.deaths += deaths;
   }

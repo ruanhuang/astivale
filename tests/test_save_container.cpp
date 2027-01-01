@@ -14,6 +14,9 @@ int main() {
   std::vector<sim::Command> back;
   assert(save::decode_save(bytes.data(), bytes.size(), &snap, &back));
   assert(snap.state_hash == sim.state_hash() && back.size() == 2);
+  // Snapshot v2 cohort payload survives the container unchanged.
+  assert(snap.cohorts.state_hash() == sim.cohorts().state_hash());
+  assert(snap.population == sim.population());
   // Corruption anywhere after the header fails closed.
   for (size_t i = 16; i < bytes.size(); ++i) {
     auto bad = bytes;

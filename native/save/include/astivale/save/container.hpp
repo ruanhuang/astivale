@@ -27,6 +27,7 @@ inline std::vector<uint8_t> encode_save(
     const sim::Snapshot& snapshot,
     const std::vector<sim::Command>& commands) {
   auto snap = sim::encode_snapshot(snapshot);
+  if (snap.empty()) return {};
   auto log = sim::encode_command_log(snapshot.seed, commands);
   std::vector<uint8_t> out = {'A', 'V', 'S', 'V', 1, 0, 0, 0};
   auto put32 = [&](uint32_t v) {

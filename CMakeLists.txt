@@ -9,6 +9,20 @@ target_include_directories(astivale_sim PUBLIC
 target_compile_options(astivale_sim PRIVATE -Wall -Wextra -fno-exceptions -fno-rtti)
 
 if(ANDROID)
+  # Save store: pinned SQLite amalgamation, fetched hash-verified
+  # by CI (tools/fetch_sqlite.py) before Gradle. Required on
+  # Android so a build can never silently ship without saves.
+  if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite/sqlite3.c)
+    message(FATAL_ERROR
+      "SQLite amalgamation missing: run tools/fetch_sqlite.py")
+  endif()
+  enable_language(C)
+  add_library(astivale_sqlite STATIC third_party/sqlite/sqlite3.c)
+  target_include_directories(astivale_sqlite PUBLIC third_party/sqlite)
+  target_compile_definitions(astivale_sqlite PRIVATE
+    SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION
+    SQLITE_DEFAULT_WAL_SYNCHRONOUS=2)
+  target_link_libraries(astivale_sqlite PUBLIC m dl)
   # Phase 0 P6: GameActivity shell library (libastivale.so).
   find_package(game-activity REQUIRED CONFIG)
   # P3 shaders: compile GLSL -> SPIR-V with the NDK glslc at build
@@ -53,9 +67,10 @@ if(ANDROID)
     ${ASTIVALE_SHADER_DIR}/instanced_vert_spv.h
     ${ASTIVALE_SHADER_DIR}/instanced_frag_spv.h)
   target_include_directories(astivale PRIVATE
-    native/render/include ${ASTIVALE_SHADER_DIR})
+    native/render/include native/save/include ${ASTIVALE_SHADER_DIR})
   target_link_libraries(astivale PRIVATE
     astivale_sim
+    astivale_sqlite
     game-activity::game-activity_static
     android
     log
@@ -104,6 +119,10 @@ else()
   add_executable(astivale_bench_radix bench/radix_heap_bench.cpp)
   add_test(NAME astivale_bench_radix_quick
            COMMAND astivale_bench_radix --quick)
+  add_executable(astivale_bench_cohort bench/cohort_bench.cpp)
+  target_link_libraries(astivale_bench_cohort PRIVATE astivale_sim)
+  add_test(NAME astivale_bench_cohort_quick
+           COMMAND astivale_bench_cohort --quick)
   add_executable(astivale_save_container_tests tests/test_save_container.cpp)
   target_include_directories(astivale_save_container_tests PRIVATE
     native/save/include)
@@ -113,6 +132,12 @@ else()
   add_executable(astivale_snapshot_tests tests/test_snapshot.cpp)
   target_link_libraries(astivale_snapshot_tests PRIVATE astivale_sim)
   add_test(NAME astivale_snapshot_tests COMMAND astivale_snapshot_tests)
+  add_executable(astivale_cohort_snapshot_tests
+    tests/test_cohort_snapshot.cpp)
+  target_link_libraries(astivale_cohort_snapshot_tests
+    PRIVATE astivale_sim)
+  add_test(NAME astivale_cohort_snapshot_tests
+           COMMAND astivale_cohort_snapshot_tests)
   add_executable(astivale_save_store_tests tests/test_save_store.cpp)
   target_include_directories(astivale_save_store_tests PRIVATE
     native/save/include)

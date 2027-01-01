@@ -23,17 +23,23 @@ echo "sdk=$SDK sdkmanager=$SDKMANAGER"
 AVD="astivale_smoke"
 IMAGE="system-images;android-34;google_apis;x86_64"
 
-echo "== install emulator + system image =="
+echo "== install emulator + system image == $(date -u +%H:%M:%S)"
 yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-"$SDKMANAGER" "platform-tools" "emulator" "$IMAGE" \
+timeout 600 "$SDKMANAGER" "platform-tools" "emulator" "$IMAGE" \
   >"$OUT/sdkmanager.log" 2>&1 || { tail -20 "$OUT/sdkmanager.log"; exit 1; }
 
 echo "== create AVD =="
+# CI evidence 2027-01-01 (run 53123202459): avdmanager and emulator
+# disagreed on the AVD home, emulator exited "Unknown AVD name" and
+# adb wait-for-device hung to the 25-min job timeout. Pin one home.
+export ANDROID_AVD_HOME="$PWD/$OUT/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 echo no | "$AVDMANAGER" create avd \
   -n "$AVD" -k "$IMAGE" --force >"$OUT/avdmanager.log" 2>&1 \
   || { tail -20 "$OUT/avdmanager.log"; exit 1; }
 
-echo "== boot emulator (headless, swiftshader) =="
+[ -f "$ANDROID_AVD_HOME/$AVD.ini" ] || { echo "FAIL AVD ini missing"; ls -la "$ANDROID_AVD_HOME"; tail -20 "$OUT/avdmanager.log"; exit 1; }
+echo "== boot emulator (headless, swiftshader) == $(date -u +%H:%M:%S)"
 "$EMU" -avd "$AVD" -no-window -no-audio -no-boot-anim \
   -gpu swiftshader_indirect -accel on -memory 2048 -cores 2 \
   >"$OUT/emulator.log" 2>&1 &
@@ -41,19 +47,20 @@ EMU_PID=$!
 cleanup() { "$ADB" emu kill >/dev/null 2>&1 || kill "$EMU_PID" 2>/dev/null || true; }
 trap cleanup EXIT
 
-"$ADB" wait-for-device
+timeout 180 "$ADB" wait-for-device || { echo "FAIL adb wait-for-device timeout"; tail -30 "$OUT/emulator.log"; exit 1; }
 BOOTED=0
 for _ in $(seq 1 90); do
+  kill -0 "$EMU_PID" 2>/dev/null || { echo "FAIL emulator process died"; tail -30 "$OUT/emulator.log"; exit 1; }
   if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
     BOOTED=1; break
   fi
   sleep 4
 done
 [ "$BOOTED" = 1 ] || { echo "FAIL emulator did not boot"; tail -30 "$OUT/emulator.log"; exit 1; }
-echo "emulator booted"
+echo "emulator booted $(date -u +%H:%M:%S)"
 
 echo "== install + launch =="
-"$ADB" install -r "$APK" | tee "$OUT/install.log"
+timeout 300 "$ADB" install -r "$APK" | tee "$OUT/install.log"
 grep -q Success "$OUT/install.log" || { echo "FAIL adb install"; exit 1; }
 "$ADB" logcat -c
 "$ADB" shell am start -W -n "$PKG/.MainActivity" | tee "$OUT/launch.log"
@@ -68,9 +75,11 @@ ls -l "$OUT"
 FAIL=0
 [ -n "$PID" ] || { echo "FAIL process not alive after launch (crash?)"; FAIL=1; }
 [ -s "$OUT/screenshot.png" ] || { echo "FAIL screenshot empty"; FAIL=1; }
-grep -E "astivale shell up|P3 renderer|P3 draw_frame" "$OUT/logcat.txt" || true
+grep -E "astivale shell up|astivale save self-check|P3 renderer|P3 draw_frame" "$OUT/logcat.txt" || true
 grep -q "astivale shell up" "$OUT/logcat.txt" \
   || { echo "FAIL native shell never came up"; FAIL=1; }
+grep -q "astivale save self-check ok" "$OUT/logcat.txt" \
+  || { echo "FAIL SQLite save self-check not ok on device"; FAIL=1; }
 if grep -E "FATAL EXCEPTION|ANR in $PKG|Process: $PKG, PID" \
      "$OUT/logcat.txt" >/dev/null; then
   echo "FAIL crash/ANR markers in logcat"; FAIL=1

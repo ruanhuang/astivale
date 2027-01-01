@@ -64,6 +64,8 @@ jobs:
           # compute is free, cache quota is not. Revisit if build time
           # becomes the bottleneck.
           cache-disabled: true
+      - name: Fetch pinned SQLite amalgamation (hash-verified)
+        run: python3 tools/fetch_sqlite.py
       - name: Compile shaders (P3, NDK glslc)
         run: |
           GLSLC=$(find "$ANDROID_HOME/ndk" -path '*shader-tools/linux-x86_64/glslc' 2>/dev/null | sort -V | tail -1)
@@ -117,6 +119,16 @@ jobs:
         with:
           gradle-version: '8.13'
           cache-disabled: true
+      - name: Fetch pinned SQLite amalgamation (hash-verified)
+        run: python3 tools/fetch_sqlite.py
+      # System-image download dominated the first smoke runs
+      # (>15 min); cache it under a stable key (budget cap 5 GB).
+      - uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/system-images/android-34
+            /usr/local/lib/android/sdk/emulator
+          key: astivale-emu-android34-google-apis-x86_64-v1
       - name: Build x86_64 debug APK (emulator only, never shipped)
         run: gradle :app:assembleDebug -PastivaleAbi=x86_64 --stacktrace
       - name: Emulator smoke (install, launch, screenshot, logcat)

@@ -151,7 +151,27 @@ def main() -> int:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-            time.sleep(rng.uniform(0.005, 0.120))
+            # Wait until the first generation has committed (bounded),
+            # so a slow/loaded machine cannot flake the harness by
+            # killing every child before its first commit; the kill
+            # then lands during a later generation's commit.
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline:
+                try:
+                    probe = sqlite3.connect(
+                        f"file:{path}?mode=ro", uri=True, timeout=1.0)
+                    try:
+                        row = probe.execute(
+                            "SELECT value FROM meta"
+                            " WHERE key='generation'").fetchone()
+                    finally:
+                        probe.close()
+                    if row is not None and row[0] >= 1:
+                        break
+                except sqlite3.Error:
+                    pass
+                time.sleep(0.005)
+            time.sleep(rng.uniform(0.0, 0.050))
             proc.send_signal(signal.SIGKILL)
             proc.wait()
             generations.append(verify(path))

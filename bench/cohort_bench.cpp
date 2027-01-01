@@ -1,0 +1,80 @@
+// Cohort monthly-step scale bench (Phase 1): a 1M-resident city as
+// aggregate cohorts (districts x age bands x income bands), stepped
+// month by month. Host timing is a relative baseline only, never
+// device evidence; correctness (exact accounting, invariants,
+// determinism across two identical runs) is asserted every run.
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+#include "astivale/sim/cohort_snapshot.hpp"
+
+using namespace astivale::sim;
+
+namespace {
+
+CohortTable make_city() {
+  // 64 districts x 16 age bands x 8 income bands = 8192 cohorts,
+  // ~1M residents distributed deterministically.
+  CohortTable t;
+  t.resize(64 * 16 * 8);
+  size_t i = 0;
+  for (int d = 0; d < 64; ++d)
+    for (int age = 0; age < 16; ++age)
+      for (int inc = 0; inc < 8; ++inc, ++i) {
+        t.district[i] = d;
+        int64_t residents = 40 + ((d * 31 + age * 17 + inc * 13) % 160);
+        t.residents[i] = residents;
+        t.employed[i] = (age >= 4 && age <= 12) ? residents * 3 / 5 : 0;
+        t.income[i] = (int64_t{1500} + inc * 900) << 32;
+      }
+  return t;
+}
+
+bool run_year(CohortTable* t, double* ms_out) {
+  auto start = std::chrono::steady_clock::now();
+  for (uint64_t month = 1; month <= 12; ++month) {
+    int64_t before = t->total_residents();
+    auto r = cohort_monthly_step(t, 42, month * 3600, 11, 8);
+    if (!r.applied || !t->invariants_hold()) return false;
+    if (t->total_residents() != before + r.births - r.deaths)
+      return false;
+  }
+  *ms_out = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - start)
+                .count();
+  return true;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  bool quick = argc > 1 && std::strcmp(argv[1], "--quick") == 0;
+  (void)quick;  // same workload; it is already CI-sized
+  CohortTable a = make_city();
+  CohortTable b = make_city();
+  int64_t pop0 = a.total_residents();
+  double ms_a = 0, ms_b = 0;
+  if (!run_year(&a, &ms_a) || !run_year(&b, &ms_b)) {
+    std::printf("COHORT BENCH FAIL invariants/accounting\n");
+    return 1;
+  }
+  if (a.state_hash() != b.state_hash()) {
+    std::printf("COHORT BENCH FAIL determinism\n");
+    return 1;
+  }
+  auto snap = encode_cohort_snapshot(a);
+  CohortTable restored;
+  if (!decode_cohort_snapshot(snap.data(), snap.size(), &restored) ||
+      restored.state_hash() != a.state_hash()) {
+    std::printf("COHORT BENCH FAIL snapshot roundtrip\n");
+    return 1;
+  }
+  std::printf(
+      "cohort bench: cohorts=%zu pop %lld -> %lld, 12 monthly steps "
+      "in %.2f ms (host only), snapshot %zu bytes, hash=%016llx\n",
+      a.size(), (long long)pop0, (long long)a.total_residents(), ms_a,
+      snap.size(), (unsigned long long)a.state_hash());
+  return 0;
+}

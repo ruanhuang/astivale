@@ -8,7 +8,8 @@ fixed-point, command log per tick) and platform-independent.
 
 Status: Phase 0 prototypes mostly written; Phase 1 foundations
 started (log ring, headless runner, command-log/snapshot/save
-codecs with corruption tests, save store on pinned SQLite 3.55.0
+codecs with corruption tests (snapshot v2: cohorts inside Sim,
+population derived, v1 saves migrate), save store on pinned SQLite 3.55.0
 fetched+hash-verified in CI, radix-heap traffic bench with
 identical flow checksum). First on-device run (v0.0.1, Galaxy
 A32 SM-A325F/DS, Android 13) crashed on launch; v0.0.2 hardens

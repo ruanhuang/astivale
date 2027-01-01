@@ -13,6 +13,10 @@ int64_t clamped_add(int64_t cur, int64_t delta) {
   if (v > kMaxCount) return kMaxCount;
   return static_cast<int64_t>(v);
 }
+// Placeholder demographic rates until services/housing drive them
+// (docs/SNAPSHOT_V2.md decision 2).
+constexpr int64_t kBirthPerMille = 11;
+constexpr int64_t kDeathPerMille = 8;
 }  // namespace
 
 void Sim::tick() {
@@ -21,22 +25,26 @@ void Sim::tick() {
   for (const Command& c : pending_) {
     if (c.tick > tick_) { rest.push_back(c); continue; }
     switch (c.type) {
-      case CommandType::kAddResidents:
-        population_ = clamped_add(population_, c.amount); break;
+      case CommandType::kAddResidents: {
+        // Until district assignment commands exist, residents join
+        // the founding cohort (district 0).
+        if (cohorts_.size() == 0) cohorts_.resize(1);
+        int64_t after = clamped_add(cohorts_.residents[0], c.amount);
+        cohorts_.residents[0] = after;
+        if (cohorts_.employed[0] > after) cohorts_.employed[0] = after;
+        break;
+      }
       case CommandType::kBuildHomes:
         homes_ = clamped_add(homes_, c.amount); break;
     }
   }
   pending_.swap(rest);
-  // Deterministic monthly-style drift: births minus deaths from RNG,
-  // capped by housing. Integer only.
-  if (tick_ % 3600 == 0 && population_ > 0) {
-    uint64_t r = core::rng_next(seed_, tick_);
-    int64_t delta = static_cast<int64_t>(r % 21) - 10;  // -10..+10 per 1000
-    int64_t change = population_ * delta / 1000;
-    population_ = std::max<int64_t>(0, population_ + change);
-    int64_t capacity = homes_ * 3;
-    if (capacity > 0) population_ = std::min(population_, capacity);
+  // Monthly demographic step over cohorts, housing-capped. Integer
+  // only; seed/tick-keyed stochastic rounding (cohorts.hpp).
+  if (tick_ % 3600 == 0 && population() > 0) {
+    const int64_t capacity = homes_ > 0 ? homes_ * 3 : -1;
+    cohort_monthly_step(&cohorts_, seed_, tick_, kBirthPerMille,
+                        kDeathPerMille, capacity);
   }
 }
 
@@ -44,8 +52,8 @@ uint64_t Sim::state_hash() const {
   uint64_t h = core::kHashSeed;
   h = core::hash_mix(h, seed_);
   h = core::hash_mix(h, tick_);
-  h = core::hash_mix(h, static_cast<uint64_t>(population_));
   h = core::hash_mix(h, static_cast<uint64_t>(homes_));
+  h = core::hash_mix(h, cohorts_.state_hash());
   return h;
 }
 

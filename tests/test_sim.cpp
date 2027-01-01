@@ -101,6 +101,30 @@ int main() {
   assert(hostile.population() <= 4000000000000LL);
   assert(hostile.homes() <= 4000000000000LL);
 
+  // Housing capacity caps cohort births in Sim (snapshot v2 wiring):
+  // 100 homes -> at most 300 residents however long it runs.
+  {
+    sim::Sim capped(7);
+    capped.enqueue({1, sim::CommandType::kBuildHomes, 100});
+    capped.enqueue({1, sim::CommandType::kAddResidents, 299});
+    for (int i = 0; i < 3600 * 24; ++i) {
+      capped.tick();
+      assert(capped.population() <= 300);
+      assert(capped.cohorts().invariants_hold());
+    }
+    assert(capped.population() > 0);
+  }
+  // Capacity parameter on the cohort step itself: exact accounting.
+  {
+    sim::CohortTable t;
+    t.resize(2);
+    t.residents = {100000, 100000};
+    t.employed = {50000, 50000};
+    auto r = sim::cohort_monthly_step(&t, 3, 3600, 100, 0, 200500);
+    assert(r.applied && t.total_residents() <= 200500);
+    assert(t.total_residents() == 200000 + r.births - r.deaths);
+  }
+
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }

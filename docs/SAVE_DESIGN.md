@@ -6,7 +6,7 @@
    snapshot + command log, hash-verified, fail-closed decode.
    Storage-agnostic; the same bytes go to a file (headless
    `--save/--load`, roundtrip-tested) or a SQLite row.
-2. **SQLite store** (next): one DB per save slot, WAL +
+2. **SQLite store** (host-verified; Android probe written): one DB per save slot, WAL +
    synchronous=FULL, one transaction per generation covering meta
    (generation, tick, schema version) and every chunk row
    (Morton key, generation, checksum, compressed blob). P4 harness
@@ -31,12 +31,16 @@
       `third_party/sqlite/` (fail-closed, self-tested offline).
       CMake builds it as its own target with
       `SQLITE_THREADSAFE=1`, `SQLITE_OMIT_LOAD_EXTENSION`,
-      `SQLITE_DEFAULT_WAL_SYNCHRONOUS=FULL` when present; host
-      save-store test runs against it in CI. Android linking +
-      APK size delta still pending.
-- [ ] Host kill-safety harness re-run against the vendored build
-      (not only Python stdlib) in CI.
-- [ ] APK size delta measured; 16 KB alignment re-checked.
+      `SQLITE_DEFAULT_WAL_SYNCHRONOUS=2` (numeric FULL). Host
+      save-store + SIGKILL harness run against it in CI.
+- [x] Android linking written: CMake requires the fetched
+      amalgamation for Android builds, links it into
+      libastivale.so, and the shell runs a defensive save
+      self-check at startup (write/read one generation in
+      internal storage, result on overlay + logcat; emulator
+      smoke fails unless it logs ok). CI verification pending
+      the push that carries this; APK size delta + 16 KB
+      re-check come from that same CI run.
 - [ ] No network/file-format surprises: DB files are user data,
       never uploaded anywhere (offline game).
 
