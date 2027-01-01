@@ -155,3 +155,16 @@ covers it. v9 and older decode with the default rate 1000
 after verifying their own hash and re-hash under v10; corrupt
 old hashes fail closed. A rate outside [0, 10000] fails
 closed. AVDT version pinning is unchanged (v9+ -> v3).
+
+## Addendum: snapshot v11 (construction queue, ADR 0008 slice 2)
+
+Snapshot v11 keeps the 136-byte v10 header and appends an
+AVCQ v1 construction-queue payload after AVDT: header 24
+(magic, version, u32 count, u32 reserved, u64 next_id),
+48-byte rows (id, district, kind, units_total, units_done,
+milli_progress), u64 queue hash. The state hash covers the
+queue; header sums count built capacity only, queued units
+are not in the sums. v10 and older decode with an empty
+queue after verifying their own hash and re-hash under
+v11; corrupt queue payloads fail closed. Mid-build
+save/restore continues identically (snapshot test).

@@ -5,6 +5,7 @@
 #include "astivale/core/fixed.hpp"
 #include "astivale/sim/budget.hpp"
 #include "astivale/sim/cohorts.hpp"
+#include "astivale/sim/construction.hpp"
 
 namespace astivale::sim {
 
@@ -36,6 +37,9 @@ enum class CommandType : uint32_t {
   // Citywide property-tax policy (ADR 0007 slice 7): amount
   // is milliunits per home per month, clamped [0, 10000].
   kSetPropertyTaxMilliPerHome = 19,
+  // Cancel a queued build (ADR 0008 slice 3): amount is the
+  // construction row id; refund 3/4 of unbuilt cost.
+  kCancelConstruction = 20,
 };
 
 struct Command {
@@ -58,7 +62,8 @@ class Sim {
   static Sim restore(uint64_t seed, uint64_t tick, CohortTable cohorts,
                      DistrictTable districts, int64_t treasury = 0,
                      int64_t income_tax_per_mille = 100,
-                     int64_t property_tax_milli_per_home = 1000) {
+                     int64_t property_tax_milli_per_home = 1000,
+                     ConstructionQueue construction = {}) {
     Sim sim(seed);
     sim.tick_ = tick;
     sim.cohorts_ = std::move(cohorts);
@@ -76,6 +81,8 @@ class Sim {
         : (property_tax_milli_per_home > 10000
                ? 10000
                : property_tax_milli_per_home);
+    if (construction.invariants_hold())
+      sim.construction_ = std::move(construction);
     return sim;
   }
   // Scalar restore: pre-v5 snapshot migration path only
@@ -122,6 +129,14 @@ class Sim {
     return districts_.total_services();
   }
   const DistrictTable& districts() const { return districts_; }
+  // Funded builds under construction (ADR 0008 slice 2):
+  // capacity lands monthly, never instantly.
+  const ConstructionQueue& construction_queue() const {
+    return construction_;
+  }
+  int64_t queued_units() const {
+    return construction_.queued_units();
+  }
   int64_t employed() const {
     int64_t t = 0;
     for (int64_t v : cohorts_.employed) t += v;
@@ -155,6 +170,7 @@ class Sim {
     int64_t built = 0;
     int64_t spent = 0;
     int64_t refund = 0;  // salvage on demolition, slice 6
+    int64_t queued = 0;  // funded units enqueued (ADR 0008)
   };
   const ConstructionReport& last_construction() const {
     return last_construction_;
@@ -166,6 +182,7 @@ class Sim {
   uint64_t tick_ = 0;
   CohortTable cohorts_;
   DistrictTable districts_;  // homes/jobs/services per district
+  ConstructionQueue construction_;
   int64_t treasury_ = kFoundingTreasury;
   int64_t income_tax_per_mille_ = 100;
   int64_t property_tax_milli_per_home_ = 1000;

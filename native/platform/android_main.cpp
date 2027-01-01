@@ -103,35 +103,46 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /*vm*/,
 
 extern "C" void android_main(struct android_app* app) {
   LOGI("astivale android_main entered");
-  astivale::sim::Sim sim(42);
   // Demo town across two districts (per-district state, ADR
   // 0004): district 0 centre, district 1 suburb, each with its
   // own homes/jobs/service capacity so neither stagnates.
-  using astivale::sim::CommandType;
-  const CommandType kServices[] = {
-      CommandType::kAddFoodCapacity, CommandType::kAddHealthCapacity,
-      CommandType::kAddEducationCapacity,
-      CommandType::kAddLeisureCapacity,
-      CommandType::kAddSafetyCapacity,
-      CommandType::kAddTransportCapacity,
-      CommandType::kAddGreenCapacity};
-  sim.enqueue({1, CommandType::kBuildHomes, 800, 0});
-  sim.enqueue({1, CommandType::kBuildHomes, 200, 1});
-  sim.enqueue({1, CommandType::kAddResidents, 400, 0});
-  sim.enqueue({1, CommandType::kAddResidents, 100, 1});
-  sim.enqueue({1, CommandType::kAddJobs, 240, 0});
-  sim.enqueue({1, CommandType::kAddJobs, 60, 1});
-  for (CommandType t : kServices) {
-    sim.enqueue({1, t, 800, 0});
-    sim.enqueue({1, t, 200, 1});
+  // Founding city is PREBUILT restore state (ADR 0008 slice
+  // 2): queued founding builds would leave the demo town
+  // homeless for its first months. Treasury is the founding
+  // grant minus what the same builds cost (500000 - 51800),
+  // so budget evidence is unchanged.
+  astivale::sim::CohortTable cohorts;
+  cohorts.append_row(0);
+  cohorts.residents[0] = 400;
+  cohorts.append_row(1);
+  cohorts.residents[1] = 100;
+  astivale::sim::DistrictTable districts;
+  districts.append_row(0);
+  districts.homes[0] = 800;
+  districts.jobs[0] = 240;
+  districts.append_row(1);
+  districts.homes[1] = 200;
+  districts.jobs[1] = 60;
+  for (size_t i = 0; i < districts.size(); ++i) {
+    const int64_t cap = i == 0 ? 800 : 200;
+    districts.food_capacity[i] = cap;
+    districts.health_capacity[i] = cap;
+    districts.education_capacity[i] = cap;
+    districts.leisure_capacity[i] = cap;
+    districts.safety_capacity[i] = cap;
+    districts.transport_capacity[i] = cap;
+    districts.green_capacity[i] = cap;
   }
+  astivale::sim::Sim sim = astivale::sim::Sim::restore(
+      42, 0, cohorts, districts,
+      astivale::sim::kFoundingTreasury - 51800, 100, 1000);
   // One game month so the monthly step assigns employment; the
   // log line is the emulator smoke's sim evidence.
   for (int i = 0; i < 3600; ++i) sim.tick();
   LOGI("astivale shell up: pop=%lld homes=%lld jobs=%lld "
        "employed=%lld income=%lld services=%lld/%lld/%lld "
        "treasury=%lld tax_pm=%lld prop_milli=%lld "
-       "budget_net=%lld hash=%016llx",
+       "budget_net=%lld queued=%lld hash=%016llx",
        static_cast<long long>(sim.population()),
        static_cast<long long>(sim.homes()),
        static_cast<long long>(sim.jobs()),
@@ -145,18 +156,20 @@ extern "C" void android_main(struct android_app* app) {
        static_cast<long long>(
            sim.property_tax_milli_per_home()),
        static_cast<long long>(sim.last_budget().net),
+       static_cast<long long>(sim.queued_units()),
        static_cast<unsigned long long>(sim.state_hash()));
   // Per-district evidence line for the emulator smoke logcat:
-  // id:residents/employed/unemployed/utility_milli/worst_tier/dependency_per_mille/worst_staffing/worst_effective_tier/worst_condition.
+  // id:residents/employed/unemployed/utility_milli/worst_tier/dependency_per_mille/worst_staffing/worst_effective_tier/worst_condition/queued_units.
   {
     std::string line = "astivale districts:";
     char buf[112];
     for (const auto& d : astivale::sim::district_summaries(
              sim.cohorts(), sim.districts(),
              astivale::sim::deficit_austerity_milli(
-                 sim.treasury()))) {
+                 sim.treasury()),
+             &sim.construction_queue())) {
       std::snprintf(buf, sizeof(buf),
-                    " %d:%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld",
+                    " %d:%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld",
                     d.district,
                     static_cast<long long>(d.residents),
                     static_cast<long long>(d.employed),
@@ -167,7 +180,8 @@ extern "C" void android_main(struct android_app* app) {
                     static_cast<long long>(d.staffing.worst()),
                     static_cast<long long>(
                         d.effective_tiers.worst()),
-                    static_cast<long long>(d.condition.worst()));
+                    static_cast<long long>(d.condition.worst()),
+                    static_cast<long long>(d.queued_units));
       line += buf;
     }
     LOGI("%s", line.c_str());

@@ -8,7 +8,7 @@ fixed-point, command log per tick) and platform-independent.
 
 Status: Phase 0 prototypes mostly written; Phase 1 foundations
 started (log ring, headless runner, command-log/snapshot/save
-codecs with corruption tests (snapshot v10: cohorts with age/income bands + per-district
+codecs with corruption tests (snapshot v11: cohorts with age/income bands + per-district
 homes/jobs/service capacity inside Sim, population and citywide
 totals derived, v1-v7 saves migrate; district commands,
 command log v2), save store on pinned SQLite 3.55.0
@@ -23,11 +23,12 @@ participation, immigrant distribution, aging and age-band
 demography (births into band 0, mortality concentrated in
 band 5, health/education coverage modulates birth/death
 rates per district, docs/DEMOGRAPHY.md; ADR 0005 slices 1-5,
-snapshot v10 with treasury + income/property-tax policy,
+snapshot v11 with treasury + income/property-tax policy,
 construction costs with founding treasury, ADR 0007;
 service condition + maintenance, ADR 0006;
-construction-queue pure core with milli-progress pacing,
-ADR 0008 slice 1, not yet wired into Sim); instanced-city
+construction queue wired into Sim with milli-progress
+pacing and snapshot v11 AVCQ persistence, ADR 0008
+slices 1-2); instanced-city
 scene with avenue gaps, skewed floor-quantised heights,
 height tint and aerial fog). First on-device run (v0.0.1, Galaxy
 A32 SM-A325F/DS, Android 13) crashed on launch; v0.0.2 hardens

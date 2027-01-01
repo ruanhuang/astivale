@@ -72,6 +72,26 @@ void Sim::tick() {
         }
         break;
       }
+      case CommandType::kCancelConstruction: {
+        if (c.district < 0 || c.amount <= 0) break;
+        const ConstructionCancel cancelled =
+            construction_.cancel(
+                static_cast<uint64_t>(c.amount));
+        if (!cancelled.applied) break;
+        const int64_t refund = cancellation_refund(
+            cancelled.kind, cancelled.units_unbuilt);
+        __int128 balance =
+            static_cast<__int128>(treasury_) + refund;
+        treasury_ = balance > kMaxBalance
+                        ? kMaxBalance
+                        : static_cast<int64_t>(balance);
+        last_construction_ = {
+            c.type,
+            static_cast<int32_t>(cancelled.district), c.amount,
+            cancelled.units_done, 0, refund,
+            -cancelled.units_unbuilt};
+        break;
+      }
       case CommandType::kAddResidents: {
         // Residents join the first cohort of the target district;
         // a new district appends one cohort (append order is
@@ -118,13 +138,32 @@ void Sim::tick() {
                        CommandType::kAddFoodCapacity));
         int64_t effective = c.amount;
         if (c.amount > 0) {
+          // ADR 0008 slice 2: funded units are queued and
+          // land over build_months; treasury is spent up
+          // front, capacity is NOT instant. Enqueue first so
+          // a rejected row spends nothing (fail closed). The
+          // district row appears now (empty) so summaries and
+          // migration see the district under construction.
           const ConstructionQuote q =
               construction_quote(kind, c.amount, treasury_);
-          effective = q.built;
+          if (q.built == 0) {
+            last_construction_ = {c.type, c.district, c.amount,
+                                  0, 0, 0, 0};
+            break;
+          }
+          const uint64_t row_id =
+              construction_.enqueue(c.district, kind, q.built);
+          if (row_id == 0) {
+            last_construction_ = {c.type, c.district, c.amount,
+                                  0, 0, 0, 0};
+            break;
+          }
           treasury_ -= q.spent;
           last_construction_ = {c.type, c.district, c.amount,
-                                q.built, q.spent};
-          if (effective == 0) break;
+                                0, q.spent, 0, q.built};
+          if (districts_.find(c.district) == districts_.size())
+            districts_.append_row(c.district);
+          break;
         }
         size_t idx = districts_.find(c.district);
         if (idx == districts_.size()) {
@@ -187,6 +226,41 @@ void Sim::tick() {
         if (caps[svc] > 0)
           districts_.condition[i].v[svc] = condition_after_month(
               districts_.condition[i].v[svc], svc);
+    }
+    // Construction completions (ADR 0008 slice 2) land after
+    // condition decay of existing stock (new capacity does
+    // not wear in its completion month) and before
+    // demography/needs/migration read capacity.
+    {
+      const ConstructionAdvance adv =
+          construction_.advance_month();
+      if (adv.applied)
+        for (const ConstructionCompletion& done :
+             adv.completions) {
+          if (done.units <= 0) continue;
+          size_t idx = districts_.find(
+              static_cast<int32_t>(done.district));
+          if (idx == districts_.size())
+            idx = districts_.append_row(
+                static_cast<int32_t>(done.district));
+          int64_t* field = &districts_.homes[idx];
+          if (done.kind == 1) field = &districts_.jobs[idx];
+          else if (done.kind == 2)
+            field = &districts_.food_capacity[idx];
+          else if (done.kind == 3)
+            field = &districts_.health_capacity[idx];
+          else if (done.kind == 4)
+            field = &districts_.education_capacity[idx];
+          else if (done.kind == 5)
+            field = &districts_.leisure_capacity[idx];
+          else if (done.kind == 6)
+            field = &districts_.safety_capacity[idx];
+          else if (done.kind == 7)
+            field = &districts_.transport_capacity[idx];
+          else if (done.kind == 8)
+            field = &districts_.green_capacity[idx];
+          *field = clamped_add(*field, done.units);
+        }
     }
     const int64_t total_homes = homes();
     const int64_t capacity = total_homes > 0 ? total_homes * 3 : -1;
@@ -348,6 +422,7 @@ uint64_t Sim::state_hash() const {
   h = core::hash_mix(h, static_cast<uint64_t>(income_tax_per_mille_));
   h = core::hash_mix(
       h, static_cast<uint64_t>(property_tax_milli_per_home_));
+  h = core::hash_mix(h, construction_.state_hash());
   return h;
 }
 

@@ -7,6 +7,7 @@
 #include "astivale/sim/budget.hpp"
 #include "astivale/sim/condition.hpp"
 #include "astivale/sim/construction.hpp"
+#include "astivale/sim/snapshot.hpp"
 
 using namespace astivale;
 
@@ -207,9 +208,10 @@ int main() {
   hostile.enqueue({2, sim::CommandType::kAddResidents, INT64_MAX});
   hostile.enqueue({2, sim::CommandType::kBuildHomes, INT64_MAX});
   hostile.tick();
-  assert(hostile.population() > 0 && hostile.homes() > 0);
+  // Homes are funded but queued (ADR 0008): nothing instant.
+  assert(hostile.population() > 0 && hostile.homes() == 0);
+  assert(hostile.queued_units() == 125000);
   assert(hostile.population() <= 4000000000000LL);
-  assert(hostile.homes() <= 4000000000000LL);
 
   // Housing capacity caps cohort births in Sim (snapshot v2 wiring):
   // 100 homes -> at most 300 residents however long it runs.
@@ -261,16 +263,19 @@ int main() {
     city.enqueue({1, sim::CommandType::kAddResidents, 10000});
     city.enqueue({1, sim::CommandType::kAddJobs, 4000});
     for (int i = 0; i < 3600; ++i) city.tick();
-    assert(city.jobs() == 4000 && city.employed() == 4000);
+    // Jobs take 2 months (ADR 0008): half landed month 1.
+    assert(city.jobs() == 2000 && city.employed() == 2000);
     assert(city.cohorts().invariants_hold());
-    // Closing workplaces: employed falls at next monthly step.
+    // Closing workplaces demolishes built units instantly;
+    // the queued remainder still lands month 2 (cancel is
+    // ADR 0008 slice 3).
     city.enqueue({3601, sim::CommandType::kAddJobs, -3500});
     for (int i = 0; i < 3600; ++i) city.tick();
-    assert(city.jobs() == 500 && city.employed() == 500);
-    // Hostile job amounts clamp like homes/residents.
+    assert(city.jobs() == 2000 && city.employed() == 2000);
+    // Hostile job amounts queue only affordable units.
     city.enqueue({7201, sim::CommandType::kAddJobs, INT64_MAX});
     city.tick();
-    assert(city.jobs() > 0 && city.jobs() <= 4000000000000LL);
+    assert(city.jobs() == 2000 && city.queued_units() > 0);
     city.enqueue({7202, sim::CommandType::kAddJobs, INT64_MIN});
     city.tick();
     assert(city.jobs() == 0);
@@ -832,8 +837,12 @@ int main() {
     // INT64_MAX builds only affordable units:
     // (500000-4000)/12 = 41333, treasury remainder 4, so
     // education 700 (x8) builds nothing.
-    assert(city.services().health_capacity == 41333);
-    assert(city.last_construction().built == 0);
+    // Health takes 6 months: month 1 lands
+    // floor(41333*167/1000)=6902, rest stays queued.
+    assert(city.services().health_capacity == 6902);
+    assert(city.queued_units() == 500 + 34431);
+    assert(city.last_construction().built == 0 &&
+           city.last_construction().queued == 0);
     assert(city.services().education_capacity == 0);
     assert(city.cohorts().invariants_hold());
     assert(sim::service_coverage_milli(INT64_MAX, 500) == 1000);
@@ -849,12 +858,18 @@ int main() {
     city.enqueue(
         {1, sim::CommandType::kAddEducationCapacity, 500, 0});
     city.tick();
-    auto sums = sim::district_summaries(city.cohorts(),
-                                        city.districts());
+    auto sums = sim::district_summaries(
+        city.cohorts(), city.districts(), 1000,
+        &city.construction_queue());
     assert(sums.size() == 2);
+    assert(sums[0].queued_units == 1500 &&
+           sums[1].queued_units == 1000);
+    // Builds are queued, not built (ADR 0008): summaries
+    // show zero capacity, the district rows still exist.
     assert(sums[0].district == 0 && sums[0].residents == 500 &&
            sums[0].homes == 0 &&
-           sums[0].services.food_capacity == 500);
+           sums[0].services.food_capacity == 0);
+    assert(city.queued_units() == 2500);
     // Unemployment from age bands: founding band 2 -> 850 per
     // mille of 500 = 425 eligible, none employed yet.
     assert(sums[0].eligible_workers == 425 &&
@@ -862,12 +877,11 @@ int main() {
     assert(sums[1].eligible_workers == 0 &&
            sums[1].unemployed == 0);
     assert(sums[1].district == 2 && sums[1].residents == 0 &&
-           sums[1].homes == 1000);
-    // Empty serviced-by-vacancy district beats homeless one.
+           sums[1].homes == 0);
+    // Empty district (coverage vacuous) beats homeless one.
     assert(sums[1].utility_milli > sums[0].utility_milli);
-    // Service tiers in summary: 500 cap / 500 residents = full
-    // (3) for seeded services, none (0) for the rest.
-    assert(sums[0].service_tiers.food == 3 &&
+    // Service tiers: queued capacity is not built capacity.
+    assert(sums[0].service_tiers.food == 0 &&
            sums[0].service_tiers.leisure == 0 &&
            sums[0].service_tiers.worst() == 0);
     // Age structure: founding cohort is all working age.
@@ -1159,28 +1173,31 @@ int main() {
       worn.enqueue({1, sim::CommandType::kAddJobs, 300, 0});
       worn.enqueue(
           {1, sim::CommandType::kAddTransportCapacity, 1000, 0});
-      for (int i = 0; i < 3600; ++i) worn.tick();
+      // Transport takes 4 months: month 1 lands 250 (no decay
+      // in completion month), month 2 decays then lands 250.
+      for (int i = 0; i < 7200; ++i) worn.tick();
+      assert(worn.services().transport_capacity == 500);
       const auto& dc = worn.districts().condition[0];
       assert(dc.v[5] == 988);   // transport decayed 12
       assert(dc.v[0] == 1000);  // food unbuilt: no decay
       const int64_t treasury_before = worn.treasury();
       assert(treasury_before > 0);
-      worn.enqueue({3601, sim::CommandType::kMaintainTransport,
+      worn.enqueue({7201, sim::CommandType::kMaintainTransport,
                     100000, 0});
       worn.tick();
       assert(worn.districts().condition[0].v[5] == 1000);
-      assert(worn.treasury() == treasury_before - 12);
+      assert(worn.treasury() == treasury_before - 6);
       // Maintenance never spends past the treasury or into a
       // district that does not exist.
-      worn.enqueue({3602, sim::CommandType::kMaintainTransport,
+      worn.enqueue({7202, sim::CommandType::kMaintainTransport,
                     100000, 9});
       worn.tick();
-      assert(worn.treasury() == treasury_before - 12);
+      assert(worn.treasury() == treasury_before - 6);
       auto sums = sim::district_summaries(worn.cohorts(),
                                           worn.districts());
       assert(sums.size() == 1 &&
              sums[0].condition.worst() == 1000);
-      std::printf("condition transport=988->1000 spent=12\n");
+      std::printf("condition transport=988->1000 spent=6\n");
     }
     // Tax burden: same city, 0% vs 50% income tax for a year;
     // the taxed city must end smaller (migration utility
@@ -1232,15 +1249,25 @@ int main() {
       town.enqueue(
           {1, sim::CommandType::kAddHealthCapacity, 1000, 0});
       town.tick();
-      assert(town.homes() == 1000);
-      assert(town.services().health_capacity == 1000);
+      // Funded up front, queued (ADR 0008): nothing instant.
+      assert(town.homes() == 0 && town.queued_units() == 2000);
       assert(town.treasury() ==
              sim::kFoundingTreasury - 4000 - 12000);
-      assert(town.last_construction().spent == 12000);
+      assert(town.last_construction().spent == 12000 &&
+             town.last_construction().queued == 1000 &&
+             town.last_construction().built == 0);
+      // Homes land in 2 months, health in 6: exact pacing.
+      for (int i = 0; i < 3600 * 2 - 1; ++i) town.tick();
+      assert(town.homes() == 1000);
+      assert(town.services().health_capacity == 334);
+      for (int i = 0; i < 3600 * 4; ++i) town.tick();
+      assert(town.services().health_capacity == 1000);
+      assert(town.queued_units() == 0);
       // Demolition: salvage refund 1/4 of unit cost (slice 6):
       // 400 homes * 4 / 4 = 400 back, report carries it.
       const int64_t before = town.treasury();
-      town.enqueue({2, sim::CommandType::kBuildHomes, -400, 0});
+      town.enqueue({town.tick_count() + 1,
+                    sim::CommandType::kBuildHomes, -400, 0});
       town.tick();
       assert(town.homes() == 600 &&
              town.treasury() == before + 400);
@@ -1250,7 +1277,8 @@ int main() {
       assert(sim::salvage_refund(9, 100) == 0);
       assert(sim::salvage_refund(0, -5) == 0);
       // Over-demolition refunds only what existed.
-      town.enqueue({3, sim::CommandType::kBuildHomes, -100000, 0});
+      town.enqueue({town.tick_count() + 1,
+                    sim::CommandType::kBuildHomes, -100000, 0});
       town.tick();
       assert(town.homes() == 0 &&
              town.last_construction().refund == 600);
@@ -1260,9 +1288,10 @@ int main() {
       poor.enqueue({1, sim::CommandType::kBuildHomes,
                     INT64_MAX, 0});
       poor.tick();
-      assert(poor.homes() == 125000 && poor.treasury() == 0);
+      assert(poor.homes() == 0 && poor.treasury() == 0);
       assert(poor.last_construction().requested == INT64_MAX &&
-             poor.last_construction().built == 125000);
+             poor.last_construction().built == 0 &&
+             poor.last_construction().queued == 125000);
       // Zero-affordable build creates no district row.
       poor.enqueue({2, sim::CommandType::kAddJobs, 10, 9});
       poor.tick();
@@ -1560,6 +1589,78 @@ int main() {
         assert(pq.invariants_hold());
       }
       assert(pq.rows.empty() && completed == total);
+    }
+    // Cancel (ADR 0008 slice 3): refund 3/4 of unbuilt cost,
+    // completed units stay, unknown id is a no-op.
+    assert(sim::cancellation_refund(0, 100) == 300);
+    assert(sim::cancellation_refund(3, 101) == 909);
+    assert(sim::cancellation_refund(9, 100) == 0);
+    sim::Sim cancel_city(3);
+    cancel_city.enqueue(
+        {1, sim::CommandType::kAddHealthCapacity, 600, 0});
+    cancel_city.tick();
+    const int64_t spent_treasury = cancel_city.treasury();
+    assert(spent_treasury == sim::kFoundingTreasury - 7200);
+    for (int i = 0; i < 3600; ++i) cancel_city.tick();
+    // Month 1 landed floor(600*167/1000)=100, 500 unbuilt.
+    assert(cancel_city.services().health_capacity == 100);
+    const int64_t before_cancel = cancel_city.treasury();
+    cancel_city.enqueue(
+        {3602, sim::CommandType::kCancelConstruction, 1, 0});
+    cancel_city.tick();
+    // Refund 500*12*3/4 = 4500; built 100 stays, queue empty.
+    assert(cancel_city.treasury() == before_cancel + 4500);
+    assert(cancel_city.services().health_capacity == 100);
+    assert(cancel_city.queued_units() == 0);
+    assert(cancel_city.last_construction().refund == 4500 &&
+           cancel_city.last_construction().built == 100 &&
+           cancel_city.last_construction().queued == -500);
+    cancel_city.enqueue(
+        {3603, sim::CommandType::kCancelConstruction, 99, 0});
+    cancel_city.tick();
+    assert(cancel_city.treasury() == before_cancel + 4500);
+    // Fuzz: random builds/demolitions/cancels across
+    // districts; invariants + snapshot v11 round-trip hold
+    // every month (queue state survives save/load).
+    {
+      uint64_t frng = 999;
+      auto fnext = [&] {
+        frng = frng * 6364136223846793005ULL +
+               1442695040888963407ULL;
+        return frng >> 33;
+      };
+      for (int trial = 0; trial < 10; ++trial) {
+        sim::Sim fz(1000 + trial);
+        fz.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
+        for (int month = 0; month < 12; ++month) {
+          for (int k = 0; k < 4; ++k) {
+            if (fnext() % 5 == 4) {
+              fz.enqueue({fz.tick_count() + 1,
+                          sim::CommandType::kCancelConstruction,
+                          static_cast<int64_t>(1 + fnext() % 40),
+                          0});
+            } else {
+              auto type = static_cast<sim::CommandType>(
+                  2 + fnext() % 9);
+              fz.enqueue({fz.tick_count() + 1, type,
+                          static_cast<int64_t>(fnext() % 2000) -
+                              200,
+                          static_cast<int32_t>(fnext() % 3)});
+            }
+          }
+          for (int i = 0; i < 3600; ++i) fz.tick();
+          assert(fz.cohorts().invariants_hold() &&
+                 fz.districts().invariants_hold() &&
+                 fz.construction_queue().invariants_hold());
+          auto fbytes = sim::encode_snapshot(
+              sim::snapshot_of(fz, fz.seed()));
+          assert(!fbytes.empty());
+          sim::Snapshot fback;
+          assert(sim::decode_snapshot(fbytes.data(),
+                                      fbytes.size(), &fback));
+          assert(fback.state_hash == fz.state_hash());
+        }
+      }
     }
     std::printf("construction queue pacing ok\n");
   }

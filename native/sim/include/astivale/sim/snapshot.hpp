@@ -1,23 +1,26 @@
 #pragma once
-// Deterministic sim snapshot codec v10 (docs/SNAPSHOT_V2.md,
-// ADR 0007 slice 7): "AVSS" | u16 version=10 | u16 reserved | u64 seed |
+// Deterministic sim snapshot codec v11 (docs/SNAPSHOT_V2.md,
+// ADR 0008 slice 2): "AVSS" | u16 version=11 | u16 reserved | u64 seed |
 // u64 tick | i64 population | i64 homes | i64 jobs | 7 x i64
 // service capacity sums (food/health/education/leisure/safety/
 // transport/green) | i64 treasury | i64 income_tax_per_mille |
 // i64 property_tax_milli_per_home | u64 state_hash |
 // AVCS cohort payload |
-// AVDT v3 district payload (136-byte header; header sums must
-// equal district totals). Population is redundant (must equal
-// the cohort total). state_hash covers seed/tick/district
-// table (incl. condition)/cohorts exactly as Sim::state_hash.
-// Decode fails closed on any mismatch. v9 (128-byte header,
+// AVDT v3 district payload | AVCQ v1 construction-queue
+// payload (136-byte header; header sums must equal district
+// totals; queued units are not in the sums). Population is
+// redundant (must equal the cohort total). state_hash covers
+// seed/tick/district table (incl. condition)/cohorts/queue
+// exactly as Sim::state_hash. Decode fails closed on any
+// mismatch. v10 (same header, no AVCQ; migrates empty queue
+// after verifying the v10 hash), v9 (128-byte header,
 // no property-tax rate; migrates 1000 milli/home), v8 (AVDT v2, no
 // condition; migrates condition=1000), v7 (112-byte header, no budget
 // state; migrates treasury 0, tax 100 per mille), v6 (AVCS v1
 // cohort payload without bands), v5 (80-byte header, AVDT v1
 // rows without the four newer capacities), v4 (no district
 // payload), v3/v2/v1 still decode with default bands and
-// re-hash under v10; corrupt old hashes fail closed.
+// re-hash under v11; corrupt old hashes fail closed.
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -40,6 +43,7 @@ struct Snapshot {
   uint64_t state_hash = 0;
   CohortTable cohorts;
   DistrictTable districts;
+  ConstructionQueue construction;
 };
 
 inline bool services_equal(const DistrictServices& a,
@@ -74,12 +78,29 @@ inline Snapshot snapshot_of(const Sim& sim, uint64_t seed) {
   s.state_hash = sim.state_hash();
   s.cohorts = sim.cohorts();
   s.districts = sim.districts();
+  s.construction = sim.construction_queue();
   return s;
 }
 
 // Hash of a snapshot's fields, recomputed exactly as
 // Sim::state_hash (v5: district table, not scalar sums).
 inline uint64_t snapshot_hash(const Snapshot& s) {
+  uint64_t h = core::kHashSeed;
+  h = core::hash_mix(h, s.seed);
+  h = core::hash_mix(h, s.tick);
+  h = core::hash_mix(h, s.districts.state_hash());
+  h = core::hash_mix(h, s.cohorts.state_hash());
+  h = core::hash_mix(h, static_cast<uint64_t>(s.treasury));
+  h = core::hash_mix(
+      h, static_cast<uint64_t>(s.income_tax_per_mille));
+  h = core::hash_mix(
+      h, static_cast<uint64_t>(s.property_tax_milli_per_home));
+  h = core::hash_mix(h, s.construction.state_hash());
+  return h;
+}
+
+// Snapshot-v10 hash: property rate, no construction queue.
+inline uint64_t snapshot_hash_v10(const Snapshot& s) {
   uint64_t h = core::kHashSeed;
   h = core::hash_mix(h, s.seed);
   h = core::hash_mix(h, s.tick);
@@ -299,6 +320,85 @@ inline bool decode_district_snapshot(const uint8_t* data, size_t size,
   return true;
 }
 
+// Construction queue payload "AVCQ" v1 (ADR 0008 slice 2):
+// header 24 (magic, version, u32 count, u32 reserved, u64
+// next_id) | per row 6 x i64/u64 (id, district, kind,
+// units_total, units_done, milli_progress) | u64 queue hash.
+// Exact size, bounded count, invariants + hash verified.
+inline constexpr uint32_t kMaxSnapshotQueueRows = 1'000'000;
+inline std::vector<uint8_t> encode_construction_snapshot(
+    const ConstructionQueue& queue) {
+  if (!queue.invariants_hold()) return {};
+  if (queue.rows.size() > kMaxSnapshotQueueRows) return {};
+  std::vector<uint8_t> out = {'A', 'V', 'C', 'Q', 1, 0, 0, 0};
+  auto put32 = [&](uint32_t v) {
+    for (int i = 0; i < 4; ++i)
+      out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+  };
+  auto put64 = [&](uint64_t v) {
+    for (int i = 0; i < 8; ++i)
+      out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+  };
+  put32(static_cast<uint32_t>(queue.rows.size()));
+  put32(0);
+  put64(queue.next_id);
+  for (const ConstructionRow& r : queue.rows) {
+    put64(r.id);
+    put64(static_cast<uint64_t>(r.district));
+    put64(static_cast<uint64_t>(r.kind));
+    put64(static_cast<uint64_t>(r.units_total));
+    put64(static_cast<uint64_t>(r.units_done));
+    put64(static_cast<uint64_t>(r.milli_progress));
+  }
+  put64(queue.state_hash());
+  return out;
+}
+inline bool decode_construction_snapshot(const uint8_t* data,
+                                         size_t size,
+                                         ConstructionQueue* out) {
+  if (!data || !out || size < 32) return false;
+  if (data[0] != 'A' || data[1] != 'V' || data[2] != 'C' ||
+      data[3] != 'Q')
+    return false;
+  if (data[4] != 1 || data[5] != 0 || data[6] != 0 ||
+      data[7] != 0)
+    return false;
+  auto get32 = [&](size_t off) {
+    uint32_t v = 0;
+    for (int i = 3; i >= 0; --i) v = (v << 8) | data[off + i];
+    return v;
+  };
+  auto get64 = [&](size_t off) {
+    uint64_t v = 0;
+    for (int i = 7; i >= 0; --i) v = (v << 8) | data[off + i];
+    return v;
+  };
+  const uint32_t count = get32(8);
+  if (get32(12) != 0 || count > kMaxSnapshotQueueRows)
+    return false;
+  if (size != 24 + static_cast<size_t>(count) * 48 + 8)
+    return false;
+  ConstructionQueue queue;
+  queue.next_id = get64(16);
+  size_t off = 24;
+  for (uint32_t i = 0; i < count; ++i) {
+    ConstructionRow r;
+    r.id = get64(off);
+    r.district = static_cast<int64_t>(get64(off + 8));
+    if (get64(off + 16) > 8) return false;
+    r.kind = static_cast<int>(get64(off + 16));
+    r.units_total = static_cast<int64_t>(get64(off + 24));
+    r.units_done = static_cast<int64_t>(get64(off + 32));
+    r.milli_progress = static_cast<int64_t>(get64(off + 40));
+    queue.rows.push_back(r);
+    off += 48;
+  }
+  if (!queue.invariants_hold()) return false;
+  if (queue.state_hash() != get64(off)) return false;
+  *out = std::move(queue);
+  return true;
+}
+
 inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   if (s.population < 0 || s.homes < 0 || s.jobs < 0 ||
       !services_nonneg(s.services))
@@ -310,6 +410,7 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
     return {};
   if (!s.cohorts.invariants_hold()) return {};
   if (!s.districts.invariants_hold()) return {};
+  if (!s.construction.invariants_hold()) return {};
   if (s.cohorts.total_residents() != s.population) return {};
   const DistrictServices sums = s.districts.total_services();
   if (s.districts.total_homes() != s.homes ||
@@ -320,8 +421,11 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   std::vector<uint8_t> payload = encode_cohort_snapshot(s.cohorts);
   std::vector<uint8_t> dpayload =
       encode_district_snapshot(s.districts);
-  if (payload.empty() || dpayload.empty()) return {};
-  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 10, 0, 0, 0};
+  std::vector<uint8_t> qpayload =
+      encode_construction_snapshot(s.construction);
+  if (payload.empty() || dpayload.empty() || qpayload.empty())
+    return {};
+  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 11, 0, 0, 0};
   auto put64 = [&](uint64_t v) {
     for (int i = 0; i < 8; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
   };
@@ -343,6 +447,7 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   put64(s.state_hash);
   out.insert(out.end(), payload.begin(), payload.end());
   out.insert(out.end(), dpayload.begin(), dpayload.end());
+  out.insert(out.end(), qpayload.begin(), qpayload.end());
   return out;
 }
 
@@ -362,7 +467,7 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   s.tick = get64(16);
   s.population = static_cast<int64_t>(get64(24));
   s.homes = static_cast<int64_t>(get64(32));
-  if (data[4] == 10) {
+  if (data[4] == 10 || data[4] == 11) {
     if (size < 136) return false;
     s.jobs = static_cast<int64_t>(get64(40));
     s.services.food_capacity = static_cast<int64_t>(get64(48));
@@ -443,7 +548,7 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
     *out = std::move(s);
     return true;
   }
-  if (data[4] < 2 || data[4] > 10) return false;
+  if (data[4] < 2 || data[4] > 11) return false;
   const size_t header = data[4] >= 10 ? 136
       : (data[4] >= 8 ? 128
       : (data[4] >= 6 ? 112
@@ -472,11 +577,29 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
         data[header + clen + 4] !=
             (data[4] >= 9 ? 3 : (data[4] >= 6 ? 2 : 1)))
       return false;
+    // District payload length from its own header; v11 then
+    // carries the AVCQ queue payload, older versions must
+    // end exactly at the district payload.
+    const uint8_t* dp = data + header + clen;
+    if (size < header + clen + 16) return false;
+    uint32_t dcount = 0;
+    for (int i = 3; i >= 0; --i) dcount = (dcount << 8) | dp[8 + i];
+    if (dcount > kMaxSnapshotDistricts) return false;
+    const size_t drow = dp[4] == 3 ? 132 : (dp[4] == 2 ? 76 : 44);
+    const size_t dlen = 16 + static_cast<size_t>(dcount) * drow + 8;
+    if (size < header + clen + dlen) return false;
     DistrictTable districts;
-    if (!decode_district_snapshot(data + header + clen,
-                                  size - header - clen, &districts))
+    if (!decode_district_snapshot(dp, dlen, &districts))
       return false;
     s.districts = std::move(districts);
+    if (data[4] == 11) {
+      if (!decode_construction_snapshot(
+              data + header + clen + dlen,
+              size - header - clen - dlen, &s.construction))
+        return false;
+    } else if (size != header + clen + dlen) {
+      return false;
+    }
     const DistrictServices sums = s.districts.total_services();
     if (s.districts.total_homes() != s.homes ||
         s.districts.total_jobs() != s.jobs ||
@@ -489,26 +612,29 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   }
   s.cohorts = std::move(cohorts);
   if (s.cohorts.total_residents() != s.population) return false;
-  if (data[4] == 10) {
+  if (data[4] == 11) {
     if (snapshot_hash(s) != s.state_hash) return false;
+  } else if (data[4] == 10) {
+    if (snapshot_hash_v10(s) != s.state_hash) return false;
+    s.state_hash = snapshot_hash(s);  // migrate to v11
   } else if (data[4] == 9) {
     if (snapshot_hash_v9(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v10
+    s.state_hash = snapshot_hash(s);  // migrate to v11
   } else if (data[4] == 8) {
     if (snapshot_hash_v8(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v10
+    s.state_hash = snapshot_hash(s);  // migrate to v11
   } else if (data[4] == 7) {
     if (snapshot_hash_v7(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v10
+    s.state_hash = snapshot_hash(s);  // migrate to v11
   } else if (data[4] == 6) {
     if (snapshot_hash_v6(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v10
+    s.state_hash = snapshot_hash(s);  // migrate to v11
   } else if (data[4] == 5) {
     if (snapshot_hash_v5(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v10
+    s.state_hash = snapshot_hash(s);  // migrate to v11
   } else {
     // Pre-v5: verify the old scalar hash, synthesise the
-    // founding district-0 row, re-hash under v10.
+    // founding district-0 row, re-hash under v11.
     const uint64_t old = data[4] == 2   ? snapshot_hash_v2(s)
                          : data[4] == 3 ? snapshot_hash_v3(s)
                                         : snapshot_hash_v4(s);

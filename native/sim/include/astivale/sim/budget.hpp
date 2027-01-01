@@ -122,14 +122,17 @@ struct ConstructionQuote {
 };
 // kind: 0 homes, 1 jobs, 2..8 services food..green (same
 // order as DistrictTable capacity fields / condition v[]).
+inline int64_t construction_unit_cost(int kind) {
+  static constexpr int64_t kUnitCost[9] = {4, 6, 3, 12, 8,
+                                           5, 7, 9, 2};
+  return kind < 0 || kind > 8 ? 0 : kUnitCost[kind];
+}
 inline ConstructionQuote construction_quote(int kind,
                                             int64_t requested,
                                             int64_t treasury) {
-  static constexpr int64_t kUnitCost[9] = {4, 6, 3, 12, 8,
-                                           5, 7, 9, 2};
   ConstructionQuote q;
   if (kind < 0 || kind > 8 || requested <= 0) return q;
-  q.unit_cost = kUnitCost[kind];
+  q.unit_cost = construction_unit_cost(kind);
   const int64_t funds = treasury > 0 ? treasury : 0;
   const int64_t affordable = funds / q.unit_cost;
   q.built = requested < affordable ? requested : affordable;
@@ -144,11 +147,22 @@ inline ConstructionQuote construction_quote(int kind,
 // build-demolish cycles always lose money. Hostile kinds or
 // non-positive counts refund nothing.
 inline int64_t salvage_refund(int kind, int64_t demolished) {
-  static constexpr int64_t kUnitCost[9] = {4, 6, 3, 12, 8,
-                                           5, 7, 9, 2};
   if (kind < 0 || kind > 8 || demolished <= 0) return 0;
-  __int128 refund =
-      static_cast<__int128>(demolished) * kUnitCost[kind] / 4;
+  __int128 refund = static_cast<__int128>(demolished) *
+                    construction_unit_cost(kind) / 4;
+  return refund > kMaxBalance ? kMaxBalance
+                              : static_cast<int64_t>(refund);
+}
+
+// Cancellation refund (ADR 0008 slice 3, pure): cancelling a
+// queued build refunds 3/4 of the unbuilt units' cost [GT]
+// (1/4 cancellation fee, floored); completed units stay and
+// refund nothing, so build-cancel cycles always lose money.
+inline int64_t cancellation_refund(int kind,
+                                   int64_t unbuilt) {
+  if (kind < 0 || kind > 8 || unbuilt <= 0) return 0;
+  __int128 refund = static_cast<__int128>(unbuilt) *
+                    construction_unit_cost(kind) * 3 / 4;
   return refund > kMaxBalance ? kMaxBalance
                               : static_cast<int64_t>(refund);
 }

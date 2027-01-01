@@ -1,11 +1,12 @@
 #pragma once
 #include <cstdint>
 #include <vector>
+#include "astivale/core/fixed.hpp"
 
 namespace astivale::sim {
 
-// Construction queue core (ADR 0008 slice 1, pure, no Sim
-// state yet): a funded build takes build_months(kind) months
+// Construction queue (ADR 0008 slices 1-2; Sim state since
+// slice 2): a funded build takes build_months(kind) months
 // [GT] instead of appearing instantly, so pacing is readable.
 // kind order matches budget.hpp: 0 homes, 1 jobs, 2..8
 // services food..green. Progress is milliunits: each month
@@ -45,6 +46,13 @@ struct ConstructionCompletion {
   int64_t units = 0;  // completed this month
   bool finished = false;
 };
+struct ConstructionCancel {
+  bool applied = false;
+  int64_t district = 0;
+  int kind = 0;
+  int64_t units_done = 0;   // already landed, stays built
+  int64_t units_unbuilt = 0;
+};
 struct ConstructionAdvance {
   std::vector<ConstructionCompletion> completions;
   int64_t units_completed = 0;
@@ -62,7 +70,8 @@ struct ConstructionQueue {
       if (r.id == 0 || r.id <= prev_id || r.id >= next_id)
         return false;
       prev_id = r.id;
-      if (r.district < 0 || r.kind < 0 || r.kind > 8)
+      if (r.district < 0 || r.district > 2147483647LL ||
+          r.kind < 0 || r.kind > 8)
         return false;
       if (r.units_total <= 0 ||
           r.units_total > kMaxQueuedUnits)
@@ -94,6 +103,20 @@ struct ConstructionQueue {
     rows.push_back(r);
     return r.id;
   }
+  uint64_t state_hash() const {
+    uint64_t h = core::kHashSeed;
+    h = core::hash_mix(h, next_id);
+    for (const auto& r : rows) {
+      h = core::hash_mix(h, r.id);
+      h = core::hash_mix(h, static_cast<uint64_t>(r.district));
+      h = core::hash_mix(h, static_cast<uint64_t>(r.kind));
+      h = core::hash_mix(h, static_cast<uint64_t>(r.units_total));
+      h = core::hash_mix(h, static_cast<uint64_t>(r.units_done));
+      h = core::hash_mix(
+          h, static_cast<uint64_t>(r.milli_progress));
+    }
+    return h;
+  }
   int64_t queued_units() const {
     __int128 total = 0;
     for (const auto& r : rows)
@@ -109,6 +132,25 @@ struct ConstructionQueue {
       if (r.id == id)
         return r.milli_progress;
     return -1;
+  }
+  // Cancel one queued row (ADR 0008 slice 3): completed
+  // units stay built, the unbuilt remainder is removed.
+  // Unknown id / broken queue: applied=false, no mutation.
+  ConstructionCancel cancel(uint64_t id) {
+    ConstructionCancel out;
+    if (!invariants_hold()) return out;
+    for (size_t i = 0; i < rows.size(); ++i) {
+      if (rows[i].id != id) continue;
+      out.applied = true;
+      out.district = rows[i].district;
+      out.kind = rows[i].kind;
+      out.units_done = rows[i].units_done;
+      out.units_unbuilt =
+          rows[i].units_total - rows[i].units_done;
+      rows.erase(rows.begin() + static_cast<long>(i));
+      return out;
+    }
+    return out;
   }
   ConstructionAdvance advance_month() {
     ConstructionAdvance out;

@@ -12,7 +12,7 @@ Monthly step, after wage income assignment:
   deficit, reported openly, never hidden. Upkeep is due
   even with no residents (it is charged on what is built).
 - State: treasury + tax policy live in Sim, are covered by
-  the state hash, and persist in snapshot v10 (v9 migrates
+  the state hash, and persist in snapshot v11 (v10/v9 migrate
   property rate 1000; v7 and older migrate treasury 0, tax
   100). The shell log line carries
   `treasury= tax_pm= prop_milli= budget_net=`; headless
@@ -36,8 +36,10 @@ Monthly step, after wage income assignment:
   still can). Demolition refunds salvage of 1/4 unit cost per actually-
   demolished unit (slice 6, floored; refund < cost so cycles
   lose money), reported in `last_construction().refund`.
-  `Sim::last_construction()` reports requested/built/spent
-  so a shortfall is visible, never silent. Restored saves
+  `Sim::last_construction()` reports
+  requested/built/queued/spent so a shortfall is visible,
+  never silent. Funded units are queued and land over
+  build_months (ADR 0008 slice 2), never instantly. Restored saves
   keep their saved treasury (no second grant).
 - Property tax (ADR 0007 slices 4+7): player policy rate
   in milliunits per home per month (default 1000 = 1/home

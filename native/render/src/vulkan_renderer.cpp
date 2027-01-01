@@ -110,13 +110,18 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   // read (run 53151335136 screenshot, skewed heights + fog).
   // 950/600 put the eye INSIDE the 2.6 km grid (half-extent
   // ~1.3 km): foreground roofs filled the frame as streaks
-  // (run 53153041440). Telephoto instead: eye 1700/1100
-  // outside the grid with fovY 0.65 rad compresses the
-  // foreground, and a 360 m tower spans ~1/4 of frame height
-  // at centre distance, so the skyline can silhouette.
-  // All instances still draw. Presentation only.
-  const float eye[3] = {std::sin(ang) * 1700.0f, 1100.0f,
-                        std::cos(ang) * 1700.0f};
+  // (run 53153041440). Telephoto 1700/1100 fovY 0.65 still
+  // read as a roof slab filling the frame (run
+  // 53154733503): at 33 deg elevation foreground rows occlude
+  // streets and the grid overflows the width. Skyline
+  // framing instead: far + low + narrow (eye 3200/900,
+  // ~16 deg, fovY 0.5 rad). Host geometry: city width
+  // 2.6 km subtends ~44 deg vs ~49 deg horizontal fov at
+  // 16:9, a 360 m tower ~22% of frame height at centre
+  // distance 3.3 km, foreground suburb (~10 m at ~1.9 km)
+  // cannot occlude downtown. All instances still draw.
+  const float eye[3] = {std::sin(ang) * 3200.0f, 900.0f,
+                        std::cos(ang) * 3200.0f};
   float fwd[3] = {-eye[0], -eye[1], -eye[2]};
   float fl = std::sqrt(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
   for (float& v : fwd) v /= fl;
@@ -136,7 +141,7 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   view[13] = -(up[0] * eye[0] + up[1] * eye[1] + up[2] * eye[2]);
   view[14] = fwd[0] * eye[0] + fwd[1] * eye[1] + fwd[2] * eye[2];
   view[15] = 1;
-  const float f = 1.0f / std::tan(0.5f * 0.65f);  // ~37 deg fovY
+  const float f = 1.0f / std::tan(0.5f * 0.5f);  // ~29 deg fovY
   const float near_z = 10.0f, far_z = 9000.0f;
   float proj[16] = {};
   proj[0] = f / aspect;

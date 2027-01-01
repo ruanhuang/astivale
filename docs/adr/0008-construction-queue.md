@@ -1,12 +1,10 @@
 # ADR 0008: Construction queue / build time
 
-Status: slice 1 implemented locally 2027-01-01 (pure core
-`construction.hpp`, milli-progress pacing so every row
-finishes in exactly build_months, property-tested exact
-conservation); slices 2-3 pending. Slice 2 must also move
-the shell founding city to prebuilt restore state, since
-queued founding builds would leave the demo town homeless
-for its first months.
+Status: slices 1-2 implemented 2027-01-01 (slice 1 pure
+core CI-verified commit 1910439, run 53154733503 incl.
+emulator; slice 2 Sim wiring + snapshot v11 AVCQ + shell
+founding city as prebuilt restore state, local pending CI).
+Slice 3 cancel/refund implemented locally with slice 2.
 
 Problem: builds are instant (ADR 0007 slice 3 spends treasury
 and capacity appears the same tick), so a megaproject and a
@@ -26,7 +24,7 @@ Design (slices, each with acceptance tests):
   rows finish and are removed in insertion order. Hostile
   rows (negative, kind out of range) fail closed. No state
   in Sim yet.
-- Slice 2 (state): Sim build commands enqueue instead of
+- Slice 2 (state, DONE locally): Sim build commands enqueue instead of
   applying instantly when amount > 0 (treasury still spent
   up front, partial-build quote unchanged; demolition stays
   instant with salvage). Completed units land in the
@@ -38,7 +36,8 @@ Design (slices, each with acceptance tests):
   Acceptance: known city capacity appears over exactly
   build_months months, save/restore mid-build continues
   identically, corrupt queue payload fails closed.
-- Slice 3 (cancel/refund): cancel command refunds the
+- Slice 3 (cancel/refund, DONE locally): command type 20
+  (amount = row id) refunds the
   unbuilt share minus a 1/4 cancellation fee [GT], exact
   accounting; completed units stay.
 - Later: construction workforce drawn from employed pool,

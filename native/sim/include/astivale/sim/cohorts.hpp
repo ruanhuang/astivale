@@ -7,6 +7,7 @@
 #include "astivale/core/apportion.hpp"
 #include "astivale/core/fixed.hpp"
 #include "astivale/sim/condition.hpp"
+#include "astivale/sim/construction.hpp"
 
 namespace astivale::sim {
 
@@ -1059,6 +1060,9 @@ struct DistrictSummary {
   DistrictServiceTiers effective_tiers;
   DistrictStaffing staffing;
   DistrictCondition condition;  // ADR 0006 slice 2
+  // Funded units under construction in this district
+  // (ADR 0008), derived from the queue when supplied.
+  int64_t queued_units = 0;
   // Age structure derived from cohort bands: children (0-1),
   // working age (2-4), retired (5); sums to residents.
   // dependency_per_mille = (children + retired) * 1000 /
@@ -1072,10 +1076,12 @@ struct DistrictSummary {
 };
 inline std::vector<DistrictSummary> district_summaries(
     const CohortTable& cohorts, const DistrictTable& districts,
-    int64_t austerity_milli = 1000) {
+    int64_t austerity_milli = 1000,
+    const ConstructionQueue* queue = nullptr) {
   std::vector<DistrictSummary> out;
   if (!cohorts.invariants_hold() || !districts.invariants_hold())
     return out;
+  if (queue && !queue->invariants_hold()) return out;
   for (const auto& t : district_totals(cohorts)) {
     DistrictSummary d;
     d.district = t.district;
@@ -1098,6 +1104,20 @@ inline std::vector<DistrictSummary> district_summaries(
     it->services = districts.services_of(i);
     it->condition = districts.condition_of(i);
   }
+  if (queue)
+    for (const ConstructionRow& r : queue->rows) {
+      auto it = std::find_if(
+          out.begin(), out.end(), [&](const auto& d) {
+            return d.district == r.district;
+          });
+      if (it == out.end()) {
+        DistrictSummary d;
+        d.district = static_cast<int32_t>(r.district);
+        out.push_back(d);
+        it = out.end() - 1;
+      }
+      it->queued_units += r.units_total - r.units_done;
+    }
   std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
     return a.district < b.district;
   });
