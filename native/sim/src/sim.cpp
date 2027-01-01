@@ -808,9 +808,10 @@ uint64_t Sim::state_hash() const {
       h, static_cast<uint64_t>(property_tax_milli_per_home_));
   h = core::hash_mix(h, construction_.state_hash());
   h = core::hash_mix(h, zoning_.state_hash());
-  // Placement enters the hash with snapshot v17 (ADR 0021
-  // slice 2b-ii); v16 cannot carry it and the shell does
-  // not expose placed builds before then.
+  // ADR 0021 slice 2b-ii: placement grid (snapshot v17).
+  h = core::hash_mix(h, placement_.hash());
+  h = core::hash_mix(
+      h, static_cast<uint64_t>(placement_.district_count()));
   return h;
 }
 

@@ -202,3 +202,15 @@ re-hash under v16. AVDT version is pinned by snapshot
 version (v16 -> v7, v15 -> v6, v14 -> v5, v13 -> v4,
 v9-v12 -> v3, v6-v8 -> v2, v5 -> v1). Corrupt old
 hashes fail closed.
+
+## Addendum: snapshot v17
+
+v17 appends the AVPL v1 placement payload after AVZN and
+grows AVCQ to v2 (64 B rows carrying cell_x/cell_z);
+placement grid + queue cells enter the determinism hash.
+v16 and older migrate an empty placement grid after
+verifying their own (pre-cell queue) hash, then re-hash
+under v17. AVCQ version is pinned by snapshot version
+(v17 -> v2, v11-v16 -> v1). Decode cross-checks that
+reserved cells are exactly the placed queue rows;
+inconsistent grids fail closed.

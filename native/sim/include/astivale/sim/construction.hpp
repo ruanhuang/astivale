@@ -125,7 +125,12 @@ struct ConstructionQueue {
     rows.push_back(r);
     return r.id;
   }
-  uint64_t state_hash() const {
+  uint64_t state_hash() const { return hash_impl(true); }
+  // Pre-cell hash (AVCQ v1 / snapshot <= v16 verification).
+  uint64_t state_hash_pre_cell() const {
+    return hash_impl(false);
+  }
+  uint64_t hash_impl(bool with_cell) const {
     uint64_t h = core::kHashSeed;
     h = core::hash_mix(h, next_id);
     for (const auto& r : rows) {
@@ -136,8 +141,12 @@ struct ConstructionQueue {
       h = core::hash_mix(h, static_cast<uint64_t>(r.units_done));
       h = core::hash_mix(
           h, static_cast<uint64_t>(r.milli_progress));
-      // cell_x/cell_z enter the hash with AVCQ v2 in
-      // snapshot v17 (ADR 0021 slice 2b-ii).
+      if (with_cell) {
+        h = core::hash_mix(
+            h, static_cast<uint64_t>(r.cell_x));
+        h = core::hash_mix(
+            h, static_cast<uint64_t>(r.cell_z));
+      }
     }
     return h;
   }

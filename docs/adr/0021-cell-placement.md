@@ -30,8 +30,8 @@ Slices:
   (24 B header + 512 B/district occupancy words, exact
   length/total/hash fail-closed) + from_words restore,
   ready for snapshot v17.
-- Slice 2b-i (done locally): sim wiring below.
-  Slice 2b-ii: snapshot v17 (AVPL append, AVCQ v2 cell
+- Slice 2b-i (CI-verified): sim wiring below.
+  Slice 2b-ii (done locally): snapshot v17 (AVPL append, AVCQ v2 cell
   fields, placement+cell in determinism hash, v16
   migration empty grid after pre-placement hash check).
   Tool application at a tapped cell: validated

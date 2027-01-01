@@ -3262,6 +3262,21 @@ int main() {
            maint[6].amount == 14);
     assert(sim::maintain_service_commands(-1, 100, 7).empty());
     assert(sim::maintain_service_commands(0, 0, 7).empty());
+    // ADR 0021 slice 3a: placement cell only on builds.
+    auto placed = sim::make_player_command(
+        PlayerTool::kBuildHealth, 1, 10, 5, 3, 63);
+    assert(placed && placed->cell_x == 3 && placed->cell_z == 63);
+    assert(homes->cell_x == -1 && homes->cell_z == -1);
+    assert(!sim::make_player_command(PlayerTool::kBuildHomes,
+                                     0, 10, 1, 64, 0));
+    assert(!sim::make_player_command(PlayerTool::kBuildHomes,
+                                     0, 10, 1, 3, -1));
+    assert(!sim::make_player_command(PlayerTool::kDemolishHomes,
+                                     0, 10, 1, 3, 3));
+    assert(!sim::make_player_command(PlayerTool::kZoneCivic,
+                                     0, 10, 1, 3, 3));
+    assert(!sim::make_player_command(PlayerTool::kSetIncomeTax,
+                                     0, 10, 1, 3, 3));
     std::printf("player tools ok builds=12 maint=100/7\n");
   }
 

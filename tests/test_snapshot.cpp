@@ -13,7 +13,7 @@ int main() {
   for (int i = 0; i < 10000; ++i) sim.tick();
   Snapshot snap = snapshot_of(sim, 42);
   auto bytes = encode_snapshot(snap);
-  assert(bytes.size() > 136 && bytes[4] == 16);  // v16 + payloads
+  assert(bytes.size() > 136 && bytes[4] == 17);  // v17 + payloads
   assert(snap.treasury == sim.treasury() &&
          snap.income_tax_per_mille == 100 &&
          snap.property_tax_milli_per_home == 1000);
@@ -52,7 +52,7 @@ int main() {
                               back.districts, back.treasury,
                               back.income_tax_per_mille,
                               back.property_tax_milli_per_home,
-                              back.construction, back.zoning);
+                              back.construction, back.zoning, back.placement);
   assert(restored.state_hash() == sim.state_hash());
   sim.enqueue({20000, CommandType::kAddResidents, 100});
   restored.enqueue({20000, CommandType::kAddResidents, 100});
@@ -60,6 +60,72 @@ int main() {
   assert(restored.state_hash() == sim.state_hash());
   assert(restored.population() == sim.population());
   assert(restored.treasury() == sim.treasury());
+
+  // v16 migration fixture: AVCQ v1 + AVZN, no AVPL;
+  // placement migrates empty after the v16 hash verifies.
+  {
+    uint32_t cc16 = 0;
+    for (int i = 3; i >= 0; --i)
+      cc16 = (cc16 << 8) | bytes[136 + 8 + i];
+    const size_t clen16 = 16 + static_cast<size_t>(cc16) * 36 + 8;
+    std::vector<uint8_t> v16(bytes.begin(), bytes.begin() + 136);
+    v16.insert(v16.end(), bytes.begin() + 136,
+               bytes.begin() + 136 + clen16);
+    auto dt16 = encode_district_snapshot(snap.districts);
+    v16.insert(v16.end(), dt16.begin(), dt16.end());
+    auto q16 = encode_construction_snapshot_v1(snap.construction);
+    v16.insert(v16.end(), q16.begin(), q16.end());
+    auto z16 = encode_zoning_snapshot(snap.zoning);
+    v16.insert(v16.end(), z16.begin(), z16.end());
+    const uint64_t h16 = snapshot_hash_v16(snap);
+    for (int i = 0; i < 8; ++i)
+      v16[128 + i] = static_cast<uint8_t>(h16 >> (8 * i));
+    v16[4] = 16;
+    Snapshot mig16;
+    assert(decode_snapshot(v16.data(), v16.size(), &mig16));
+    assert(mig16.placement.district_count() == 0 &&
+           mig16.placement.total_reserved() == 0);
+    assert(mig16.state_hash == snapshot_hash(mig16));
+    v16[128] ^= 0xFF;
+    assert(!decode_snapshot(v16.data(), v16.size(), &mig16));
+  }
+  // Placed build (ADR 0021 slice 2b-ii): cell reserved in
+  // queue + grid survives save/restore, completes to
+  // occupied identically on both twins.
+  {
+    Sim placed(7);
+    placed.enqueue({1, CommandType::kBuildHomes, 10, 0, 5, 9});
+    for (int i = 0; i < 100; ++i) placed.tick();
+    assert(placed.placement().reserved(0, 5, 9));
+    Snapshot psnap = snapshot_of(placed, 7);
+    auto pbytes = encode_snapshot(psnap);
+    assert(!pbytes.empty() && pbytes[4] == 17);
+    Snapshot pback;
+    assert(decode_snapshot(pbytes.data(), pbytes.size(), &pback));
+    assert(pback.construction.rows.size() == 1 &&
+           pback.construction.rows[0].cell_x == 5 &&
+           pback.construction.rows[0].cell_z == 9);
+    assert(pback.placement.reserved(0, 5, 9));
+    assert(pback.state_hash == placed.state_hash());
+    Sim prestored = Sim::restore(
+        pback.seed, pback.tick, pback.cohorts, pback.districts,
+        pback.treasury, pback.income_tax_per_mille,
+        pback.property_tax_milli_per_home, pback.construction,
+        pback.zoning, pback.placement);
+    assert(prestored.state_hash() == placed.state_hash());
+    for (int i = 0; i < 30000; ++i) {
+      placed.tick();
+      prestored.tick();
+    }
+    assert(placed.placement().occupied(0, 5, 9) &&
+           prestored.placement().occupied(0, 5, 9));
+    assert(prestored.state_hash() == placed.state_hash());
+    // Inconsistent grid (reservation dropped) cannot encode.
+    Snapshot broken = psnap;
+    broken.placement = PlacementGrid(0);
+    broken.state_hash = snapshot_hash(broken);
+    assert(encode_snapshot(broken).empty());
+  }
   // v10 migration fixture: same header/payloads minus AVCQ,
   // queue migrates empty after the v10 hash verifies.
   {
@@ -98,7 +164,7 @@ int main() {
                bytes.begin() + 136 + clen11);
     auto dt3_11 = encode_district_snapshot_v3(snap.districts);
     v11.insert(v11.end(), dt3_11.begin(), dt3_11.end());
-    auto q11 = encode_construction_snapshot(snap.construction);
+    auto q11 = encode_construction_snapshot_v1(snap.construction);
     v11.insert(v11.end(), q11.begin(), q11.end());
     const uint64_t h11 = snapshot_hash_v11(snap);
     for (int i = 0; i < 8; ++i)
@@ -124,7 +190,7 @@ int main() {
                bytes.begin() + 136 + clen12);
     auto dt3_12 = encode_district_snapshot_v3(snap.districts);
     v12.insert(v12.end(), dt3_12.begin(), dt3_12.end());
-    auto q12 = encode_construction_snapshot(snap.construction);
+    auto q12 = encode_construction_snapshot_v1(snap.construction);
     v12.insert(v12.end(), q12.begin(), q12.end());
     auto z12 = encode_zoning_snapshot(snap.zoning);
     v12.insert(v12.end(), z12.begin(), z12.end());
@@ -152,7 +218,7 @@ int main() {
                bytes.begin() + 136 + clen13);
     auto dt4_13 = encode_district_snapshot_v4(snap.districts);
     v13.insert(v13.end(), dt4_13.begin(), dt4_13.end());
-    auto q13 = encode_construction_snapshot(snap.construction);
+    auto q13 = encode_construction_snapshot_v1(snap.construction);
     v13.insert(v13.end(), q13.begin(), q13.end());
     auto z13 = encode_zoning_snapshot(snap.zoning);
     v13.insert(v13.end(), z13.begin(), z13.end());
@@ -183,7 +249,7 @@ int main() {
                   ? encode_district_snapshot_v6(snap.districts)
                   : encode_district_snapshot_v5(snap.districts);
     old.insert(old.end(), dt.begin(), dt.end());
-    auto q = encode_construction_snapshot(snap.construction);
+    auto q = encode_construction_snapshot_v1(snap.construction);
     old.insert(old.end(), q.begin(), q.end());
     auto z = encode_zoning_snapshot(snap.zoning);
     old.insert(old.end(), z.begin(), z.end());
@@ -291,7 +357,7 @@ int main() {
     assert(migv2.jobs == 0 && migv2.state_hash == mig.state_hash);
     auto v3 = encode_snapshot(migv2);
     Snapshot migv3;
-    assert(!v3.empty() && v3[4] == 16);
+    assert(!v3.empty() && v3[4] == 17);
     assert(decode_snapshot(v3.data(), v3.size(), &migv3));
     assert(migv3.state_hash == mig.state_hash);
     // v3 migration: hand-built v3 bytes (jobs, no services, v3
@@ -335,7 +401,7 @@ int main() {
            migv4.districts.education_capacity[0] == 150);
     auto v6 = encode_snapshot(migv4);
     Snapshot migv6;
-    assert(!v6.empty() && v6[4] == 16);
+    assert(!v6.empty() && v6[4] == 17);
     assert(decode_snapshot(v6.data(), v6.size(), &migv6));
     assert(migv6.state_hash == migv4.state_hash);
     // v5 migration: hand-built v5 bytes (80-byte header, AVDT
