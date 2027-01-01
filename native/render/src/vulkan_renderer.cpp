@@ -691,8 +691,8 @@ bool VulkanRenderer::init(ANativeWindow* window, uint32_t instance_count) {
   std::vector<Instance> scene = make_city_scene(m.instance_count, 42);
   // Ground slab appended as one extra instance (drawn first).
   Instance ground{};
-  ground.pos[0] = -1600.0f; ground.pos[1] = -1.0f; ground.pos[2] = -1600.0f;
-  ground.scale[0] = 3200.0f; ground.scale[1] = 1.0f; ground.scale[2] = 3200.0f;
+  ground.pos[0] = -1425.0f; ground.pos[1] = -1.0f; ground.pos[2] = -1425.0f;
+  ground.scale[0] = 2850.0f; ground.scale[1] = 1.0f; ground.scale[2] = 2850.0f;
   ground.seed = 7;
   scene.push_back(ground);
   LOGI("scene checksum=%016llx",

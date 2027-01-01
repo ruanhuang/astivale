@@ -69,6 +69,13 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
                        (0.15f + 0.85f * centre * centre);
     if (centre > 0.8f)  // downtown towers up to ~+80 m
       raw_height += (centre - 0.8f) * 400.0f * u2;
+    // Presentation height exaggeration x2.2: at true scale the
+    // whole 2.6 km grid read as a flat diamond with no visible
+    // verticality from the orbit camera (emulator run
+    // 53141238925, camera 3400/1600). Sim heights do not exist
+    // yet; when real building heights land, this factor is the
+    // single knob to revisit.
+    raw_height *= 2.2f;
     const uint32_t floors = raw_height < 6.4f
         ? 2u
         : static_cast<uint32_t>(raw_height / 3.2f + 0.5f);

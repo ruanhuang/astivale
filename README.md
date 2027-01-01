@@ -17,8 +17,11 @@ identical flow checksum, per-district utility (needs s_k,
 resident-weighted per-income-band weights ADR 0005 slice 2b)
 external migration + wage income in the monthly step,
 docs/MIGRATION.md; commuting-aware employment, per-district
-summaries with unemployment; cohort age/income band columns
-(ADR 0005 slice 1, snapshot v7); instanced-city scene with
+summaries with unemployment, service quality tiers and age
+structure/dependency ratio; cohort age/income bands with
+participation, immigrant distribution, aging and age-band
+demography (births into band 0, mortality concentrated in
+band 5; ADR 0005 slices 1-5, snapshot v7); instanced-city scene with
 avenue gaps, floor-quantised heights and skyline falloff). First on-device run (v0.0.1, Galaxy
 A32 SM-A325F/DS, Android 13) crashed on launch; v0.0.2 hardens
 the Vulkan/shell failure paths and shows any remaining error on

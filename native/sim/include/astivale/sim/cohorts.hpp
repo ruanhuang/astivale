@@ -123,15 +123,49 @@ inline int64_t cohort_eligible_workers(const CohortTable& table,
                            : static_cast<int64_t>(total);
 }
 
+// Age-band demographic weights (ADR 0005 follow-up, placeholder
+// [GT]), per mille relative to the base rates passed to
+// cohort_monthly_step. Births come only from fertile bands
+// (2 prime, 3 lower, 4 residual); children and retired cohorts
+// produce none. Mortality concentrates in band 5 (70+): 13x the
+// prime-age weight, while school-age band 1 is the safest.
+// Out-of-range band -> 0 (fail closed; invariants already
+// reject such rows before the step runs).
+inline int64_t birth_weight_per_mille_for_age_band(int32_t band) {
+  switch (band) {
+    case 2: return 1000;
+    case 3: return 600;
+    case 4: return 50;
+    default: return 0;
+  }
+}
+inline int64_t death_weight_per_mille_for_age_band(int32_t band) {
+  switch (band) {
+    case 0: return 200;
+    case 1: return 100;
+    case 2: return 300;
+    case 3: return 600;
+    case 4: return 1500;
+    case 5: return 4000;
+    default: return 0;
+  }
+}
+
 // Monthly demographic step (Phase 1): births and deaths per cohort
-// from per-mille rates via stochastic rounding keyed by
-// (seed, tick, cohort, process), so the result is identical on
-// every device/thread count and replayable from the command log.
-// Accounting is exact: total_after == total_before + births -
-// deaths. Employed scales down proportionally when a cohort
-// shrinks (never above residents, invariant I3); newborns are not
-// employed. Rates clamp to [0, 1000] per mille; counts clamp to
-// [0, kMaxCohortResidents]. A table failing invariants is left
+// from per-mille base rates scaled by the age-band weights above,
+// via stochastic rounding keyed by (seed, tick, cohort, process),
+// so the result is identical on every device/thread count and
+// replayable from the command log. Newborns land in the
+// (district, age band 0, parent income band) cell, found or
+// appended in parent-row order, never duplicated; they are not
+// employed and cannot die in their birth month (all rates read
+// the table as it stood at entry). Accounting is exact:
+// total_after == total_before + births - deaths, including when
+// the housing capacity or the per-cohort cap refuses births
+// (refused births are not counted). Employed scales down
+// proportionally when a cohort shrinks (never above residents,
+// invariant I3). Rates clamp to [0, 1000] per mille; counts clamp
+// to [0, kMaxCohortResidents]. A table failing invariants is left
 // untouched and reports zero (fail closed, never "repair" silently).
 struct CohortStepResult {
   int64_t births = 0;
@@ -155,47 +189,80 @@ inline CohortStepResult cohort_monthly_step(CohortTable* table,
   };
   const int64_t birth_rate = clamp_rate(birth_per_mille);
   const int64_t death_rate = clamp_rate(death_per_mille);
+  const size_t initial_rows = table->size();
+  const std::vector<int64_t> entry_residents = table->residents;
+  struct Birth { int32_t district; int32_t income; int64_t count; };
+  std::vector<Birth> births_pending;
   __int128 running_total = table->total_residents();
-  for (size_t i = 0; i < table->size(); ++i) {
-    const int64_t before = table->residents[i];
+  for (size_t i = 0; i < initial_rows; ++i) {
+    const int64_t before = entry_residents[i];
     if (before == 0) continue;
-    auto expected = [&](int64_t rate) {
-      __int128 raw = static_cast<__int128>(before) * rate;
-      raw = (raw << core::Fixed::kFracBits) / 1000;
+    auto expected = [&](int64_t rate, int64_t weight) {
+      __int128 raw = static_cast<__int128>(before) * rate * weight;
+      raw = (raw << core::Fixed::kFracBits) / 1000000;
       if (raw > INT64_MAX) raw = INT64_MAX;
       return core::Fixed::from_raw(static_cast<int64_t>(raw));
     };
     const uint64_t key_base = tick * 0x100000001B3ull +
                               static_cast<uint64_t>(i) * 2;
     int64_t births = core::stochastic_round(
-        expected(birth_rate), core::rng_next(seed, key_base));
+        expected(birth_rate,
+                 birth_weight_per_mille_for_age_band(
+                     table->age_band[i])),
+        core::rng_next(seed, key_base));
     int64_t deaths = core::stochastic_round(
-        expected(death_rate), core::rng_next(seed, key_base + 1));
-    if (deaths > before + births) deaths = before + births;
+        expected(death_rate,
+                 death_weight_per_mille_for_age_band(
+                     table->age_band[i])),
+        core::rng_next(seed, key_base + 1));
+    if (deaths > before) deaths = before;
     if (capacity >= 0) {
       // running_total includes not-yet-stepped cohorts at their
-      // before counts, so capping against it never overshoots.
+      // entry counts, so capping against it never overshoots.
       __int128 headroom = static_cast<__int128>(capacity) -
                           (running_total - deaths);
-      if (headroom < births) births = headroom > 0 ? static_cast<int64_t>(headroom) : 0;
-      if (deaths > before + births) deaths = before + births;
+      if (headroom < births)
+        births = headroom > 0 ? static_cast<int64_t>(headroom) : 0;
     }
-    __int128 after128 = static_cast<__int128>(before) + births - deaths;
-    int64_t after = after128 > kMaxCohortResidents
-                        ? kMaxCohortResidents
-                        : static_cast<int64_t>(after128);
-    // Keep exact accounting even when the cap bites: excess births
-    // are not counted as born.
-    births = after - before + deaths;
+    const int64_t after = before - deaths;
     if (after < before && before > 0) {
       __int128 emp = static_cast<__int128>(table->employed[i]) * after;
       table->employed[i] = static_cast<int64_t>(emp / before);
     }
     if (table->employed[i] > after) table->employed[i] = after;
     table->residents[i] = after;
-    running_total += after - before;
+    running_total += births - deaths;
+    if (births > 0)
+      births_pending.push_back(
+          {table->district[i], table->income_band[i], births});
     out.births += births;
     out.deaths += deaths;
+  }
+  // Place newborns after every death is applied, so a band-0
+  // destination row that already existed is not re-stepped and
+  // appended rows are never iterated this month.
+  for (const Birth& b : births_pending) {
+    size_t idx = table->size();
+    for (size_t i = 0; i < table->size(); ++i)
+      if (table->district[i] == b.district &&
+          table->age_band[i] == 0 &&
+          table->income_band[i] == b.income) {
+        idx = i;
+        break;
+      }
+    if (idx == table->size()) {
+      table->append_row(b.district, 0, b.income);
+      idx = table->size() - 1;
+    }
+    __int128 after =
+        static_cast<__int128>(table->residents[idx]) + b.count;
+    int64_t placed = b.count;
+    if (after > kMaxCohortResidents)
+      placed = static_cast<int64_t>(kMaxCohortResidents -
+                                    table->residents[idx]);
+    if (placed < 0) placed = 0;
+    table->residents[idx] += placed;
+    out.births -= b.count - placed;  // refused: not counted born
   }
   out.applied = table->invariants_hold();
   return out;
@@ -571,6 +638,75 @@ inline DistrictServiceTiers service_tiers_of(
   return t;
 }
 
+// Service staffing (ADR 0006 slice 1, derived, no new state):
+// each service needs staff = ceil(capacity / residents served
+// per staff member) [GT]; the district's employed pool staffs
+// services in fixed priority order (health, education, safety,
+// food, transport, leisure, green), so a jobs-poor district
+// visibly under-staffs low-priority services first. Staffing
+// ratio milliunits [0, 1000]; no capacity needs no staff and
+// reads 1000 (neutral). Effective coverage scales raw coverage
+// by (500 + staffing/2) / 1000: unstaffed services still
+// deliver half, fully staffed deliver full. Pure integer math;
+// hostile inputs clamp (negative capacity/pool = none).
+struct DistrictStaffing {
+  int64_t food = 1000;
+  int64_t health = 1000;
+  int64_t education = 1000;
+  int64_t leisure = 1000;
+  int64_t safety = 1000;
+  int64_t transport = 1000;
+  int64_t environment = 1000;
+  int64_t worst() const {
+    int64_t w = food;
+    w = health < w ? health : w;
+    w = education < w ? education : w;
+    w = leisure < w ? leisure : w;
+    w = safety < w ? safety : w;
+    w = transport < w ? transport : w;
+    w = environment < w ? environment : w;
+    return w;
+  }
+};
+inline DistrictStaffing service_staffing_of(
+    const DistrictServices& s, int64_t employed_pool) {
+  struct Slot { int64_t capacity; int64_t per_staff; int64_t* out; };
+  DistrictStaffing st;
+  Slot slots[7] = {
+      {s.health_capacity, 50, &st.health},
+      {s.education_capacity, 25, &st.education},
+      {s.safety_capacity, 500, &st.safety},
+      {s.food_capacity, 200, &st.food},
+      {s.transport_capacity, 300, &st.transport},
+      {s.leisure_capacity, 200, &st.leisure},
+      {s.green_capacity, 500, &st.environment},
+  };
+  int64_t pool = employed_pool < 0 ? 0 : employed_pool;
+  for (Slot& slot : slots) {
+    if (slot.capacity <= 0) { *slot.out = 1000; continue; }
+    __int128 needed =
+        (static_cast<__int128>(slot.capacity) + slot.per_staff - 1) /
+        slot.per_staff;
+    const int64_t allocated =
+        static_cast<__int128>(pool) < needed
+            ? pool
+            : static_cast<int64_t>(needed);
+    *slot.out = static_cast<int64_t>(
+        static_cast<__int128>(allocated) * 1000 / needed);
+    pool -= allocated;
+  }
+  return st;
+}
+inline int64_t effective_coverage_milli(int64_t capacity,
+                                        int64_t residents,
+                                        int64_t staffing_milli) {
+  const int64_t staff = staffing_milli < 0 ? 0
+      : (staffing_milli > 1000 ? 1000 : staffing_milli);
+  const int64_t raw = service_coverage_milli(capacity, residents);
+  return static_cast<int64_t>(static_cast<__int128>(raw) *
+                              (500 + staff / 2) / 1000);
+}
+
 // Per-district built state (ADR 0004): homes, jobs and service
 // capacity per district as a SoA table like cohorts. Citywide
 // totals are derived sums, never stored. Rows are unique by
@@ -714,6 +850,33 @@ inline DistrictNeeds needs_from_services(int64_t housing_milli,
 }
 
 
+// Needs from effective (staffed) coverage (ADR 0006 slice 1):
+// same shape as needs_from_services, but each service need
+// reads effective coverage given the district employed pool.
+// Housing is untouched. This is what utility/migration read.
+inline DistrictNeeds needs_from_services_staffed(
+    int64_t housing_milli, const DistrictServices& s,
+    int64_t residents, int64_t employed_pool) {
+  const DistrictStaffing st = service_staffing_of(s, employed_pool);
+  DistrictNeeds n;
+  n.housing = housing_milli;
+  n.food = effective_coverage_milli(s.food_capacity, residents, st.food);
+  n.health =
+      effective_coverage_milli(s.health_capacity, residents, st.health);
+  n.education = effective_coverage_milli(s.education_capacity,
+                                         residents, st.education);
+  n.leisure =
+      effective_coverage_milli(s.leisure_capacity, residents, st.leisure);
+  n.safety =
+      effective_coverage_milli(s.safety_capacity, residents, st.safety);
+  n.transport = effective_coverage_milli(s.transport_capacity,
+                                         residents, st.transport);
+  n.environment =
+      effective_coverage_milli(s.green_capacity, residents, st.environment);
+  return n;
+}
+
+
 // Per-district summary for HUD/presentation: residents/employed
 // from cohorts joined with built state, sorted by district id,
 // union of both tables (a district with homes but no residents
@@ -733,6 +896,16 @@ struct DistrictSummary {
   int64_t jobs = 0;
   DistrictServices services;
   DistrictServiceTiers service_tiers;
+  DistrictStaffing staffing;
+  // Age structure derived from cohort bands: children (0-1),
+  // working age (2-4), retired (5); sums to residents.
+  // dependency_per_mille = (children + retired) * 1000 /
+  // working_age, capped at 10000; 0 for an empty district,
+  // 10000 when dependents exist but nobody is working age.
+  int64_t children = 0;
+  int64_t working_age = 0;
+  int64_t retired = 0;
+  int64_t dependency_per_mille = 0;
   int64_t utility_milli = 500;
 };
 inline std::vector<DistrictSummary> district_summaries(
@@ -777,9 +950,28 @@ inline std::vector<DistrictSummary> district_summaries(
         ? static_cast<int64_t>(static_cast<__int128>(vacant) * 1000 /
                                capacity)
         : 0;
+    for (size_t i = 0; i < cohorts.size(); ++i) {
+      if (cohorts.district[i] != d.district) continue;
+      if (cohorts.age_band[i] <= 1)
+        d.children += cohorts.residents[i];
+      else if (cohorts.age_band[i] <= 4)
+        d.working_age += cohorts.residents[i];
+      else
+        d.retired += cohorts.residents[i];
+    }
+    if (d.working_age > 0) {
+      __int128 dep = static_cast<__int128>(d.children + d.retired) *
+                     1000 / d.working_age;
+      d.dependency_per_mille = dep > 10000 ? 10000
+                                           : static_cast<int64_t>(dep);
+    } else if (d.children + d.retired > 0) {
+      d.dependency_per_mille = 10000;
+    }
     d.service_tiers = service_tiers_of(d.services, d.residents);
+    d.staffing = service_staffing_of(d.services, d.employed);
     d.utility_milli = district_utility_milli_resident_weighted(
-        needs_from_services(housing, d.services, d.residents),
+        needs_from_services_staffed(housing, d.services,
+                                    d.residents, d.employed),
         cohorts, d.district);
   }
   return out;

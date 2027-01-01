@@ -88,6 +88,112 @@ int main() {
     assert(!r4.applied && t3.state_hash() == broken_hash);
   }
 
+  // Age-band demography: births only from fertile bands into
+  // band 0 (same district/income), deaths concentrate in band 5.
+  {
+    sim::CohortTable t;
+    t.resize(6);
+    for (int32_t b = 0; b < 6; ++b) {
+      t.age_band[b] = b;
+      t.residents[b] = 100000;
+    }
+    auto r = sim::cohort_monthly_step(&t, 42, 3600, 100, 100);
+    assert(r.applied && t.invariants_hold());
+    assert(t.total_residents() == 600000 + r.births - r.deaths);
+    // Newborns joined the existing band-0 row; no new rows.
+    assert(t.size() == 6);
+    assert(t.residents[0] > 100000);          // births landed here
+    assert(t.residents[1] > 98500);           // safest band
+    assert(t.residents[5] < 70000);           // mortality concentrated
+    assert(t.residents[5] < t.residents[4]);
+    assert(t.residents[4] < t.residents[2]);
+    std::printf("demography births=%lld deaths=%lld band0=%lld "
+                "band5=%lld\n",
+                (long long)r.births, (long long)r.deaths,
+                (long long)t.residents[0], (long long)t.residents[5]);
+    // Elderly-only and children-only tables produce no births.
+    for (int32_t band : {0, 1, 5}) {
+      sim::CohortTable only;
+      only.resize(1);
+      only.age_band[0] = band;
+      only.residents[0] = 50000;
+      auto rr = sim::cohort_monthly_step(&only, 7, 3600, 100, 0);
+      assert(rr.applied && rr.births == 0 && only.size() == 1);
+      assert(only.total_residents() == 50000);
+    }
+    // Newborn cell is created once per (district, income) and
+    // reused next month; newborns are never employed.
+    sim::CohortTable parents;
+    parents.resize(1);
+    parents.district[0] = 3;
+    parents.age_band[0] = 2;
+    parents.income_band[0] = 4;
+    parents.residents[0] = 100000;
+    parents.employed[0] = 80000;
+    auto p1 = sim::cohort_monthly_step(&parents, 9, 3600, 100, 0);
+    assert(p1.applied && p1.births > 0 && parents.size() == 2);
+    assert(parents.district[1] == 3 && parents.age_band[1] == 0 &&
+           parents.income_band[1] == 4);
+    assert(parents.residents[1] == p1.births);
+    assert(parents.employed[1] == 0);
+    auto p2 = sim::cohort_monthly_step(&parents, 9, 7200, 100, 0);
+    assert(p2.applied && parents.size() == 2);
+    assert(parents.residents[1] == p1.births + p2.births);
+    assert(sim::birth_weight_per_mille_for_age_band(9) == 0);
+    assert(sim::death_weight_per_mille_for_age_band(-1) == 0);
+  }
+
+  // Demography property test: random tables, 24 months each,
+  // exact accounting every month, invariants hold, and no
+  // duplicate (district, age, income) cell is ever created by
+  // newborn placement.
+  {
+    for (uint64_t trial = 0; trial < 40; ++trial) {
+      sim::CohortTable t;
+      const size_t rows = 1 + core::rng_next(777, trial) % 24;
+      t.resize(rows);
+      for (size_t i = 0; i < rows; ++i) {
+        uint64_t r = core::rng_next(888, trial * 64 + i);
+        t.district[i] = static_cast<int32_t>(r % 4);
+        t.age_band[i] = static_cast<int32_t>((r >> 8) % 6);
+        t.income_band[i] = static_cast<int32_t>((r >> 16) % 5);
+        t.residents[i] = static_cast<int64_t>((r >> 24) % 50000);
+        t.employed[i] = t.residents[i] / 3;
+      }
+      // Dedupe initial cells so the no-duplicate check is fair:
+      // merge rows sharing a cell into the first such row.
+      for (size_t i = 0; i < t.size(); ++i)
+        for (size_t j = i + 1; j < t.size(); ++j)
+          if (t.district[j] == t.district[i] &&
+              t.age_band[j] == t.age_band[i] &&
+              t.income_band[j] == t.income_band[i]) {
+            t.residents[i] += t.residents[j];
+            t.employed[i] += t.employed[j];
+            t.residents[j] = 0;
+            t.employed[j] = 0;
+            t.district[j] = 1000 + static_cast<int32_t>(j);
+          }
+      assert(t.invariants_hold());
+      for (uint64_t m = 1; m <= 24; ++m) {
+        const int64_t before = t.total_residents();
+        const int64_t cap =
+            (trial % 3 == 0) ? before + 1000 : -1;
+        auto r = sim::cohort_monthly_step(
+            &t, 1000 + trial, m * 3600, 30, 25, cap);
+        assert(r.applied && t.invariants_hold());
+        assert(t.total_residents() ==
+               before + r.births - r.deaths);
+        if (cap >= 0) assert(t.total_residents() <= cap);
+        for (size_t i = 0; i < t.size(); ++i)
+          for (size_t j = i + 1; j < t.size(); ++j)
+            assert(!(t.district[i] == t.district[j] &&
+                     t.age_band[i] == t.age_band[j] &&
+                     t.income_band[i] == t.income_band[j]));
+      }
+    }
+    std::printf("demography property ok (40 tables x 24 months)\n");
+  }
+
   // Hostile amounts clamp, never negative/overflow (deterministic).
   sim::Sim hostile(1);
   hostile.enqueue({1, sim::CommandType::kAddResidents, -500});
@@ -756,9 +862,84 @@ int main() {
     assert(sums[0].service_tiers.food == 3 &&
            sums[0].service_tiers.leisure == 0 &&
            sums[0].service_tiers.worst() == 0);
+    // Age structure: founding cohort is all working age.
+    assert(sums[0].children == 0 && sums[0].working_age == 500 &&
+           sums[0].retired == 0 && sums[0].dependency_per_mille == 0);
+    assert(sums[1].dependency_per_mille == 0);  // empty district
     sim::DistrictTable broken;
     broken.district.push_back(-1);
     assert(sim::district_summaries(city.cohorts(), broken).empty());
+  }
+
+  // Service staffing (ADR 0006 slice 1): priority allocation,
+  // effective coverage, staffed utility beats unstaffed.
+  {
+    sim::DistrictServices svc;
+    svc.health_capacity = 5000;     // needs 100 staff
+    svc.education_capacity = 2500;  // needs 100 staff
+    svc.food_capacity = 2000;       // needs 10 staff
+    auto none = sim::service_staffing_of(svc, 0);
+    assert(none.health == 0 && none.education == 0 &&
+           none.food == 0 && none.safety == 1000);  // no capacity
+    auto half = sim::service_staffing_of(svc, 150);
+    assert(half.health == 1000 && half.education == 500 &&
+           half.food == 0 && half.worst() == 0);
+    auto full = sim::service_staffing_of(svc, 100000);
+    assert(full.worst() == 1000);
+    assert(sim::service_staffing_of(svc, -5).health == 0);
+    // Effective coverage: unstaffed half, staffed full.
+    assert(sim::effective_coverage_milli(1000, 1000, 0) == 500);
+    assert(sim::effective_coverage_milli(1000, 1000, 1000) == 1000);
+    assert(sim::effective_coverage_milli(1000, 1000, 500) == 750);
+    assert(sim::effective_coverage_milli(0, 1000, 1000) == 0);
+    // A/B summary utility: same capacity, employed pool differs.
+    auto summary_with_employed = [](int64_t employed) {
+      sim::CohortTable t;
+      t.resize(1);
+      t.residents[0] = 1000;
+      t.employed[0] = employed;
+      sim::DistrictTable d;
+      d.append_row(0);
+      d.homes[0] = 1000;
+      d.health_capacity[0] = 1000;
+      d.education_capacity[0] = 1000;
+      d.food_capacity[0] = 1000;
+      return sim::district_summaries(t, d)[0];
+    };
+    auto unstaffed = summary_with_employed(0);
+    auto staffed = summary_with_employed(1000);
+    assert(staffed.utility_milli > unstaffed.utility_milli);
+    assert(staffed.staffing.worst() == 1000);
+    std::printf("staffing utility unstaffed=%lld staffed=%lld\n",
+                (long long)unstaffed.utility_milli,
+                (long long)staffed.utility_milli);
+  }
+
+  // Age structure + dependency ratio from mixed bands.
+  {
+    sim::CohortTable t;
+    t.resize(4);
+    t.age_band = {0, 2, 4, 5};
+    t.residents = {200, 500, 300, 100};
+    sim::DistrictTable none;
+    auto sums = sim::district_summaries(t, none);
+    assert(sums.size() == 1);
+    assert(sums[0].children == 200 && sums[0].working_age == 800 &&
+           sums[0].retired == 100);
+    assert(sums[0].children + sums[0].working_age +
+               sums[0].retired ==
+           sums[0].residents);
+    assert(sums[0].dependency_per_mille == 375);  // 300*1000/800
+    // Dependents with no working age saturate, never divide by 0.
+    sim::CohortTable old;
+    old.resize(1);
+    old.age_band[0] = 5;
+    old.residents[0] = 10;
+    auto os = sim::district_summaries(old, none);
+    assert(os[0].dependency_per_mille == 10000);
+    std::printf("dependency mixed=%lld old-only=%lld\n",
+                (long long)sums[0].dependency_per_mille,
+                (long long)os[0].dependency_per_mille);
   }
 
   // Age-band participation helper (ADR 0005 slice 2 prep):

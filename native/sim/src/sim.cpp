@@ -126,8 +126,12 @@ void Sim::tick() {
     if (ids.empty()) ids.push_back(0);
     for (int32_t d : ids) {
       int64_t residents = 0;
+      int64_t employed_d = 0;
       for (const auto& t : totals)
-        if (t.district == d) residents = t.residents;
+        if (t.district == d) {
+          residents = t.residents;
+          employed_d = t.employed;
+        }
       const size_t row = districts_.find(d);
       const int64_t d_homes = row < districts_.size()
                                   ? districts_.homes[row] : 0;
@@ -143,8 +147,11 @@ void Sim::tick() {
           ? static_cast<int64_t>(static_cast<__int128>(vacant) *
                                  1000 / d_capacity)
           : 0;
-      const DistrictNeeds needs =
-          needs_from_services(housing_milli, d_services, residents);
+      // Staffing reads employed as of month entry (last
+      // month's assignment; ADR 0006 slice 1), never feeds
+      // back into this month's employment step.
+      const DistrictNeeds needs = needs_from_services_staffed(
+          housing_milli, d_services, residents, employed_d);
       int64_t employment_milli = -500;
       if (residents > 0) {
         __int128 ratio = static_cast<__int128>(d_jobs) * 1000 /

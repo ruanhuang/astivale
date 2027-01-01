@@ -93,3 +93,15 @@ workers, so age-driven participation slots into it directly.
 - Demo/headless numbers shift at slice 2 (participation);
   re-baseline, never silently.
 - Command log unchanged (commands stay district-level).
+
+- Slice 5 (landed locally 2027-01-01): age-band demography
+  in cohort_monthly_step. Birth weights (per mille of the
+  base rate) 0/0/1000/600/50/0 by band, death weights
+  200/100/300/600/1500/4000 [GT]; newborns enter the
+  (district, band 0, parent income) cell, rates read the
+  entry table so newborns cannot die in their birth month,
+  exact accounting under housing and per-cohort caps.
+  Host evidence: 100k per band at base 100/100 per mille ->
+  births 16500, deaths 67000, band 0 114500, band 5 60000;
+  headless seed 42 100k ticks re-baselined pop 2931 hash
+  17025bfa711ffc55. CI/emulator verification pending push.

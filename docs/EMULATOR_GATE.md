@@ -80,3 +80,14 @@ local emulator.
   square grid fills frame at camera 1900/1100, foreground
   roofs dominate, skyline unreadable; camera pulled to
   3400/1600 locally after this run, pending CI screenshot.
+- Run 53141238925 (4c9d732): ALL SUCCESS (ADR 0005 slices
+  2b-4 income-band utility weights, service tiers, immigrant
+  distribution, aging + camera 3400/1600). Logcat shell up
+  pop=714 homes=1000 jobs=300 employed=300 income=450000
+  services=1000/1000/1000, districts 0:571/240/189/939/3
+  1:143/60/41/939/3 (utility 939, worst tier 3 = full),
+  save self-check ok, renderer ready (SwiftShader frame
+  p50 ~226 ms, not device evidence). Screenshot: camera too
+  far -- city a small flat diamond on oversized ground, no
+  verticality; camera 2600/950 + x2.2 presentation heights +
+  smaller ground written locally after this run, pending CI.

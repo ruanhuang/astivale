@@ -60,10 +60,12 @@ Observed host behaviour (seed 42): attractive district
 (delta -1000) +180 / -4,910. Headless scenario (1000 homes,
 1500 jobs) equilibrates at pop ~2,500 of 3,000 capacity instead
 of pinning at the housing cap. With placeholder service
-capacity 3000 each seeded, seed 42: 100k ticks pop 2848 hash
-76dc5908412d13c1 (snapshot v7, bands in hash; re-baselined
-2027-01-01 when immigrant distribution + aging landed
-locally, ADR 0005 slices 3-4). Two-district host test
+capacity 3000 each seeded, seed 42: 100k ticks pop 2931 hash
+39f46392c9b54f83 (snapshot v7, bands in hash; re-baselined
+2027-01-01 when age-band demography + service staffing
+(ADR 0006 slice 1) landed locally: births
+only from fertile bands 2/3/4 into band 0, mortality weights
+concentrated in band 5; ADR 0005 slice 5). Two-district host test
 (6 months): housed district 500 -> 2380, unhoused 500 -> 452;
 with homes/jobs/services in district 1 it reaches 2895. A/B host test (2000 homes, 3000 jobs, 12
 months): no services pop 3252, full coverage pop 3973.
@@ -76,10 +78,10 @@ months): no services pop 3252, full coverage pop 3973.
   in DistrictSummary with worst-tier bottleneck, shell log
   worst tier); tier does not feed utility until quality
   inputs (staffing/condition) exist.
-- Births entering age band 0 / deaths concentrated in band 5
-  (demographic step still per-cohort); aging transitions and
-  immigrant age/income distribution landed locally
-  2027-01-01 (slice 3: age shares 10/15/35/25/10/5, income
-  20/25/30/15/10 per cent [GT], largest-remainder over 30
-  cells, rows created/reused per cell, exact total).
+- Age-band demography landed locally 2027-01-01 (ADR 0005
+  slice 5): birth weights per mille of base rate by age band
+  0/0/1000/600/50/0, death weights 200/100/300/600/1500/4000
+  [GT]; newborns enter (district, band 0, parent income),
+  exact accounting under housing/per-cohort caps. Rates are
+  placeholders to tune at the Phase 3 vertical slice.
 - Tune rates against the Phase 3 vertical slice, not before.
