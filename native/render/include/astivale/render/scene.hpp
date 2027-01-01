@@ -233,6 +233,43 @@ inline std::vector<Instance> make_road_scene(
   return out;
 }
 
+
+// ADR 0023 slice 3b core: road drag preview. Segment
+// cells as flat slabs raised 0.6 m so they read above
+// paved asphalt; amber ghost seed when the segment can
+// pave (quote ok), red when blocked by a building or
+// reservation. Hostile endpoints / unknown district ->
+// empty (fail closed). Presentation only.
+inline std::vector<Instance> make_road_preview_scene(
+    const sim::RoadGrid& roads,
+    const sim::PlacementGrid& buildings, int64_t district,
+    int64_t x0, int64_t z0, int64_t x1, int64_t z1) {
+  std::vector<Instance> out;
+  if (district < 0 || district >= roads.district_count())
+    return out;
+  const auto cells =
+      sim::RoadGrid::segment_cells(x0, z0, x1, z1);
+  if (cells.empty()) return out;
+  const bool valid = roads
+      .quote_segment(buildings, district, x0, z0, x1, z1)
+      .has_value();
+  const sim::GridCell cell = sim::spiral_cell(district);
+  const float ox = static_cast<float>(cell.x) * 512.0f - 256.0f;
+  const float oz = static_cast<float>(cell.y) * 512.0f - 256.0f;
+  for (const auto& [x, z] : cells) {
+    Instance in{};
+    in.pos[0] = ox + static_cast<float>(x) * 8.0f;
+    in.pos[1] = 0.0f;
+    in.pos[2] = oz + static_cast<float>(z) * 8.0f;
+    in.scale[0] = 8.0f;
+    in.scale[1] = 0.6f;
+    in.scale[2] = 8.0f;
+    in.seed = valid ? 0xffffffffu : 0xfffffffeu;
+    out.push_back(in);
+  }
+  return out;
+}
+
 // ADR 0021 slice 4b core: merge placement instances into
 // the decorative city within the same instance budget:
 // placement instances replace decorative ones from the tail

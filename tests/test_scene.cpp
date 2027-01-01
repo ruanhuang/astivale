@@ -358,6 +358,42 @@ int main() {
     if (!make_road_scene(empty, 10).empty()) return 99;
     std::printf("road scene ok cells=9 flat asphalt\n");
   }
+
+  // ADR 0023 slice 3b: road drag preview core.
+  {
+    astivale::sim::PlacementGrid bg(1);
+    astivale::sim::RoadGrid rg(1);
+    auto ok = make_road_preview_scene(rg, bg, 0, 2, 3, 5, 5);
+    if (ok.size() != 6) return 100;
+    for (const auto& in : ok)
+      if (in.seed != 0xffffffffu || in.scale[1] != 0.6f)
+        return 101;
+    if (!bg.place(0, 4, 3)) return 102;
+    auto blocked =
+        make_road_preview_scene(rg, bg, 0, 2, 3, 5, 5);
+    if (blocked.size() != 6) return 103;
+    for (const auto& in : blocked)
+      if (in.seed != 0xfffffffeu) return 104;
+    // Reverse drag: same L mirrored, still 6 cells.
+    if (make_road_preview_scene(rg, bg, 0, 5, 5, 2, 3)
+            .size() != 6)
+      return 105;
+    // Hostile / unknown district fail closed.
+    if (!make_road_preview_scene(rg, bg, 0, -1, 0, 5, 5)
+             .empty())
+      return 106;
+    if (!make_road_preview_scene(rg, bg, 0, 0, 0, 64, 5)
+             .empty())
+      return 107;
+    if (!make_road_preview_scene(rg, bg, 3, 0, 0, 5, 5)
+             .empty())
+      return 108;
+    // Single cell segment.
+    if (make_road_preview_scene(rg, bg, 0, 9, 9, 9, 9)
+            .size() != 1)
+      return 109;
+    std::printf("road preview ok amber/red/hostile\n");
+  }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),
               a.size() * sizeof(Instance));

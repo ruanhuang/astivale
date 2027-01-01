@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "astivale/sim/placement.hpp"
@@ -208,6 +209,26 @@ class RoadGrid {
 
   const std::vector<uint64_t>& words() const { return words_; }
 
+  // L-segment cells in paving order (horizontal leg
+  // first, corner once) for drag preview (slice 3b).
+  // Empty when either endpoint is outside the district
+  // grid (fail closed, bounded walk).
+  static std::vector<std::pair<int64_t, int64_t>>
+  segment_cells(int64_t x0, int64_t z0, int64_t x1,
+                int64_t z1) {
+    std::vector<std::pair<int64_t, int64_t>> out;
+    auto in = [](int64_t v) {
+      return v >= 0 && v < kPlacementCellsPerSide;
+    };
+    if (!in(x0) || !in(z0) || !in(x1) || !in(z1))
+      return out;
+    for_each_segment_cell(0, x0, z0, x1, z1,
+                          [&](int64_t x, int64_t z) {
+                            out.emplace_back(x, z);
+                          });
+    return out;
+  }
+
   uint64_t hash() const {
     uint64_t h = 1469598103934665603ULL;
     for (uint64_t word : words_) {
@@ -253,6 +274,61 @@ class RoadGrid {
   std::vector<uint64_t> words_;
   int64_t total_ = 0;
 };
+
+
+// ADR 0023 slice 4: zoning claim anchor that respects
+// roads. Same seeded-scatter selection as
+// find_free_anchor (smallest splitmix64 hash), but an
+// anchor whose rect covers any road cell is never
+// chosen (roads/buildings mutual exclusion -- the plain
+// allocator could reserve over a road), and anchors
+// with street frontage win over anchors without: layout
+// starts to matter, while a district with no roads (or
+// no frontage left) falls back to plain scatter so
+// development never stalls waiting for streets [GT].
+// Nullopt when no non-road rect fits / hostile size.
+inline std::optional<PlacementCell> find_frontage_anchor(
+    const PlacementGrid& grid, const RoadGrid& roads,
+    int64_t district, int64_t w, int64_t d, uint64_t seed) {
+  if (w < 1 || d < 1 || w > 8 || d > 8 || district < 0 ||
+      district >= grid.district_count() ||
+      district >= roads.district_count())
+    return std::nullopt;
+  auto mix = [](uint64_t v) {
+    v += 0x9e3779b97f4a7c15ull;
+    v = (v ^ (v >> 30)) * 0xbf58476d1ce4e5b9ull;
+    v = (v ^ (v >> 27)) * 0x94d049bb133111ebull;
+    return v ^ (v >> 31);
+  };
+  std::optional<PlacementCell> best_any, best_front;
+  uint64_t hash_any = ~uint64_t{0}, hash_front = ~uint64_t{0};
+  for (int64_t z = 0; z + d <= kPlacementCellsPerSide; ++z)
+    for (int64_t x = 0; x + w <= kPlacementCellsPerSide; ++x) {
+      if (!grid.can_reserve_rect(district, x, z, w, d))
+        continue;
+      bool on_road = false;
+      for (int64_t dz = 0; dz < d && !on_road; ++dz)
+        for (int64_t dx = 0; dx < w; ++dx)
+          if (roads.is_road(district, x + dx, z + dz))
+            on_road = true;
+      if (on_road) continue;
+      const uint64_t h = mix(
+          seed ^ mix(static_cast<uint64_t>(district) *
+                         0x100000001b3ull +
+                     static_cast<uint64_t>(z) * 64 +
+                     static_cast<uint64_t>(x)));
+      if (!best_any || h < hash_any) {
+        best_any = PlacementCell{district, x, z};
+        hash_any = h;
+      }
+      if (roads.has_frontage(district, x, z, w, d) &&
+          (!best_front || h < hash_front)) {
+        best_front = PlacementCell{district, x, z};
+        hash_front = h;
+      }
+    }
+  return best_front ? best_front : best_any;
+}
 
 // ADR 0023 slice 2b: road payload codec "AVRD" v1
 // (snapshot v19 embeds it after AVPB; v18 saves have no

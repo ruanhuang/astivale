@@ -131,6 +131,16 @@ sleep 2
 sleep 10
 "$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-half.png" || true
 "$ADB" logcat -d > "$OUT/logcat-fixed-half.txt" || true
+# Seventh launch: fixed-yaw sparse 100 instances
+# (debug_draw 7). Mode 6 half still streaked
+# (53216952492) => base city/pipeline; sparse split
+# per-instance geometry vs density aliasing.
+"$ADB" shell am force-stop "$PKG" || true
+sleep 2
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 7 | tee "$OUT/launch7.log"
+sleep 10
+"$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-sparse.png" || true
+"$ADB" logcat -d > "$OUT/logcat-fixed-sparse.txt" || true
 ls -l "$OUT"
 
 FAIL=0
@@ -181,6 +191,10 @@ grep -q "astivale debug draw mode=6" "$OUT/logcat-fixed-half.txt" \
   || { echo "FAIL fixed-half debug launch not logged"; FAIL=1; }
 [ -s "$OUT/screenshot-fixed-half.png" ] \
   || { echo "FAIL fixed-half screenshot empty"; FAIL=1; }
+grep -q "astivale debug draw mode=7" "$OUT/logcat-fixed-sparse.txt" \
+  || { echo "FAIL fixed-sparse debug launch not logged"; FAIL=1; }
+[ -s "$OUT/screenshot-fixed-sparse.png" ] \
+  || { echo "FAIL fixed-sparse screenshot empty"; FAIL=1; }
 # Third launch must load the generation-2 save (regression:
 # read_generation chunk-count bug made it fall back).
 grep -q "astivale city=loaded generation=3 saved=1" "$OUT/logcat-steep.txt" \

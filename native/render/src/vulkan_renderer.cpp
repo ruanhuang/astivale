@@ -790,7 +790,8 @@ bool VulkanRenderer::draw_frame(float time_sec,
     camera_view_proj(steep, aspect, 150.0f, u.view_proj);
   } else if (debug_draw_mode_ == 4 ||
              debug_draw_mode_ == 5 ||
-             debug_draw_mode_ == 6) {
+             debug_draw_mode_ == 6 ||
+             debug_draw_mode_ == 7) {
     Camera fixed;  // reproducible attract framing
     fixed.yaw = 0.6f;
     fixed.pitch = Camera::kAttractPitch;
@@ -836,14 +837,22 @@ bool VulkanRenderer::draw_frame(float time_sec,
   // if the left-edge streaks vanish they come from the
   // second half (placement/preview tail), if they stay
   // they are in the base city instances or the pipeline.
+  // Mode 6 still streaked (53216952492) => base city or
+  // pipeline. Mode 7: only 100 mid-city instances, same
+  // framing -- streaked => per-instance geometry/pipeline,
+  // clean boxes => density/aliasing presentation.
   if (debug_draw_mode_ != 2 && debug_draw_mode_ != 5 &&
-      debug_draw_mode_ != 6)
+      debug_draw_mode_ != 6 && debug_draw_mode_ != 7)
     vkCmdDrawIndexed(cmd, 36, 1, 0, 0, m.instance_count);
   if (debug_draw_mode_ != 1) {
     const uint32_t draw_count =
         debug_draw_mode_ == 6 ? m.instance_count / 2
-                              : m.instance_count;
-    vkCmdDrawIndexed(cmd, 36, draw_count, 0, 0, 0);
+        : debug_draw_mode_ == 7 ? 100u
+                                : m.instance_count;
+    const uint32_t first_instance =
+        debug_draw_mode_ == 7 ? m.instance_count / 2 : 0u;
+    vkCmdDrawIndexed(cmd, 36, draw_count, 0, 0,
+                     first_instance);
   }
   vkCmdEndRenderPass(cmd);
   vkEndCommandBuffer(cmd);

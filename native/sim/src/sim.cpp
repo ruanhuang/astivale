@@ -904,9 +904,10 @@ void Sim::tick() {
                   continue;
                 const auto fp = footprint_for_kind(kind);
                 const auto anchor =
-                    fp ? find_free_anchor(placement_, d,
-                                          fp->width, fp->depth,
-                                          claim_seed)
+                    fp ? find_frontage_anchor(
+                             placement_, roads_, d,
+                             fp->width, fp->depth,
+                             claim_seed)
                        : std::nullopt;
                 if (!anchor ||
                     !placement_.reserve_rect(

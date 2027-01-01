@@ -48,9 +48,15 @@ with occupied/reserved building cells.
   roads=cells/components. Slice 3b: drag preview reuses
   tap-preview ghost with segment cells + road tool in
   palette.
-- Slice 4 (rules): zoning claims prefer frontage cells;
-  buildings without frontage develop slower [GT];
-  connectivity to a district edge gates external
+- Slice 3b core (local): road drag preview scene
+  (amber/red segment slabs, hostile fail-closed);
+  shell drag wiring + road palette tool still queued.
+- Slice 4 (rules, local): zoning claims use
+  find_frontage_anchor -- never reserve over a road
+  cell (plain allocator could), frontage anchors win,
+  no-road districts fall back to identical scatter.
+  Later: buildings without frontage develop slower
+  [GT]; connectivity to a district edge gates external
   migration bonus. Numbers benchmarked before wiring.
 
 Not in scope: routing/vehicles on roads (P2 bench stays

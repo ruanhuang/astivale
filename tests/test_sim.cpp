@@ -3598,6 +3598,53 @@ int main() {
                 "full=nullopt\n");
   }
 
+
+  // ADR 0023 slice 4: frontage-preferring claim anchor.
+  {
+    sim::PlacementGrid bg(1);
+    sim::RoadGrid rg(1);
+    // No roads: identical to plain scatter (fallback).
+    auto plain = sim::find_free_anchor(bg, 0, 1, 1, 42);
+    auto front = sim::find_frontage_anchor(bg, rg, 0, 1, 1, 42);
+    assert(plain && front &&
+           plain->local_x == front->local_x &&
+           plain->local_z == front->local_z);
+    // Pave a road row z=10; every claim must have
+    // frontage (z=9 or z=11) and never sit on the road,
+    // across seeds and successive reservations.
+    assert(rg.add_segment(bg, 0, 0, 10, 63, 10));
+    for (uint64_t seed = 0; seed < 16; ++seed) {
+      auto a = sim::find_frontage_anchor(bg, rg, 0, 1, 1, seed);
+      assert(a && (a->local_z == 9 || a->local_z == 11));
+      assert(!rg.is_road(0, a->local_x, a->local_z));
+      assert(rg.has_frontage(0, a->local_x, a->local_z, 1, 1));
+    }
+    // 2x2 footprint: frontage rect, no road cell inside.
+    auto big = sim::find_frontage_anchor(bg, rg, 0, 2, 2, 7);
+    assert(big && (big->local_z == 8 || big->local_z == 11));
+    for (int64_t dz = 0; dz < 2; ++dz)
+      for (int64_t dx = 0; dx < 2; ++dx)
+        assert(!rg.is_road(0, big->local_x + dx,
+                           big->local_z + dz));
+    // Frontage exhausted (reserve both rows): falls back
+    // to scatter instead of stalling, still off-road.
+    sim::PlacementGrid bg2(1);
+    for (int64_t x = 0; x < 64; ++x) {
+      assert(bg2.reserve_rect(0, x, 9, 1, 1));
+      assert(bg2.reserve_rect(0, x, 11, 1, 1));
+    }
+    auto fb = sim::find_frontage_anchor(bg2, rg, 0, 1, 1, 3);
+    assert(fb && fb->local_z != 10 && fb->local_z != 9 &&
+           fb->local_z != 11);
+    // Hostile / mismatched district counts fail closed.
+    assert(!sim::find_frontage_anchor(bg, rg, 0, 0, 1, 1));
+    assert(!sim::find_frontage_anchor(bg, rg, 1, 1, 1, 1));
+    sim::RoadGrid rg0(0);
+    assert(!sim::find_frontage_anchor(bg, rg0, 0, 1, 1, 1));
+    std::printf("frontage anchor ok prefer/fallback/"
+                "off-road\n");
+  }
+
   // ADR 0022 slice 2: zoning development claims cells.
   // Cap 8 claims/district/month, one unit per claimed
   // cell, round-robin across kinds; the rest stays
