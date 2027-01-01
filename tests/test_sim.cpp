@@ -7,6 +7,7 @@
 #include "astivale/sim/budget.hpp"
 #include "astivale/sim/condition.hpp"
 #include "astivale/sim/construction.hpp"
+#include "astivale/sim/utilities.hpp"
 #include "astivale/sim/zoning.hpp"
 #include "astivale/sim/snapshot.hpp"
 
@@ -1926,6 +1927,41 @@ int main() {
                 (long long)dz.districts().homes[0],
                 (long long)dz.districts().jobs[0],
                 (long long)dz.districts().food_capacity[0]);
+  }
+
+  {
+    // ADR 0010 slice 1: utilities gate pure core.
+    auto full = sim::utility_gate(800, 200, 1000, 1500);
+    assert(full.applied && full.demand_units == 1000);
+    assert(full.power_milli == 1000 &&
+           full.water_milli == 1000 &&
+           full.factor_milli == 1000);
+    auto half = sim::utility_gate(800, 200, 500, 1000);
+    assert(half.power_milli == 500 &&
+           half.factor_milli == 500);  // worse of the two
+    auto none = sim::utility_gate(800, 200, 0, 0);
+    assert(none.power_milli == 0 &&
+           none.factor_milli == 100);  // floor, no soft-lock
+    auto empty = sim::utility_gate(0, 0, 0, 0);
+    assert(empty.applied && empty.factor_milli == 1000);
+    auto bad = sim::utility_gate(-1, 0, 0, 0);
+    assert(!bad.applied && bad.factor_milli == 0);
+    // A/B: development at equal zoning/demand is strictly
+    // faster powered than unpowered (factor scales demand).
+    auto dev = [](int64_t factor) {
+      return sim::zoning_develop_month(
+                 {10000, 0, 0}, {1000, 0, 0}, {0, 0, 0},
+                 900 * factor / 1000)
+          .developed[0];
+    };
+    assert(dev(1000) > dev(500) && dev(500) > dev(100));
+    std::printf("utilities gate full=%lld half=%lld "
+                "none=%lld dev=%lld/%lld/%lld\n",
+                (long long)full.factor_milli,
+                (long long)half.factor_milli,
+                (long long)none.factor_milli,
+                (long long)dev(1000), (long long)dev(500),
+                (long long)dev(100));
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

@@ -94,12 +94,14 @@ int main(int argc, char** argv) {
               " homes=%" PRId64 " jobs=%" PRId64 " employed=%" PRId64
               " treasury=%" PRId64 " tax_pm=%" PRId64
               " prop_milli=%" PRId64 " queued=%" PRId64
+              " abandoned=%" PRId64 "/%" PRId64
               " hash=%016" PRIx64 "\n",
               seed, sim.tick_count(), sim.population(), sim.homes(),
               sim.jobs(), sim.employed(), sim.treasury(),
               sim.income_tax_per_mille(),
               sim.property_tax_milli_per_home(),
-              sim.queued_units(), sim.state_hash());
+              sim.queued_units(), sim.last_abandonment().units,
+              sim.last_abandonment().refund, sim.state_hash());
   if (save_path) {
     auto bytes = astivale::save::encode_save(
         astivale::sim::snapshot_of(sim, seed), commands);

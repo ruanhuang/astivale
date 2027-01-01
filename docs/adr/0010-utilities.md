@@ -1,0 +1,42 @@
+# ADR 0010: Utilities gate development (design)
+
+Status: slice 1 pure core implemented 2027-01-01
+(utilities.hpp; factor full/half/none = 1000/500/100,
+development A/B 648/324/64 at equal zoning). Slices
+2-3 not started. Picked after
+zoning slices 1-3: zoning now creates growth, but nothing
+can stall it except demand, so the player has no
+infrastructure verb. Utilities are the classic readable
+cause ("no power, no development") and fit the aggregate
+district table without per-building state.
+
+Problem: homes/jobs/services develop toward zoned ceilings
+whenever utility (demand) is positive. Real city builders
+gate growth on power/water coverage; without a gate, civic
+capacity is only a needs input and there is no reason to
+build infrastructure ahead of growth.
+
+Design (slices, each with acceptance tests):
+
+- Slice 1 (pure core): utility coverage per district from
+  power/water capacity vs built homes+jobs (demand units
+  [GT]: home 1, job 1), coverage milli capped 1000,
+  development factor = min(power, water) coverage mapped
+  to [0,1000] with a floor of 100 [GT] so an unpowered
+  district still creeps instead of hard-stalling; hostile
+  input fails closed. A/B: full coverage develops strictly
+  faster than zero coverage at equal zoning/demand.
+- Slice 2 (state): power/water capacity columns in
+  DistrictTable (condition + staffing reuse ADR 0006),
+  build commands 24/25 with construction costs [GT],
+  snapshot v13 (AVDT v4 rows; v12-and-older migrate
+  capacity = built homes+jobs so existing cities do not
+  stall), development demand multiplied by the slice 1
+  factor, shell/headless log fields.
+- Slice 3 (needs): unpowered/unwatered share feeds the
+  housing need s_k (plan 11.3) so migration also reads
+  utilities; abandonment interplay unchanged (excess
+  still sheds at 50 permille/month).
+
+Not in scope: per-building hookups, grid topology/flow,
+pollution, utility pricing. Rates are [GT] until playtest.

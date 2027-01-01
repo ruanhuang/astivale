@@ -150,7 +150,7 @@ extern "C" void android_main(struct android_app* app) {
   LOGI("astivale shell up: pop=%lld homes=%lld jobs=%lld "
        "employed=%lld income=%lld services=%lld/%lld/%lld "
        "treasury=%lld tax_pm=%lld prop_milli=%lld "
-       "budget_net=%lld queued=%lld zoned=%lld/%lld/%lld hash=%016llx",
+       "budget_net=%lld queued=%lld zoned=%lld/%lld/%lld abandoned=%lld/%lld hash=%016llx",
        static_cast<long long>(sim.population()),
        static_cast<long long>(sim.homes()),
        static_cast<long long>(sim.jobs()),
@@ -168,6 +168,8 @@ extern "C" void android_main(struct android_app* app) {
        static_cast<long long>(sim.zoning().total_ceiling(0)),
        static_cast<long long>(sim.zoning().total_ceiling(1)),
        static_cast<long long>(sim.zoning().total_ceiling(2)),
+       static_cast<long long>(sim.last_abandonment().units),
+       static_cast<long long>(sim.last_abandonment().refund),
        static_cast<unsigned long long>(sim.state_hash()));
   // Per-district evidence line for the emulator smoke logcat:
   // id:residents/employed/unemployed/utility_milli/worst_tier/dependency_per_mille/worst_staffing/worst_effective_tier/worst_condition/queued_units.
