@@ -75,7 +75,9 @@ ls -l "$OUT"
 FAIL=0
 [ -n "$PID" ] || { echo "FAIL process not alive after launch (crash?)"; FAIL=1; }
 [ -s "$OUT/screenshot.png" ] || { echo "FAIL screenshot empty"; FAIL=1; }
-grep -E "astivale shell up|astivale save self-check|P3 renderer|P3 draw_frame" "$OUT/logcat.txt" || true
+echo "== astivale/AndroidRuntime/DEBUG tag logcat =="
+"$ADB" logcat -d -s astivale AndroidRuntime DEBUG libc > "$OUT/logcat-tags.txt" || true
+cat "$OUT/logcat-tags.txt"
 grep -q "astivale shell up" "$OUT/logcat.txt" \
   || { echo "FAIL native shell never came up"; FAIL=1; }
 grep -q "astivale save self-check ok" "$OUT/logcat.txt" \
@@ -86,7 +88,10 @@ if grep -E "FATAL EXCEPTION|ANR in $PKG|Process: $PKG, PID" \
 fi
 if [ "$FAIL" != 0 ]; then
   echo "EMULATOR SMOKE FAIL - fix internally, nothing to Nam"
-  grep -E -A5 "FATAL|AndroidRuntime|astivale" "$OUT/logcat.txt" | head -60 || true
+  echo "-- launch.log --"; cat "$OUT/launch.log" || true
+  echo "-- tag logcat (fail) --"; cat "$OUT/logcat-tags.txt" || true
+  echo "-- crash context --"
+  grep -E -B2 -A25 "FATAL EXCEPTION|Fatal signal|ANR in" "$OUT/logcat.txt" | head -80 || true
   exit 1
 fi
 echo "EMULATOR SMOKE OK pid=$PID (launch alive, screenshot+logcat in $OUT)"

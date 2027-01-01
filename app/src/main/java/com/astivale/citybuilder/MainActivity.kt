@@ -58,7 +58,9 @@ class MainActivity : GameActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Log.i(TAG, "astivale MainActivity onCreate loadError=$loadError")
         super.onCreate(savedInstanceState)
+        Log.i(TAG, "astivale GameActivity onCreate done")
         val requested = intent?.getIntExtra("instances", 0) ?: 0
         // Keep the tap-cycle in sync with the native snap rules.
         // Saved state (tap-cycle recreate) wins over the launch

@@ -95,7 +95,14 @@ void on_app_cmd(struct android_app* app, int32_t cmd) {
 
 }  // namespace
 
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /*vm*/,
+                                              void* /*reserved*/) {
+  LOGI("astivale JNI_OnLoad");
+  return JNI_VERSION_1_6;
+}
+
 extern "C" void android_main(struct android_app* app) {
+  LOGI("astivale android_main entered");
   astivale::sim::Sim sim(42);
   sim.enqueue({1, astivale::sim::CommandType::kBuildHomes, 1000});
   sim.enqueue({1, astivale::sim::CommandType::kAddResidents, 500});
