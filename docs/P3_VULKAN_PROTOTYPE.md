@@ -1,9 +1,12 @@
 # Phase 0 P3 — Vulkan instance scene prototype (design note)
 
-Status: steps 1-2 written 2027-01-01 (shaders CI-verified in run
-53114269238; renderer + scene written locally, CI/device unverified
-until next push). Step 3 stats log to logcat is in the renderer;
-thermal status + instance-count intent extra still pending.
+Status: steps 1-3 written 2027-01-01. Shaders CI-verified in run
+53114269238; renderer + scene pushed b950c20 (CI run 53115742397).
+Thermal status listener + instance-count intent extra
+(`--ei instances 12000|16000|20000`, default 12000, snapped in
+`p3_config.hpp`, host-tested) written locally after that push;
+CI/device unverified until the following push. Thermal codes log
+as numbers from Kotlin; names in p3_config.hpp (3 = SEVERE).
 Question (master plan 1.4): can a 12,000-20,000 instance city scene
 hold the tier-L frame budget (30 FPS) for 30 minutes without thermal
 collapse on a low-end phone? Only Nam's real phone can answer the

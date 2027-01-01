@@ -4,9 +4,13 @@
 // window exists, otherwise the thread blocks (no spin, no heat).
 #include <android/log.h>
 #include <game-activity/native_app_glue/android_native_app_glue.h>
+#include <jni.h>
 
+#include <atomic>
 #include <chrono>
+#include <cstdio>
 
+#include "astivale/render/p3_config.hpp"
 #include "astivale/render/vulkan_renderer.hpp"
 #include "astivale/sim/sim.hpp"
 
@@ -15,6 +19,13 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 namespace {
+
+// Set from Kotlin (intent extra) before the window exists; snapped to
+// the P3 measurement points. Atomic: JNI thread vs render thread.
+std::atomic<uint32_t> g_instance_count{
+    astivale::render::kP3DefaultInstances};
+// Live renderer for the JNI stats overlay; set/cleared by android_main.
+std::atomic<astivale::render::VulkanRenderer*> g_renderer{nullptr};
 
 struct Shell {
   astivale::render::VulkanRenderer renderer;
@@ -28,10 +39,9 @@ void on_app_cmd(struct android_app* app, int32_t cmd) {
   switch (cmd) {
     case APP_CMD_INIT_WINDOW:
       if (app->window != nullptr) {
-        shell->window_ready =
-            // 12k = tier-L budget target (plan Phase 0 gate); 20k is the
-        // stretch measurement, selectable at the device gate later.
-        shell->renderer.init(app->window, 12000);
+        const uint32_t count = g_instance_count.load();
+        LOGI("P3 renderer init instances=%u", count);
+        shell->window_ready = shell->renderer.init(app->window, count);
         if (!shell->window_ready)
           LOGE("P3 renderer init failed; shell stays alive");
       }
@@ -62,6 +72,7 @@ extern "C" void android_main(struct android_app* app) {
        static_cast<unsigned long long>(sim.state_hash()));
 
   Shell shell;
+  g_renderer.store(&shell.renderer);
   app->userData = &shell;
   app->onAppCmd = on_app_cmd;
 
@@ -87,6 +98,37 @@ extern "C" void android_main(struct android_app* app) {
       }
     }
   }
+  g_renderer.store(nullptr);
   shell.renderer.shutdown();
   LOGI("astivale shell down");
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeSetInstanceCount(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint count) {
+  const uint32_t snapped =
+      astivale::render::snap_p3_instance_count(count);
+  g_instance_count.store(snapped);
+  LOGI("P3 instance count requested=%d snapped=%u", count, snapped);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
+                                                          jobject) {
+  auto* r = g_renderer.load();
+  char buf[160];
+  if (r == nullptr) {
+    std::snprintf(buf, sizeof(buf), "Astivale P3: starting...");
+  } else {
+    const auto f = r->frame_stats();
+    std::snprintf(buf, sizeof(buf),
+                  "Astivale P3 instances=%u frames=%llu\n"
+                  "frame ms p50=%.1f p95=%.1f p99=%.1f",
+                  f.instances,
+                  static_cast<unsigned long long>(f.total_frames),
+                  static_cast<double>(f.p50_ms),
+                  static_cast<double>(f.p95_ms),
+                  static_cast<double>(f.p99_ms));
+  }
+  return env->NewStringUTF(buf);
 }

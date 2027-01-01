@@ -12,6 +12,12 @@ namespace astivale::core {
 // fixed contiguous slices; results must not depend on worker count
 // (P5 pattern). A persistent thread pool replaces spawn-per-call in
 // Phase 1 proper; the interface stays.
+// Measured 2027-01-01 host (bench/jobs_bench.cpp): spawn-per-call
+// costs ~46 us at 2 workers to ~370 us at 8 for tiny work and only
+// beats serial at ~1M trivial items. Until the pool lands, callers
+// must keep grains large (>= 256k items or heavy per-item work).
+// core::ThreadPool (thread_pool.hpp) measures ~5-21 us/dispatch on
+// the same host bench; prefer it for repeated dispatch.
 template <typename Fn>
 void parallel_for(size_t count, int workers, Fn&& fn) {
   if (count == 0) return;

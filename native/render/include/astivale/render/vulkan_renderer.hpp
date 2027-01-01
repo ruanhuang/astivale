@@ -9,6 +9,14 @@ struct ANativeWindow;
 
 namespace astivale::render {
 
+// Published once per second by the render thread (atomics inside);
+// safe to read from the UI/JNI thread for the on-screen overlay.
+struct FrameStats {
+  float p50_ms = 0, p95_ms = 0, p99_ms = 0;
+  uint32_t instances = 0;
+  uint64_t total_frames = 0;
+};
+
 class VulkanRenderer {
  public:
   VulkanRenderer();
@@ -25,6 +33,7 @@ class VulkanRenderer {
   bool draw_frame(float time_sec);
   void mark_resize() { resize_pending_ = true; }
   bool ready() const { return ready_; }
+  FrameStats frame_stats() const;
 
  private:
   struct Impl;

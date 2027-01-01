@@ -1,0 +1,32 @@
+# P3 device gate — checklist (internal, prepare before messaging Nam)
+
+Precondition: CI green on the commit that contains thermal listener +
+instance-count extra; debug APK artifact downloaded by Muse and sent
+as a file in the Astivale tab (Nam has only a phone; never ask him to
+dig through GitHub artifacts or paste anything).
+
+## Message draft for Nam (Vietnamese, one phone task)
+
+Astivale đã có bản thử hình ảnh 3D đầu tiên. Việc của Nam (khoảng
+35 phút, chủ yếu là chờ): 1) Bấm file APK đính kèm để cài (nếu máy
+hỏi, chọn cho phép cài từ ứng dụng này). 2) Rút sạc, mở app, để máy
+nằm ngang, màn hình sáng, không bấm gì thêm trong 30 phút. 3) Sau
+30 phút chụp màn hình gửi lại đây và nói máy có nóng/rung cảnh báo
+không. Nếu app tự tắt hoặc màn hình đen, chụp lại và gửi ngay,
+không cần chờ đủ 30 phút.
+
+Note: default run is 12,000 instances (tier-L target). The 20,000
+stretch run needs an intent extra a phone-only owner cannot set
+without adb, so it stays a later gate unless a settings toggle is
+added; do not claim the 20k gate from a 12k run.
+
+## Evidence to collect back
+
+- Screenshot after soak (scene visible, no corruption).
+- Nam's report: heat, slowdown, crash/black screen, phone model if
+  he volunteers it.
+- Frame p50/p95/p99 + instances + frame total + thermal code are
+  shown in an on-screen overlay (Kotlin TextView polling JNI stats
+  1/s), so Nam's screenshot carries the numbers. Written locally
+  2027-01-01; needs CI green + device confirmation that the overlay
+  renders above the GameActivity surface.

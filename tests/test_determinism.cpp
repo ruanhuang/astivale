@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 #include "astivale/sim/sim.hpp"
+#include "astivale/core/thread_pool.hpp"
 
 using namespace astivale;
 
@@ -101,23 +102,17 @@ uint64_t cohort_hash(int workers) {
   std::vector<int64_t> cohorts(kCohorts);
   for (int i = 0; i < kCohorts; ++i)
     cohorts[i] = static_cast<int64_t>(core::rng_next(kSeed, i) % 1000);
+  // One persistent pool reused across rounds (Phase 1 pattern).
+  core::ThreadPool pool(workers);
   for (int round = 0; round < kRounds; ++round) {
-    auto slice = [&](int begin, int end) {
-      for (int i = begin; i < end; ++i) {
+    pool.parallel_for(kCohorts, [&](size_t begin, size_t end) {
+      for (size_t i = begin; i < end; ++i) {
         uint64_t r = core::rng_next(kSeed, uint64_t(round) * kCohorts + i);
         int64_t delta = static_cast<int64_t>(r % 21) - 10;
         cohorts[i] += cohorts[i] * delta / 1000;
         if (cohorts[i] < 0) cohorts[i] = 0;
       }
-    };
-    std::vector<std::thread> pool;
-    int per = (kCohorts + workers - 1) / workers;
-    for (int w = 0; w < workers; ++w) {
-      int begin = w * per;
-      int end = begin + per < kCohorts ? begin + per : kCohorts;
-      if (begin < end) pool.emplace_back(slice, begin, end);
-    }
-    for (auto& t : pool) t.join();
+    });
   }
   uint64_t h = core::kHashSeed;
   for (int64_t v : cohorts) h = core::hash_mix(h, static_cast<uint64_t>(v));

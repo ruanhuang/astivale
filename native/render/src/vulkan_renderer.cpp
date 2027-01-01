@@ -10,6 +10,7 @@
 #include <vulkan/vulkan_android.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -158,6 +159,10 @@ struct VulkanRenderer::Impl {
   std::chrono::steady_clock::time_point last_draw{};
   bool have_last = false;
   uint64_t frame_total = 0;
+  // Published stats for UI thread (see FrameStats).
+  std::atomic<float> pub_p50{0}, pub_p95{0}, pub_p99{0};
+  std::atomic<uint32_t> pub_instances{0};
+  std::atomic<uint64_t> pub_total{0};
 
   uint32_t find_mem(uint32_t type_bits, VkMemoryPropertyFlags want) {
     VkPhysicalDeviceMemoryProperties props;
@@ -420,6 +425,11 @@ struct VulkanRenderer::Impl {
       return s[std::min<size_t>(s.size() - 1,
                                 static_cast<size_t>(q * s.size()))];
     };
+    pub_p50.store(pct(0.50f));
+    pub_p95.store(pct(0.95f));
+    pub_p99.store(pct(0.99f));
+    pub_instances.store(instance_count);
+    pub_total.store(frame_total);
     LOGI("frame ms p50=%.2f p95=%.2f p99=%.2f instances=%u total=%llu",
          pct(0.50f), pct(0.95f), pct(0.99f), instance_count,
          static_cast<unsigned long long>(frame_total));
@@ -786,6 +796,16 @@ void VulkanRenderer::shutdown() {
   if (m.instance) vkDestroyInstance(m.instance, nullptr);
   impl_ = std::make_unique<Impl>();
   ready_ = false;
+}
+
+FrameStats VulkanRenderer::frame_stats() const {
+  FrameStats f;
+  f.p50_ms = impl_->pub_p50.load();
+  f.p95_ms = impl_->pub_p95.load();
+  f.p99_ms = impl_->pub_p99.load();
+  f.instances = impl_->pub_instances.load();
+  f.total_frames = impl_->pub_total.load();
+  return f;
 }
 
 }  // namespace astivale::render

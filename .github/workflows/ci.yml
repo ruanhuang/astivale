@@ -24,6 +24,19 @@ jobs:
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
           cmake --build build
           ctest --test-dir build --output-on-failure
+      - name: ThreadSanitizer (core + determinism, Phase 1 gate)
+        run: |
+          cmake -S . -B build-tsan -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-fsanitize=thread" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
+          cmake --build build-tsan --target astivale_core_tests astivale_determinism_tests astivale_thread_pool_tests
+          # setarch -R: TSan aborts on some kernels' ASLR layout
+          # ("unexpected memory mapping"); disabling randomization
+          # for the test process only is the standard workaround.
+          setarch $(uname -m) -R ./build-tsan/astivale_core_tests
+          setarch $(uname -m) -R ./build-tsan/astivale_determinism_tests
+          setarch $(uname -m) -R ./build-tsan/astivale_thread_pool_tests
       - name: Upload test log
         if: always()
         uses: actions/upload-artifact@v4

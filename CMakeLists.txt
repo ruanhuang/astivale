@@ -80,12 +80,27 @@ else()
   target_include_directories(astivale_scene_tests PRIVATE
     native/render/include)
   add_test(NAME astivale_scene_tests COMMAND astivale_scene_tests)
+  add_executable(astivale_p3_config_tests tests/test_p3_config.cpp)
+  target_include_directories(astivale_p3_config_tests PRIVATE
+    native/render/include)
+  add_test(NAME astivale_p3_config_tests COMMAND astivale_p3_config_tests)
+  add_executable(astivale_thread_pool_tests tests/test_thread_pool.cpp)
+  target_include_directories(astivale_thread_pool_tests PRIVATE
+    native/core/include)
+  target_link_libraries(astivale_thread_pool_tests PRIVATE Threads::Threads)
+  add_test(NAME astivale_thread_pool_tests COMMAND astivale_thread_pool_tests)
   add_executable(astivale_bench_traffic bench/traffic_bench.cpp)
   add_test(NAME astivale_bench_traffic_quick
            COMMAND astivale_bench_traffic --quick)
   add_executable(astivale_bench_layout bench/layout_bench.cpp)
   add_test(NAME astivale_bench_layout_quick
            COMMAND astivale_bench_layout --quick)
+  add_executable(astivale_bench_jobs bench/jobs_bench.cpp)
+  target_include_directories(astivale_bench_jobs PRIVATE
+    native/core/include)
+  target_link_libraries(astivale_bench_jobs PRIVATE Threads::Threads)
+  add_test(NAME astivale_bench_jobs_quick
+           COMMAND astivale_bench_jobs --quick)
   # Phase 0 P4: SQLite save kill-safety harness (stdlib sqlite3).
   add_test(NAME astivale_save_kill_safety_quick
            COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/save_kill_safety.py --quick)
