@@ -125,6 +125,46 @@ int main() {
     assert(t.total_residents() == 200000 + r.births - r.deaths);
   }
 
+  // District commands: residents land in their district cohort;
+  // new districts append deterministically, corrupt ones ignored.
+  {
+    sim::Sim city(3);
+    city.enqueue({1, sim::CommandType::kAddResidents, 100, 0});
+    city.enqueue({1, sim::CommandType::kAddResidents, 50, 7});
+    city.enqueue({1, sim::CommandType::kAddResidents, 25, 7});
+    city.enqueue({1, sim::CommandType::kAddResidents, -10, 9});
+    city.enqueue({1, sim::CommandType::kAddResidents, 999, -1});
+    city.tick();
+    assert(city.population() == 175);
+    assert(city.cohorts().size() == 2);
+    assert(city.cohorts().district[1] == 7 &&
+           city.cohorts().residents[1] == 75);
+    assert(city.cohorts().invariants_hold());
+    city.enqueue({2, sim::CommandType::kAddResidents, -1000, 7});
+    city.tick();
+    assert(city.cohorts().residents[1] == 0 && city.population() == 100);
+  }
+  // Jobs in Sim: monthly step assigns employment from workplaces.
+  {
+    sim::Sim city(9);
+    city.enqueue({1, sim::CommandType::kBuildHomes, 10000});
+    city.enqueue({1, sim::CommandType::kAddResidents, 10000});
+    city.enqueue({1, sim::CommandType::kAddJobs, 4000});
+    for (int i = 0; i < 3600; ++i) city.tick();
+    assert(city.jobs() == 4000 && city.employed() == 4000);
+    assert(city.cohorts().invariants_hold());
+    // Closing workplaces: employed falls at next monthly step.
+    city.enqueue({3601, sim::CommandType::kAddJobs, -3500});
+    for (int i = 0; i < 3600; ++i) city.tick();
+    assert(city.jobs() == 500 && city.employed() == 500);
+    // Hostile job amounts clamp like homes/residents.
+    city.enqueue({7201, sim::CommandType::kAddJobs, INT64_MAX});
+    city.tick();
+    assert(city.jobs() > 0 && city.jobs() <= 4000000000000LL);
+    city.enqueue({7202, sim::CommandType::kAddJobs, INT64_MIN});
+    city.tick();
+    assert(city.jobs() == 0);
+  }
   // Employment assignment: exact conservation, participation cap.
   {
     auto t = make_cohorts();  // 88110 residents

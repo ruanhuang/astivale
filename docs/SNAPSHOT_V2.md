@@ -1,6 +1,7 @@
 # Snapshot v2 design (cohorts inside Sim)
 
-Status: DONE (wiring landed locally 2027-01-01, pending CI):
+Status: DONE; extended to v3 2027-01-01 (jobs in Sim + snapshot,
+see addendum below). Original v2 wiring:
 population derived from cohorts, monthly cohort step 11/8 per
 mille housing-capped, snapshot AVSS v2 + AVCS payload, v1
 migration fixture tested. Headless re-baseline seed 42:
@@ -51,3 +52,19 @@ migration fixture tested. Headless re-baseline seed 42:
 - Cohort bench hash unchanged (bench bypasses Sim).
 - Save container + SQLite store round-trip a v2 snapshot blob
   unchanged (they treat it as opaque bytes; test proves size).
+
+## Addendum: snapshot v3 (jobs)
+
+`Sim` gains authoritative `jobs_` (available workplaces) via
+command `kAddJobs` (type 3, same 20-byte command-log record;
+negative amounts close workplaces, clamped like homes). Every
+monthly step after demographics, `assign_employment` distributes
+jobs over cohorts at 600 per-mille participation (placeholder
+until age bands drive it), exact conservation; no jobs means
+employed falls to 0. `state_hash` mixes jobs after homes.
+Snapshot v3 header is 56 bytes (adds i64 jobs before the hash);
+v2 and v1 snapshots still decode with jobs=0 and re-hash under
+v3 rules, corrupt old hashes fail closed. Headless scenario now
+builds 1500 jobs: seed 42, 100k ticks, pop 2706, employed 1500,
+hash 113f8e1d38183c46 (local, pending CI). Cohort bench asserts
+a full v3 round-trip at ~1M residents / 8192 cohorts.

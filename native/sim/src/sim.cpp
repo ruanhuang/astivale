@@ -26,16 +26,32 @@ void Sim::tick() {
     if (c.tick > tick_) { rest.push_back(c); continue; }
     switch (c.type) {
       case CommandType::kAddResidents: {
-        // Until district assignment commands exist, residents join
-        // the founding cohort (district 0).
-        if (cohorts_.size() == 0) cohorts_.resize(1);
-        int64_t after = clamped_add(cohorts_.residents[0], c.amount);
-        cohorts_.residents[0] = after;
-        if (cohorts_.employed[0] > after) cohorts_.employed[0] = after;
+        // Residents join the first cohort of the target district;
+        // a new district appends one cohort (append order is
+        // command order, deterministic). Negative district is a
+        // corrupt command: ignored. Removing from a district that
+        // does not exist creates nothing.
+        if (c.district < 0) break;
+        size_t idx = cohorts_.size();
+        for (size_t i = 0; i < cohorts_.size(); ++i)
+          if (cohorts_.district[i] == c.district) { idx = i; break; }
+        if (idx == cohorts_.size()) {
+          if (c.amount <= 0) break;
+          cohorts_.district.push_back(c.district);
+          cohorts_.residents.push_back(0);
+          cohorts_.employed.push_back(0);
+          cohorts_.income.push_back(0);
+        }
+        int64_t after = clamped_add(cohorts_.residents[idx], c.amount);
+        cohorts_.residents[idx] = after;
+        if (cohorts_.employed[idx] > after)
+          cohorts_.employed[idx] = after;
         break;
       }
       case CommandType::kBuildHomes:
         homes_ = clamped_add(homes_, c.amount); break;
+      case CommandType::kAddJobs:
+        jobs_ = clamped_add(jobs_, c.amount); break;
     }
   }
   pending_.swap(rest);
@@ -45,6 +61,10 @@ void Sim::tick() {
     const int64_t capacity = homes_ > 0 ? homes_ * 3 : -1;
     cohort_monthly_step(&cohorts_, seed_, tick_, kBirthPerMille,
                         kDeathPerMille, capacity);
+    // Employment follows workplaces (60% participation placeholder
+    // until age bands drive it): exact conservation, deterministic.
+    // No jobs => employed falls to 0 at the monthly step.
+    assign_employment(&cohorts_, jobs_, 600);
   }
 }
 
@@ -53,6 +73,7 @@ uint64_t Sim::state_hash() const {
   h = core::hash_mix(h, seed_);
   h = core::hash_mix(h, tick_);
   h = core::hash_mix(h, static_cast<uint64_t>(homes_));
+  h = core::hash_mix(h, static_cast<uint64_t>(jobs_));
   h = core::hash_mix(h, cohorts_.state_hash());
   return h;
 }

@@ -38,7 +38,8 @@ int main(int argc, char** argv) {
   std::vector<astivale::sim::Command> commands = {
       {1, astivale::sim::CommandType::kBuildHomes, 1000},
       {1, astivale::sim::CommandType::kAddResidents, 500},
-      {5000, astivale::sim::CommandType::kAddResidents, 2000}};
+      {5000, astivale::sim::CommandType::kAddResidents, 2000},
+      {1, astivale::sim::CommandType::kAddJobs, 1500}};
   astivale::sim::Sim sim(seed);
   if (load_path) {
     FILE* f = std::fopen(load_path, "rb");
@@ -57,7 +58,8 @@ int main(int argc, char** argv) {
     }
     seed = snap.seed;
     sim = astivale::sim::Sim::restore(snap.seed, snap.tick,
-                                      std::move(snap.cohorts), snap.homes);
+                                      std::move(snap.cohorts), snap.homes,
+                                      snap.jobs);
     // Re-enqueue only commands still in the future at snapshot time.
     for (const auto& c : commands)
       if (c.tick > snap.tick) sim.enqueue(c);
@@ -77,9 +79,10 @@ int main(int argc, char** argv) {
                 e.message);
   }
   std::printf("seed=%" PRIu64 " ticks=%" PRIu64 " pop=%" PRId64
-              " homes=%" PRId64 " hash=%016" PRIx64 "\n",
+              " homes=%" PRId64 " jobs=%" PRId64 " employed=%" PRId64
+              " hash=%016" PRIx64 "\n",
               seed, sim.tick_count(), sim.population(), sim.homes(),
-              sim.state_hash());
+              sim.jobs(), sim.employed(), sim.state_hash());
   if (save_path) {
     auto bytes = astivale::save::encode_save(
         astivale::sim::snapshot_of(sim, seed), commands);

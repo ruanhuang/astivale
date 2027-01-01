@@ -7,13 +7,17 @@ int main() {
       {1, CommandType::kBuildHomes, 1000},
       {1, CommandType::kAddResidents, 500},
       {5000, CommandType::kAddResidents, -25},
+      {6000, CommandType::kAddJobs, 300},
+      {7000, CommandType::kAddResidents, 250, 5},
   };
   auto bytes = encode_command_log(42, cmds);
-  assert(bytes.size() == 24 + 3 * 20);
+  assert(bytes.size() == 24 + 5 * 24);  // v2 records
   uint64_t seed = 0;
   std::vector<Command> back;
   assert(decode_command_log(bytes.data(), bytes.size(), &seed, &back));
-  assert(seed == 42 && back.size() == 3);
+  assert(seed == 42 && back.size() == 5);
+  assert(back[3].type == CommandType::kAddJobs && back[3].amount == 300);
+  assert(back[4].district == 5 && back[4].amount == 250);
   assert(back[2].tick == 5000 && back[2].amount == -25);
   // Replay through codec yields identical hash to direct enqueue.
   auto run = [](uint64_t s, const std::vector<Command>& cs) {
@@ -34,6 +38,23 @@ int main() {
   assert(!decode_command_log(bad.data(), bad.size(), &seed, &out));
   bad = bytes; bad.push_back(0);
   assert(!decode_command_log(bad.data(), bad.size(), &seed, &out));
+  // v1 log (20-byte records) still decodes, district defaults 0.
+  {
+    std::vector<uint8_t> v1 = {'A','V','C','L',1,0,0,0};
+    auto put64 = [&](uint64_t v) {
+      for (int i = 0; i < 8; ++i) v1.push_back(uint8_t(v >> (8*i)));
+    };
+    put64(42); put64(1); put64(1);
+    v1.insert(v1.end(), {2,0,0,0});  // kBuildHomes
+    put64(1000);
+    assert(decode_command_log(v1.data(), v1.size(), &seed, &out));
+    assert(out.size() == 1 && out[0].district == 0 && out[0].amount == 1000);
+    // Negative district in v2 fails closed.
+    auto neg = bytes;
+    neg[24 + 4*24 + 12] = 0xFF; neg[24 + 4*24 + 13] = 0xFF;
+    neg[24 + 4*24 + 14] = 0xFF; neg[24 + 4*24 + 15] = 0xFF;
+    assert(!decode_command_log(neg.data(), neg.size(), &seed, &out));
+  }
   // Empty log round-trips.
   auto empty = encode_command_log(7, {});
   assert(decode_command_log(empty.data(), empty.size(), &seed, &out));

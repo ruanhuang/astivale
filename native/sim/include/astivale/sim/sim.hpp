@@ -7,12 +7,17 @@
 
 namespace astivale::sim {
 
-enum class CommandType : uint32_t { kAddResidents = 1, kBuildHomes = 2 };
+enum class CommandType : uint32_t {
+  kAddResidents = 1,
+  kBuildHomes = 2,
+  kAddJobs = 3,  // workplaces built/closed (amount may be negative)
+};
 
 struct Command {
   uint64_t tick = 0;
   CommandType type = CommandType::kAddResidents;
   int64_t amount = 0;
+  int32_t district = 0;  // target district (kAddResidents)
 };
 
 // Deterministic aggregate sim: authoritative population state is the
@@ -24,11 +29,12 @@ class Sim {
   explicit Sim(uint64_t seed) : seed_(seed) {}
   // Restore from a verified snapshot (save load).
   static Sim restore(uint64_t seed, uint64_t tick, CohortTable cohorts,
-                     int64_t homes) {
+                     int64_t homes, int64_t jobs = 0) {
     Sim sim(seed);
     sim.tick_ = tick;
     sim.cohorts_ = std::move(cohorts);
-    sim.homes_ = homes;
+    sim.homes_ = homes > 0 ? homes : 0;
+    sim.jobs_ = jobs > 0 ? jobs : 0;
     return sim;
   }
   // Scalar restore: v1 snapshot migration path only (synthesises the
@@ -47,6 +53,12 @@ class Sim {
   uint64_t tick_count() const { return tick_; }
   int64_t population() const { return cohorts_.total_residents(); }
   int64_t homes() const { return homes_; }
+  int64_t jobs() const { return jobs_; }
+  int64_t employed() const {
+    int64_t t = 0;
+    for (int64_t v : cohorts_.employed) t += v;
+    return t;
+  }
   const CohortTable& cohorts() const { return cohorts_; }
   uint64_t state_hash() const;
 
@@ -55,6 +67,7 @@ class Sim {
   uint64_t tick_ = 0;
   CohortTable cohorts_;
   int64_t homes_ = 0;
+  int64_t jobs_ = 0;  // available workplaces; monthly step assigns
   std::vector<Command> pending_;
 };
 

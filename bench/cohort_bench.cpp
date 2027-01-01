@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include "astivale/sim/cohort_snapshot.hpp"
+#include "astivale/sim/snapshot.hpp"
 
 using namespace astivale::sim;
 
@@ -77,10 +77,22 @@ int main(int argc, char** argv) {
     std::printf("COHORT BENCH FAIL snapshot roundtrip\n");
     return 1;
   }
+  // Full Sim snapshot v3 round-trip at 1M scale (P4): jobs field,
+  // header hash and cohort payload must survive byte-exact state.
+  Sim city = Sim::restore(42, 3600 * 12, a, 400000, 450000);
+  auto full = encode_snapshot(snapshot_of(city, 42));
+  Snapshot back;
+  if (full.empty() || !decode_snapshot(full.data(), full.size(), &back) ||
+      back.jobs != 450000 || back.state_hash != city.state_hash() ||
+      back.cohorts.state_hash() != a.state_hash()) {
+    std::printf("COHORT BENCH FAIL sim snapshot v3 roundtrip\n");
+    return 1;
+  }
   std::printf(
       "cohort bench: cohorts=%zu pop %lld -> %lld, 12 monthly steps "
-      "in %.2f ms (host only), snapshot %zu bytes, hash=%016llx\n",
+      "in %.2f ms (host only), snapshot %zu bytes, sim snapshot v3 "
+      "%zu bytes, hash=%016llx\n",
       a.size(), (long long)pop0, (long long)a.total_residents(), ms_a,
-      snap.size(), (unsigned long long)a.state_hash());
+      snap.size(), full.size(), (unsigned long long)a.state_hash());
   return 0;
 }
