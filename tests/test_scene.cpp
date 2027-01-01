@@ -256,6 +256,31 @@ int main() {
     }
     std::printf("box winding ok\n");
   }
+  // ADR 0021 slice 4: placement projection positions.
+  {
+    astivale::sim::PlacementGrid g(2);
+    if (!g.place(0, 5, 7)) return 60;
+    if (!g.reserve(1, 0, 0)) return 61;
+    auto ps = make_placement_scene(g, 100);
+    if (ps.size() != 2) return 62;
+    // District 0 centre: -256 + 5*8 + 1 = -215, z -199.
+    if (ps[0].pos[0] != -215.0f || ps[0].pos[2] != -199.0f)
+      return 63;
+    if (ps[0].scale[1] < 9.6f) return 64;
+    // District 1 is spiral (1,0): 256+1, -256+1; ghost.
+    if (ps[1].pos[0] != 257.0f || ps[1].pos[2] != -255.0f)
+      return 65;
+    if (ps[1].scale[1] != 3.2f || ps[1].seed != 0xffffffffu) return 66;
+    if (make_placement_scene(g, 1).size() != 1) return 67;
+    if (!make_placement_scene(g, 0).empty()) return 68;
+    auto merged = overlay_placement(make_city_scene(10, 42), ps);
+    if (merged.size() != 10) return 69;
+    if (merged[8].pos[0] != -215.0f ||
+        merged[9].seed != 0xffffffffu) return 70;
+    if (overlay_placement(make_city_scene(1, 42), ps).size() != 1)
+      return 71;
+    std::printf("placement scene ok instances=2 ghost=1\n");
+  }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),
               a.size() * sizeof(Instance));

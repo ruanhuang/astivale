@@ -171,8 +171,11 @@ class PlayerCommandQueue {
  public:
   static constexpr size_t kCapacity = 256;
   bool push_tool(PlayerTool tool, int32_t district,
-                 int64_t amount) {
+                 int64_t amount, int32_t cell_x = -1,
+                 int32_t cell_z = -1) {
     if (tool == PlayerTool::kMaintainServices) {
+      // Maintenance is district-wide; a cell fails closed.
+      if (cell_x != -1 || cell_z != -1) return false;
       auto cmds = maintain_service_commands(district, amount, 0);
       if (cmds.empty()) return false;
       std::lock_guard<std::mutex> lock(mutex_);
@@ -181,7 +184,8 @@ class PlayerCommandQueue {
       for (const Command& c : cmds) pending_.push_back(c);
       return true;
     }
-    auto cmd = make_player_command(tool, district, amount, 0);
+    auto cmd = make_player_command(tool, district, amount, 0,
+                                   cell_x, cell_z);
     if (!cmd) return false;
     std::lock_guard<std::mutex> lock(mutex_);
     if (pending_.size() >= kCapacity) return false;

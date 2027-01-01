@@ -22,6 +22,7 @@ vec3 palette(uint seed) {
     // a fixed palette reads as a city and keeps the modern
     // identity. Seed 7 is reserved for the ground slab.
     if (seed == 7u) return vec3(0.22, 0.26, 0.24);  // dark ground: blocks pop
+    if (seed == 0xffffffffu) return vec3(1.0, 0.72, 0.25);  // placement ghost
     uint h = seed * 2654435761u;
     vec3 facades[8] = vec3[8](
         vec3(0.82, 0.80, 0.76),  // warm white

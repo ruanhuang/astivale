@@ -597,15 +597,18 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_astivale_citybuilder_MainActivity_nativePlayerTool(
     JNIEnv* /*env*/, jobject /*thiz*/, jint tool, jint district,
-    jlong amount) {
+    jlong amount, jint cell_x, jint cell_z) {
   const bool accepted = g_player_queue.push_tool(
       static_cast<astivale::sim::PlayerTool>(
           static_cast<uint32_t>(tool)),
       static_cast<int32_t>(district),
-      static_cast<int64_t>(amount));
-  LOGI("astivale tool %s tool=%d district=%d amount=%lld",
+      static_cast<int64_t>(amount),
+      static_cast<int32_t>(cell_x),
+      static_cast<int32_t>(cell_z));
+  LOGI("astivale tool %s tool=%d district=%d amount=%lld "
+       "cell=%d,%d",
        accepted ? "accepted" : "rejected", tool, district,
-       static_cast<long long>(amount));
+       static_cast<long long>(amount), cell_x, cell_z);
   return accepted ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -681,6 +684,32 @@ Java_com_astivale_citybuilder_MainActivity_nativePickDistrict(
        static_cast<long long>(id),
        static_cast<double>(ndc_x), static_cast<double>(ndc_y));
   return static_cast<jint>(id);
+}
+
+// ADR 0021 slice 3b tap-to-place pick: packed
+// district<<12 | cell_x<<6 | cell_z, or -1 fail-closed.
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativePickCell(
+    JNIEnv* /*env*/, jobject /*thiz*/, jfloat ndc_x,
+    jfloat ndc_y, jfloat aspect) {
+  astivale::render::Camera cam;
+  {
+    std::lock_guard<std::mutex> lock(g_camera_mu);
+    cam = g_camera;
+  }
+  const auto ground = astivale::render::camera_ground_point(
+      cam, aspect, 150.0f, ndc_x, ndc_y);
+  int64_t packed = -1;
+  if (ground)
+    if (const auto c = astivale::sim::placement_cell_at_ground(
+            ground->first, ground->second,
+            g_district_count.load()))
+      packed = (c->district << 12) | (c->local_x << 6) |
+               c->local_z;
+  LOGI("astivale pick cell packed=%lld ndc=%.3f,%.3f",
+       static_cast<long long>(packed),
+       static_cast<double>(ndc_x), static_cast<double>(ndc_y));
+  return static_cast<jlong>(packed);
 }
 
 extern "C" JNIEXPORT jstring JNICALL

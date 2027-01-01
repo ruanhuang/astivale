@@ -85,7 +85,7 @@ sleep 2
 # ADR 0018: scripted player tool on relaunch (build 10 homes,
 # district 0); native must accept, queue, and apply it in the
 # live loop. Live tick lines prove the sim advances in real time.
-"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei tool 1 --ei district 0 --ei amount 10 --ei cam 1 | tee "$OUT/launch2.log"
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei tool 1 --ei district 0 --ei amount 10 --ei cell_x 5 --ei cell_z 7 --ei cam 1 | tee "$OUT/launch2.log"
 grep -q "^Error" "$OUT/launch2.log" && { echo "FAIL am start (relaunch) error"; exit 1; }
 sleep 15
 
@@ -110,8 +110,8 @@ grep -q "astivale save self-check ok" "$OUT/logcat.txt" \
   || { echo "FAIL SQLite save self-check not ok on device"; FAIL=1; }
 grep -q "astivale live tick=" "$OUT/logcat.txt" \
   || { echo "FAIL live sim loop never ticked"; FAIL=1; }
-grep -q "astivale tool accepted tool=1 district=0 amount=10" "$OUT/logcat.txt" \
-  || { echo "FAIL scripted player tool not accepted"; FAIL=1; }
+grep -q "astivale tool accepted tool=1 district=0 amount=10 cell=5,7" "$OUT/logcat.txt" \
+  || { echo "FAIL scripted placed tool not accepted"; FAIL=1; }
 grep -q "astivale camera gesture kind=0" "$OUT/logcat.txt" \
   || { echo "FAIL camera gesture not logged"; FAIL=1; }
 grep -q "astivale pick district=" "$OUT/logcat.txt" \

@@ -3316,6 +3316,20 @@ int main() {
       for (auto& th : threads) th.join();
     }
     assert(shared.size() == 200);
+    // ADR 0021 slice 3b: cell rides through the queue;
+    // non-build/maintain with a cell fails closed.
+    sim::PlayerCommandQueue placed_q;
+    assert(placed_q.push_tool(sim::PlayerTool::kBuildHomes,
+                              0, 10, 5, 7));
+    assert(!placed_q.push_tool(
+        sim::PlayerTool::kMaintainServices, 0, 70, 5, 7));
+    assert(!placed_q.push_tool(sim::PlayerTool::kZoneCivic,
+                               0, 10, 5, 7));
+    assert(placed_q.size() == 1);
+    sim::Sim placed_sim(5);
+    assert(placed_q.drain_into(placed_sim, 1) == 1);
+    placed_sim.tick();
+    assert(placed_sim.placement().reserved(0, 5, 7));
     std::printf("player queue ok staged=8 cap=256 threads=200\n");
   }
 

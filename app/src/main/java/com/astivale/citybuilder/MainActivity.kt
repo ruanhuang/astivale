@@ -29,11 +29,12 @@ class MainActivity : GameActivity() {
 
     private external fun nativeSetInstanceCount(count: Int)
     private external fun nativeGetStats(): String
-    private external fun nativePlayerTool(tool: Int, district: Int, amount: Long): Boolean
+    private external fun nativePlayerTool(tool: Int, district: Int, amount: Long, cellX: Int, cellZ: Int): Boolean
     private external fun nativeSetSpeed(speed: Int)
     private external fun nativeSetThermalSevere(severe: Boolean)
     private external fun nativeCameraGesture(kind: Int, a: Float, b: Float): Boolean
     private external fun nativePickDistrict(ndcX: Float, ndcY: Float, aspect: Float): Int
+    private external fun nativePickCell(ndcX: Float, ndcY: Float, aspect: Float): Long
     private external fun nativeDistrictInfo(district: Int): String
     private external fun nativeObjectiveLine(): String
     private external fun nativeObjectiveToast(): Int
@@ -201,8 +202,10 @@ class MainActivity : GameActivity() {
             if (tool != 0) {
                 val district = intent?.getIntExtra("district", 0) ?: 0
                 val amount = (intent?.getIntExtra("amount", 0) ?: 0).toLong()
-                val accepted = nativePlayerTool(tool, district, amount)
-                Log.i(TAG, "astivale tool intent tool=$tool district=$district amount=$amount accepted=$accepted")
+                val cellX = intent?.getIntExtra("cell_x", -1) ?: -1
+                val cellZ = intent?.getIntExtra("cell_z", -1) ?: -1
+                val accepted = nativePlayerTool(tool, district, amount, cellX, cellZ)
+                Log.i(TAG, "astivale tool intent tool=$tool district=$district amount=$amount cell=$cellX,$cellZ accepted=$accepted")
             }
         } catch (t: Throwable) {
             Log.e(TAG, "native tool/speed call failed", t)
@@ -348,7 +351,7 @@ class MainActivity : GameActivity() {
         val amount = paletteAmount()
         var accepted = false
         if (loadError == null) try {
-            accepted = nativePlayerTool(e.tool, paletteDistrict, amount)
+            accepted = nativePlayerTool(e.tool, paletteDistrict, amount, -1, -1)
         } catch (t: Throwable) {
             Log.e(TAG, "native palette tool failed", t)
         }
@@ -361,7 +364,7 @@ class MainActivity : GameActivity() {
     private fun applyPolicy(tool: Int, amount: Long) {
         var accepted = false
         if (loadError == null) try {
-            accepted = nativePlayerTool(tool, 0, amount)
+            accepted = nativePlayerTool(tool, 0, amount, -1, -1)
         } catch (t: Throwable) {
             Log.e(TAG, "native policy tool failed", t)
         }
@@ -453,16 +456,41 @@ class MainActivity : GameActivity() {
                         }
                         lastTapMs = event.eventTime
                         lastTapX = event.x; lastTapY = event.y
-                        val picked = nativePickDistrict(
-                            event.x / w * 2f - 1f,
-                            event.y / h * 2f - 1f, w / h)
-                        if (picked >= 0) {
-                            paletteDistrict = picked
-                            val info = nativeDistrictInfo(picked)
-                            paletteFeedback =
-                                if (info.isEmpty()) "D$picked" else info
+                        val ndcX = event.x / w * 2f - 1f
+                        val ndcY = event.y / h * 2f - 1f
+                        val entry = palette[paletteIndex]
+                        if (entry.tool in 1..12) {
+                            // ADR 0021 slice 3b: tap places the
+                            // selected build tool at the tapped
+                            // cell; palette Apply stays
+                            // district-wide. Native validates
+                            // (occupied cell rejects, no spend).
+                            val packed = nativePickCell(ndcX, ndcY, w / h)
+                            if (packed >= 0) {
+                                val d = (packed shr 12).toInt()
+                                val cx = ((packed shr 6) and 63).toInt()
+                                val cz = (packed and 63).toInt()
+                                paletteDistrict = d
+                                val amount = paletteAmount()
+                                val ok = nativePlayerTool(
+                                    entry.tool, d, amount, cx, cz)
+                                paletteFeedback = if (ok)
+                                    "OK ${paletteLabel()} @$cx,$cz"
+                                else "REJECTED ${paletteLabel()} @$cx,$cz"
+                                Log.i(TAG, "astivale tap place tool=${entry.tool} district=$d cell=$cx,$cz amount=$amount accepted=$ok")
+                            } else {
+                                Log.i(TAG, "astivale tap place missed")
+                            }
+                        } else {
+                            val picked = nativePickDistrict(ndcX, ndcY, w / h)
+                            if (picked >= 0) {
+                                paletteDistrict = picked
+                                val info = nativeDistrictInfo(picked)
+                                paletteFeedback =
+                                    if (info.isEmpty()) "D$picked" else info
+                            }
+                            Log.i(TAG, "astivale tap pick district=$picked")
                         }
-                        Log.i(TAG, "astivale tap pick district=$picked")
                     } else if (kotlin.math.hypot(velX, velY) > 0.15f) {
                         nativeCameraGesture(4, velX, velY)
                     }

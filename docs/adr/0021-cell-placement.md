@@ -1,8 +1,12 @@
 # ADR 0021: Cell-level placement (design)
 
-Status: slices 1+2a pushed (9ed510a, a1d938e; CI runs
-53192813180, 53194632191 all success incl. emulator).
-Slice 2b-i wiring written locally 2027-01-02: Command
+Status: slices 1+2a+2b-i CI-verified (9ed510a, a1d938e,
+018c7bb). Slice 2b-ii snapshot v17 + slice 3a tool cell
+pushed faca071 2027-01-02, CI pending at write time.
+Slice 3b shell tap-to-place (queue/JNI/Kotlin cell,
+intent cell_x/cell_z smoke) + slice 4 placement
+projection core written locally, unverified until CI.
+Slice 2b-i wiring: Command
 cell_x/cell_z, reserve at enqueue / occupied on finish /
 release on cancel, fail-closed occupied+invalid cells,
 Sim placement grid + restore param. Hash + save coverage

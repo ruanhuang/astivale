@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "astivale/sim/placement.hpp"
+
 namespace astivale::render {
 
 struct Instance {
@@ -151,6 +153,66 @@ inline constexpr uint16_t kUnitBoxIdx[] = {
     8, 9, 10, 8, 10, 11, 12, 13, 14, 12, 14, 15,
     16, 17, 18, 16, 18, 19, 20, 21, 22, 20, 22, 23};
 static_assert(sizeof(BoxVertex) == 24, "box vertex stride");
+
+// ADR 0021 slice 4 core: placement projection. Occupied
+// cells become building instances at their true world
+// position (district spiral cell * 512 m + local 8 m cell,
+// 6 m footprint centred in the cell); reserved cells become
+// low ghost instances (one floor) so queued builds read as
+// construction. Deterministic order (district, z, x),
+// truncated at max_instances (P3 budget); presentation only.
+inline std::vector<Instance> make_placement_scene(
+    const sim::PlacementGrid& grid, uint32_t max_instances) {
+  std::vector<Instance> out;
+  if (max_instances == 0) return out;
+  out.reserve(max_instances);
+  for (int64_t d = 0; d < grid.district_count(); ++d) {
+    const sim::GridCell cell = sim::spiral_cell(d);
+    const float ox = static_cast<float>(cell.x) * 512.0f - 256.0f;
+    const float oz = static_cast<float>(cell.y) * 512.0f - 256.0f;
+    for (int64_t z = 0; z < sim::kPlacementCellsPerSide; ++z)
+      for (int64_t x = 0; x < sim::kPlacementCellsPerSide; ++x) {
+        const bool occ = grid.occupied(d, x, z);
+        const bool res = !occ && grid.reserved(d, x, z);
+        if (!occ && !res) continue;
+        if (out.size() >= max_instances) return out;
+        const uint32_t h = hash32(
+            static_cast<uint32_t>(d * 4096 + z * 64 + x) *
+            2654435761u);
+        Instance in{};
+        in.pos[0] = ox + static_cast<float>(x) * 8.0f + 1.0f;
+        in.pos[1] = 0.0f;
+        in.pos[2] = oz + static_cast<float>(z) * 8.0f + 1.0f;
+        in.scale[0] = 6.0f;
+        in.scale[2] = 6.0f;
+        // Occupied: 3..18 floors of 3.2 m by hash; ghost: 1.
+        in.scale[1] = occ ? 3.2f * static_cast<float>(3 + h % 16)
+                          : 3.2f;
+        // Ghost sentinel (seed 7 is the ground tint).
+        in.seed = res ? 0xffffffffu : h;
+        out.push_back(in);
+      }
+  }
+  return out;
+}
+
+// ADR 0021 slice 4b core: merge placement instances into
+// the decorative city within the same instance budget:
+// placement instances replace decorative ones from the tail
+// (ground slab is decorative[0] in the renderer and is
+// never replaced when budget >= 1 + placement count is
+// honoured by the caller reserving slot 0). Placement
+// larger than the scene truncates to the scene size.
+inline std::vector<Instance> overlay_placement(
+    std::vector<Instance> scene,
+    const std::vector<Instance>& placement) {
+  const size_t n = placement.size() < scene.size()
+                       ? placement.size()
+                       : scene.size();
+  for (size_t i = 0; i < n; ++i)
+    scene[scene.size() - n + i] = placement[i];
+  return scene;
+}
 
 inline uint64_t scene_checksum(const std::vector<Instance>& v) {
   uint64_t h = 1469598103934665603ull;

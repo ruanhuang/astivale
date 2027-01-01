@@ -101,7 +101,7 @@ else()
   add_test(NAME astivale_determinism_tests COMMAND astivale_determinism_tests)
   add_executable(astivale_scene_tests tests/test_scene.cpp)
   target_include_directories(astivale_scene_tests PRIVATE
-    native/render/include)
+    native/render/include native/sim/include native/core/include)
   add_test(NAME astivale_scene_tests COMMAND astivale_scene_tests)
   add_executable(astivale_p3_config_tests tests/test_p3_config.cpp)
   target_include_directories(astivale_p3_config_tests PRIVATE
