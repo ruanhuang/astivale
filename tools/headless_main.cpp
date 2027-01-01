@@ -1,0 +1,94 @@
+// Phase 1 headless host runner: deterministic scenario without any
+// platform/render dependency. Same seed + ticks => same hash on every
+// host; used by CI and future replay checks.
+// Usage: astivale_headless [--seed=N] [--ticks=N] [--save=path]
+//        astivale_headless --load=path [--ticks=N]  (restore + continue)
+#include <cinttypes>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include "astivale/core/log.hpp"
+#include "astivale/save/container.hpp"
+#include "astivale/sim/sim.hpp"
+
+int main(int argc, char** argv) {
+  uint64_t seed = 42;
+  uint64_t ticks = 100000;
+  const char* save_path = nullptr;
+  const char* load_path = nullptr;
+  for (int i = 1; i < argc; ++i) {
+    auto parse = [&](const char* name, uint64_t* out) {
+      size_t n = std::strlen(name);
+      if (std::strncmp(argv[i], name, n) != 0 || argv[i][n] != '=') return false;
+      char* end = nullptr;
+      unsigned long long v = std::strtoull(argv[i] + n + 1, &end, 10);
+      if (!end || *end) return false;
+      *out = v;
+      return true;
+    };
+    if (parse("--seed", &seed) || parse("--ticks", &ticks)) continue;
+    if (std::strncmp(argv[i], "--save=", 7) == 0) { save_path = argv[i] + 7; continue; }
+    if (std::strncmp(argv[i], "--load=", 7) == 0) { load_path = argv[i] + 7; continue; }
+    std::fprintf(stderr, "usage: %s [--seed=N] [--ticks=N]\n", argv[0]);
+    return 2;
+  }
+  astivale::core::LogRing<> log;
+  std::vector<astivale::sim::Command> commands = {
+      {1, astivale::sim::CommandType::kBuildHomes, 1000},
+      {1, astivale::sim::CommandType::kAddResidents, 500},
+      {5000, astivale::sim::CommandType::kAddResidents, 2000}};
+  astivale::sim::Sim sim(seed);
+  if (load_path) {
+    FILE* f = std::fopen(load_path, "rb");
+    if (!f) { std::fprintf(stderr, "cannot open %s\n", load_path); return 1; }
+    std::vector<uint8_t> bytes;
+    uint8_t buf[4096];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0)
+      bytes.insert(bytes.end(), buf, buf + n);
+    std::fclose(f);
+    astivale::sim::Snapshot snap;
+    if (!astivale::save::decode_save(bytes.data(), bytes.size(), &snap,
+                                     &commands)) {
+      std::fprintf(stderr, "invalid save file %s\n", load_path);
+      return 1;
+    }
+    seed = snap.seed;
+    sim = astivale::sim::Sim::restore(snap.seed, snap.tick, snap.population,
+                                      snap.homes);
+    // Re-enqueue only commands still in the future at snapshot time.
+    for (const auto& c : commands)
+      if (c.tick > snap.tick) sim.enqueue(c);
+    log.push(astivale::core::LogLevel::kInfo, snap.tick, "headless",
+             "save loaded");
+  } else {
+    for (const auto& c : commands) sim.enqueue(c);
+  }
+  log.push(astivale::core::LogLevel::kInfo, 0, "headless", "scenario start");
+  for (uint64_t t = 0; t < ticks; ++t) sim.tick();
+  log.push(astivale::core::LogLevel::kInfo, sim.tick_count(), "headless",
+           "scenario done");
+  for (size_t i = 0; i < log.size(); ++i) {
+    const auto& e = log.at(i);
+    std::printf("[%s] tick=%" PRIu64 " %s: %s\n",
+                astivale::core::log_level_name(e.level), e.tick, e.tag,
+                e.message);
+  }
+  std::printf("seed=%" PRIu64 " ticks=%" PRIu64 " pop=%" PRId64
+              " homes=%" PRId64 " hash=%016" PRIx64 "\n",
+              seed, sim.tick_count(), sim.population(), sim.homes(),
+              sim.state_hash());
+  if (save_path) {
+    auto bytes = astivale::save::encode_save(
+        astivale::sim::snapshot_of(sim, seed), commands);
+    FILE* f = std::fopen(save_path, "wb");
+    if (!f || std::fwrite(bytes.data(), 1, bytes.size(), f) != bytes.size()) {
+      std::fprintf(stderr, "cannot write %s\n", save_path);
+      if (f) std::fclose(f);
+      return 1;
+    }
+    std::fclose(f);
+  }
+  return (sim.homes() == 1000 && sim.population() >= 0) ? 0 : 1;
+}

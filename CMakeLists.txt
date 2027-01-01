@@ -101,6 +101,32 @@ else()
   target_link_libraries(astivale_bench_jobs PRIVATE Threads::Threads)
   add_test(NAME astivale_bench_jobs_quick
            COMMAND astivale_bench_jobs --quick)
+  add_executable(astivale_save_container_tests tests/test_save_container.cpp)
+  target_include_directories(astivale_save_container_tests PRIVATE
+    native/save/include)
+  target_link_libraries(astivale_save_container_tests PRIVATE astivale_sim)
+  add_test(NAME astivale_save_container_tests
+           COMMAND astivale_save_container_tests)
+  add_executable(astivale_snapshot_tests tests/test_snapshot.cpp)
+  target_link_libraries(astivale_snapshot_tests PRIVATE astivale_sim)
+  add_test(NAME astivale_snapshot_tests COMMAND astivale_snapshot_tests)
+  add_executable(astivale_command_codec_tests tests/test_command_codec.cpp)
+  target_link_libraries(astivale_command_codec_tests PRIVATE astivale_sim)
+  add_test(NAME astivale_command_codec_tests
+           COMMAND astivale_command_codec_tests)
+  add_executable(astivale_log_tests tests/test_log.cpp)
+  target_include_directories(astivale_log_tests PRIVATE native/core/include)
+  add_test(NAME astivale_log_tests COMMAND astivale_log_tests)
+  # Phase 1 headless runner (deterministic scenario, no platform deps).
+  add_executable(astivale_headless tools/headless_main.cpp)
+  target_include_directories(astivale_headless PRIVATE native/save/include)
+  target_link_libraries(astivale_headless PRIVATE astivale_sim)
+  add_test(NAME astivale_headless_quick
+           COMMAND astivale_headless --seed=42 --ticks=100000)
+  add_test(NAME astivale_headless_save_roundtrip
+           COMMAND python3
+             ${CMAKE_CURRENT_SOURCE_DIR}/tests/headless_save_roundtrip.py
+             $<TARGET_FILE:astivale_headless>)
   # Phase 0 P4: SQLite save kill-safety harness (stdlib sqlite3).
   add_test(NAME astivale_save_kill_safety_quick
            COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/save_kill_safety.py --quick)

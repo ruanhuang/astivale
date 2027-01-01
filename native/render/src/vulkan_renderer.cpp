@@ -14,6 +14,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <mutex>
+#include <string>
 #include <vector>
 
 #include "astivale/render/scene.hpp"
@@ -23,11 +25,22 @@
 #define LOG_TAG "astivale-p3"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+// Last stage/failure, shown on the overlay. Global + mutex: written
+// by the render thread, read by the UI/JNI thread.
+std::mutex g_status_mu;
+std::string g_status = "starting";
+void set_status(const std::string& v) {
+  std::lock_guard<std::mutex> lk(g_status_mu);
+  g_status = v;
+  __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "status: %s", v.c_str());
+}
 #define VK_CHECK(expr)                                            \
   do {                                                            \
     VkResult r_ = (expr);                                         \
     if (r_ != VK_SUCCESS) {                                       \
       LOGE("%s failed: %d", #expr, static_cast<int>(r_));         \
+      set_status(std::string("FAIL ") + #expr + " code=" +        \
+                 std::to_string(static_cast<int>(r_)));          \
       return false;                                               \
     }                                                             \
   } while (0)
@@ -237,6 +250,7 @@ struct VulkanRenderer::Impl {
     vkGetPhysicalDeviceSurfaceFormatsKHR(phys, surface, &fmt_n, nullptr);
     std::vector<VkSurfaceFormatKHR> fmts(fmt_n);
     vkGetPhysicalDeviceSurfaceFormatsKHR(phys, surface, &fmt_n, fmts.data());
+    if (fmts.empty()) { set_status("FAIL no surface formats"); return false; }
     VkSurfaceFormatKHR chosen = fmts[0];
     for (auto f : fmts)
       if (f.format == VK_FORMAT_B8G8R8A8_SRGB ||
@@ -255,11 +269,41 @@ struct VulkanRenderer::Impl {
     si.imageColorSpace = chosen.colorSpace;
     si.imageExtent = extent;
     si.imageArrayLayers = 1;
+    if (!(caps.supportedUsageFlags &
+          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) {
+      set_status("FAIL surface lacks color-attachment usage");
+      return false;
+    }
     si.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     si.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     si.preTransform = caps.currentTransform;
+    // Pick a supported composite alpha (some Mali drivers do not
+    // offer OPAQUE); prefer OPAQUE, else first supported bit.
     si.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    si.presentMode = VK_PRESENT_MODE_FIFO_KHR;  // thermal honesty
+    if (!(caps.supportedCompositeAlpha & si.compositeAlpha)) {
+      for (VkCompositeAlphaFlagBitsKHR bit :
+           {VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+            VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR,
+            VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR})
+        if (caps.supportedCompositeAlpha & bit) {
+          si.compositeAlpha = bit;
+          break;
+        }
+    }
+    // FIFO for thermal honesty, but only if the surface offers it.
+    si.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    {
+      uint32_t pm_n = 0;
+      vkGetPhysicalDeviceSurfacePresentModesKHR(phys, surface, &pm_n,
+                                                nullptr);
+      std::vector<VkPresentModeKHR> modes(pm_n);
+      vkGetPhysicalDeviceSurfacePresentModesKHR(phys, surface, &pm_n,
+                                                modes.data());
+      bool fifo = false;
+      for (auto mode : modes) fifo |= (mode == VK_PRESENT_MODE_FIFO_KHR);
+      if (!fifo && !modes.empty()) si.presentMode = modes[0];
+      if (modes.empty()) { set_status("FAIL no present modes"); return false; }
+    }
     si.clipped = VK_TRUE;
     VK_CHECK(vkCreateSwapchainKHR(device, &si, nullptr, &swapchain));
     uint32_t n = 0;
@@ -303,6 +347,9 @@ struct VulkanRenderer::Impl {
     dvi.viewType = VK_IMAGE_VIEW_TYPE_2D;
     dvi.format = depth_format;
     dvi.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+    if (depth_format == VK_FORMAT_D24_UNORM_S8_UINT ||
+        depth_format == VK_FORMAT_D32_SFLOAT_S8_UINT)
+      dvi.subresourceRange.aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
     VK_CHECK(vkCreateImageView(device, &dvi, nullptr, &depth_view));
     framebuffers.resize(n);
     for (uint32_t i = 0; i < n; ++i) {
@@ -443,9 +490,17 @@ bool VulkanRenderer::init(ANativeWindow* window, uint32_t instance_count) {
   Impl& m = *impl_;
   m.window = window;
   m.instance_count = std::clamp(instance_count, 1u, kMaxInstances);
+  set_status("init: creating Vulkan instance");
   VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
   app.pApplicationName = "Astivale P3";
-  app.apiVersion = VK_API_VERSION_1_1;
+  // Request at most what the loader supports (older Mali drivers
+  // may only expose 1.0; asking for 1.1 then fails instance create).
+  uint32_t loader_api = VK_API_VERSION_1_0;
+  vkEnumerateInstanceVersion(&loader_api);
+  app.apiVersion = std::min<uint32_t>(loader_api, VK_API_VERSION_1_1);
+  LOGI("loader api=%u.%u requesting %u.%u",
+       VK_VERSION_MAJOR(loader_api), VK_VERSION_MINOR(loader_api),
+       VK_VERSION_MAJOR(app.apiVersion), VK_VERSION_MINOR(app.apiVersion));
   const char* exts[] = {VK_KHR_SURFACE_EXTENSION_NAME,
                         VK_KHR_ANDROID_SURFACE_EXTENSION_NAME};
   VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
@@ -459,7 +514,7 @@ bool VulkanRenderer::init(ANativeWindow* window, uint32_t instance_count) {
   VK_CHECK(vkCreateAndroidSurfaceKHR(m.instance, &sci, nullptr, &m.surface));
   uint32_t dev_n = 0;
   vkEnumeratePhysicalDevices(m.instance, &dev_n, nullptr);
-  if (dev_n == 0) return false;
+  if (dev_n == 0) { set_status("FAIL no Vulkan physical device"); return false; }
   std::vector<VkPhysicalDevice> devs(dev_n);
   vkEnumeratePhysicalDevices(m.instance, &dev_n, devs.data());
   for (VkPhysicalDevice d : devs) {
@@ -478,7 +533,7 @@ bool VulkanRenderer::init(ANativeWindow* window, uint32_t instance_count) {
     }
     if (m.phys) break;
   }
-  if (!m.phys) return false;
+  if (!m.phys) { set_status("FAIL no graphics+present queue"); return false; }
   VkPhysicalDeviceProperties props;
   vkGetPhysicalDeviceProperties(m.phys, &props);
   LOGI("device %s api=%u.%u", props.deviceName,
@@ -516,6 +571,7 @@ bool VulkanRenderer::init(ANativeWindow* window, uint32_t instance_count) {
     std::vector<VkSurfaceFormatKHR> fmts(fmt_n);
     vkGetPhysicalDeviceSurfaceFormatsKHR(m.phys, m.surface, &fmt_n,
                                          fmts.data());
+    if (fmts.empty()) { set_status("FAIL no surface formats"); return false; }
     m.swap_format = fmts[0].format;
     for (auto f : fmts)
       if (f.format == VK_FORMAT_B8G8R8A8_SRGB ||
@@ -653,6 +709,7 @@ bool VulkanRenderer::init(ANativeWindow* window, uint32_t instance_count) {
     VK_CHECK(vkCreateFence(m.device, &fei, nullptr, &m.in_flight[i]));
   }
   ready_ = true;
+  set_status("ready: rendering");
   LOGI("P3 renderer ready");
   return true;
 }
@@ -689,6 +746,11 @@ bool VulkanRenderer::draw_frame(float time_sec) {
   }
   if (acq != VK_SUCCESS && acq != VK_SUBOPTIMAL_KHR) {
     LOGE("acquire failed: %d", static_cast<int>(acq));
+    set_status("FAIL acquire code=" + std::to_string(static_cast<int>(acq)));
+    return false;
+  }
+  if (img >= m.framebuffers.size()) {
+    set_status("FAIL swapchain image index out of range");
     return false;
   }
   vkResetFences(m.device, 1, &m.in_flight[f]);
@@ -754,6 +816,7 @@ bool VulkanRenderer::draw_frame(float time_sec) {
     resize_pending_ = true;
   else if (pres != VK_SUCCESS) {
     LOGE("present failed: %d", static_cast<int>(pres));
+    set_status("FAIL present code=" + std::to_string(static_cast<int>(pres)));
     return false;
   }
   m.frame = (f + 1) % kFrames;
@@ -761,12 +824,12 @@ bool VulkanRenderer::draw_frame(float time_sec) {
 }
 
 void VulkanRenderer::shutdown() {
-  if (!impl_ || !impl_->device) {
+  if (!impl_) {
     ready_ = false;
     return;
   }
   Impl& m = *impl_;
-  vkDeviceWaitIdle(m.device);
+  if (m.device) vkDeviceWaitIdle(m.device);
   m.destroy_swapchain_resources();
   for (uint32_t i = 0; i < kFrames; ++i) {
     if (m.img_avail[i]) vkDestroySemaphore(m.device, m.img_avail[i], nullptr);
@@ -791,7 +854,7 @@ void VulkanRenderer::shutdown() {
   if (m.set_layout)
     vkDestroyDescriptorSetLayout(m.device, m.set_layout, nullptr);
   if (m.render_pass) vkDestroyRenderPass(m.device, m.render_pass, nullptr);
-  vkDestroyDevice(m.device, nullptr);
+  if (m.device) vkDestroyDevice(m.device, nullptr);
   if (m.surface) vkDestroySurfaceKHR(m.instance, m.surface, nullptr);
   if (m.instance) vkDestroyInstance(m.instance, nullptr);
   impl_ = std::make_unique<Impl>();
@@ -805,6 +868,11 @@ FrameStats VulkanRenderer::frame_stats() const {
   f.p99_ms = impl_->pub_p99.load();
   f.instances = impl_->pub_instances.load();
   f.total_frames = impl_->pub_total.load();
+  {
+    std::lock_guard<std::mutex> lk(g_status_mu);
+    std::snprintf(f.status.data(), f.status.size(), "%s",
+                  g_status.c_str());
+  }
   return f;
 }
 

@@ -2,6 +2,7 @@
 // Phase 0 P3 Vulkan bootstrap: instanced-box city, FIFO swapchain,
 // 2 frames in flight, frame-time stats to logcat once per second.
 // Android-only; sim/core never include this header.
+#include <array>
 #include <cstdint>
 #include <memory>
 
@@ -15,6 +16,9 @@ struct FrameStats {
   float p50_ms = 0, p95_ms = 0, p99_ms = 0;
   uint32_t instances = 0;
   uint64_t total_frames = 0;
+  // Last init/draw stage or failure, for the on-screen overlay so a
+  // device failure is visible in a screenshot, never a silent death.
+  std::array<char, 160> status{};
 };
 
 class VulkanRenderer {

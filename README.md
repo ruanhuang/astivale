@@ -6,10 +6,13 @@ Aggregate tables are authoritative; visible people and vehicles are
 deterministic projections. Simulation is deterministic (integer and
 fixed-point, command log per tick) and platform-independent.
 
-Status: Phase 0 (feasibility prototypes). CI builds host tests plus a
-debug APK (GameActivity shell, arm64-v8a, 16 KB alignment checked).
-Nothing here is a playable
-game yet; performance numbers are hypotheses until benchmarked.
+Status: Phase 0 prototypes mostly written; Phase 1 foundations
+started (log ring, headless runner, command-log/snapshot/save
+codecs with corruption tests). CI builds host tests (ASan/UBSan +
+TSan) plus a debug APK (GameActivity shell, arm64-v8a, 16 KB
+alignment checked, Vulkan instanced-city prototype with on-screen
+frame stats). Nothing here is a playable game yet; device
+performance is unverified until the P3 on-device soak returns.
 
 Layout follows the master plan: `native/core`, `native/sim`,
 `native/save`, `native/presentation`, `native/render`,

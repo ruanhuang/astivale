@@ -30,3 +30,12 @@ added; do not claim the 20k gate from a 12k run.
   1/s), so Nam's screenshot carries the numbers. Written locally
   2027-01-01; needs CI green + device confirmation that the overlay
   renders above the GameActivity surface.
+
+## Device (known 2027-01-01)
+
+Nam's phone: Samsung SM-A325F/DS (Galaxy A32 LTE), 6 GB RAM,
+128 GB ROM, Android 13. This is the real-device reference for gate
+evidence; it sits below the plan's primary tier assumptions, so a
+pass here is conservative evidence, and a fail needs tier analysis
+before changing targets. minSdk 29 / arm64-v8a APK is compatible
+(Android 13 = API 33).

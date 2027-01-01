@@ -18,6 +18,18 @@ struct Command {
 class Sim {
  public:
   explicit Sim(uint64_t seed) : seed_(seed) {}
+  // Restore from a verified snapshot (save load). Pending commands are
+  // not part of a snapshot; the caller re-enqueues future commands
+  // from the command log.
+  static Sim restore(uint64_t seed, uint64_t tick, int64_t population,
+                     int64_t homes) {
+    Sim sim(seed);
+    sim.tick_ = tick;
+    sim.population_ = population;
+    sim.homes_ = homes;
+    return sim;
+  }
+  uint64_t seed() const { return seed_; }
   void enqueue(Command c) { pending_.push_back(c); }
   void tick();
   uint64_t tick_count() const { return tick_; }

@@ -116,19 +116,19 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
                                                           jobject) {
   auto* r = g_renderer.load();
-  char buf[160];
+  char buf[320];
   if (r == nullptr) {
     std::snprintf(buf, sizeof(buf), "Astivale P3: starting...");
   } else {
     const auto f = r->frame_stats();
     std::snprintf(buf, sizeof(buf),
-                  "Astivale P3 instances=%u frames=%llu\n"
-                  "frame ms p50=%.1f p95=%.1f p99=%.1f",
+                  "Astivale P3 v0.0.2 instances=%u frames=%llu\n"
+                  "frame ms p50=%.1f p95=%.1f p99=%.1f\n%s",
                   f.instances,
                   static_cast<unsigned long long>(f.total_frames),
                   static_cast<double>(f.p50_ms),
                   static_cast<double>(f.p95_ms),
-                  static_cast<double>(f.p99_ms));
+                  static_cast<double>(f.p99_ms), f.status.data());
   }
   return env->NewStringUTF(buf);
 }

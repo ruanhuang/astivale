@@ -25,6 +25,21 @@ class MainActivity : GameActivity() {
     private external fun nativeSetInstanceCount(count: Int)
     private external fun nativeGetStats(): String
 
+    private fun safeSetInstanceCount(count: Int) {
+        if (loadError != null) return
+        try { nativeSetInstanceCount(count) } catch (t: Throwable) {
+            loadError = "nativeSetInstanceCount: $t"
+            Log.e(TAG, "native call failed", t)
+        }
+    }
+
+    private fun safeGetStats(): String {
+        loadError?.let { return "Astivale P3 v0.0.2 LOI TAI THU VIEN:\n$it" }
+        return try { nativeGetStats() } catch (t: Throwable) {
+            "Astivale P3 v0.0.2 LOI:\n$t"
+        }
+    }
+
     private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
     @Volatile private var thermalStatus: Int = -1
     private var instanceChoice: Int = 12000
@@ -35,7 +50,7 @@ class MainActivity : GameActivity() {
             // On-screen stats: the device gate evidence is Nam's
             // screenshot, so numbers must be visible, not logcat-only.
             val severe = if (thermalStatus >= 3) " (SEVERE+)" else ""
-            statsView?.text = nativeGetStats() +
+            statsView?.text = safeGetStats() +
                 "\nthermal=" + thermalStatus + severe +
                 "\ntap overlay: 12k/16k/20k"
             handler.postDelayed(this, 1000)
@@ -54,11 +69,13 @@ class MainActivity : GameActivity() {
             requested == 16000 || requested == 20000 -> requested
             else -> 12000
         }
-        nativeSetInstanceCount(instanceChoice)
+        safeSetInstanceCount(instanceChoice)
         Log.i(TAG, "P3 requested instances=$requested (0=default 12000)")
 
-        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-        if (pm != null) {
+        val pm = try {
+            getSystemService(Context.POWER_SERVICE) as? PowerManager
+        } catch (t: Throwable) { null }
+        if (pm != null) try {
             thermalStatus = pm.currentThermalStatus
             Log.i(TAG, "P3 thermal status=$thermalStatus")
             val listener = PowerManager.OnThermalStatusChangedListener { status ->
@@ -67,6 +84,8 @@ class MainActivity : GameActivity() {
             }
             thermalListener = listener
             pm.addThermalStatusListener(mainExecutor, listener)
+        } catch (t: Throwable) {
+            Log.e(TAG, "thermal listener failed", t)
         }
 
         val tv = TextView(this).apply {
@@ -85,7 +104,7 @@ class MainActivity : GameActivity() {
                     16000 -> 20000
                     else -> 12000
                 }
-                nativeSetInstanceCount(instanceChoice)
+                safeSetInstanceCount(instanceChoice)
                 recreate()
             }
         }
@@ -117,8 +136,17 @@ class MainActivity : GameActivity() {
     companion object {
         private const val TAG = "astivale"
 
+        // A load failure must show on screen, not kill the app
+        // before any UI exists (device gate, 2027-01-01 crash).
+        @Volatile var loadError: String? = null
+
         init {
-            System.loadLibrary("astivale")
+            try {
+                System.loadLibrary("astivale")
+            } catch (t: Throwable) {
+                loadError = t.toString()
+                Log.e(TAG, "loadLibrary astivale failed", t)
+            }
         }
     }
 }
