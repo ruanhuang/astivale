@@ -151,6 +151,40 @@ inline int64_t death_weight_per_mille_for_age_band(int32_t band) {
   }
 }
 
+// Needs-driven demography (placeholder [GT], readable causality):
+// effective health coverage lowers mortality (multiplier 1300 at
+// no coverage, 1000 at neutral 500, 700 at full); education
+// lowers fertility (demographic transition: 1150 / 1000 / 850)
+// while health nudges births up slightly (+/-50). Inputs are
+// effective coverage milliunits, clamped to [0, 1000]; outputs
+// are per-mille multipliers on the base rates, clamped to
+// [500, 1600] so services modulate, never switch off, demography.
+struct DemographicMultipliers {
+  int64_t birth_milli = 1000;
+  int64_t death_milli = 1000;
+};
+inline DemographicMultipliers demographic_multipliers_for(
+    int64_t health_milli, int64_t education_milli) {
+  auto clamp_milli = [](int64_t v) {
+    return v < 0 ? int64_t{0} : (v > 1000 ? int64_t{1000} : v);
+  };
+  const int64_t health = clamp_milli(health_milli);
+  const int64_t education = clamp_milli(education_milli);
+  DemographicMultipliers out;
+  out.death_milli = 1300 - 3 * health / 5;
+  out.birth_milli = 1150 - 3 * education / 10 + (health - 500) / 10;
+  auto clamp_mult = [](int64_t v) {
+    return v < 500 ? int64_t{500} : (v > 1600 ? int64_t{1600} : v);
+  };
+  out.birth_milli = clamp_mult(out.birth_milli);
+  out.death_milli = clamp_mult(out.death_milli);
+  return out;
+}
+struct DistrictDemography {
+  int32_t district = 0;
+  DemographicMultipliers multipliers;
+};
+
 // Monthly demographic step (Phase 1): births and deaths per cohort
 // from per-mille base rates scaled by the age-band weights above,
 // via stochastic rounding keyed by (seed, tick, cohort, process),
@@ -177,11 +211,15 @@ inline constexpr int64_t kMaxCohortResidents = int64_t{4'000'000'000'000LL};
 // capacity >= 0 caps total residents after the step: births that
 // would exceed it are not counted (exact accounting preserved).
 // -1 (default) means uncapped.
-inline CohortStepResult cohort_monthly_step(CohortTable* table,
-                                            uint64_t seed, uint64_t tick,
-                                            int64_t birth_per_mille,
-                                            int64_t death_per_mille,
-                                            int64_t capacity = -1) {
+// district_rates (optional): per-district multipliers from
+// demographic_multipliers_for; a district absent from the list
+// (or a hostile multiplier) reads neutral/clamped, never zero.
+inline CohortStepResult cohort_monthly_step(
+    CohortTable* table, uint64_t seed, uint64_t tick,
+    int64_t birth_per_mille, int64_t death_per_mille,
+    int64_t capacity = -1,
+    const std::vector<DistrictDemography>* district_rates =
+        nullptr) {
   CohortStepResult out;
   if (!table || !table->invariants_hold()) return out;
   auto clamp_rate = [](int64_t r) {
@@ -197,9 +235,25 @@ inline CohortStepResult cohort_monthly_step(CohortTable* table,
   for (size_t i = 0; i < initial_rows; ++i) {
     const int64_t before = entry_residents[i];
     if (before == 0) continue;
-    auto expected = [&](int64_t rate, int64_t weight) {
-      __int128 raw = static_cast<__int128>(before) * rate * weight;
-      raw = (raw << core::Fixed::kFracBits) / 1000000;
+    DemographicMultipliers mult;
+    if (district_rates) {
+      for (const DistrictDemography& d : *district_rates)
+        if (d.district == table->district[i]) {
+          mult = d.multipliers;
+          break;
+        }
+    }
+    auto clamp_mult = [](int64_t v) {
+      return v < 500 ? int64_t{500}
+                     : (v > 1600 ? int64_t{1600} : v);
+    };
+    const int64_t birth_mult = clamp_mult(mult.birth_milli);
+    const int64_t death_mult = clamp_mult(mult.death_milli);
+    auto expected = [&](int64_t rate, int64_t weight,
+                        int64_t multiplier) {
+      __int128 raw = static_cast<__int128>(before) * rate * weight *
+                     multiplier;
+      raw = (raw << core::Fixed::kFracBits) / 1000000000;
       if (raw > INT64_MAX) raw = INT64_MAX;
       return core::Fixed::from_raw(static_cast<int64_t>(raw));
     };
@@ -208,12 +262,14 @@ inline CohortStepResult cohort_monthly_step(CohortTable* table,
     int64_t births = core::stochastic_round(
         expected(birth_rate,
                  birth_weight_per_mille_for_age_band(
-                     table->age_band[i])),
+                     table->age_band[i]),
+                 birth_mult),
         core::rng_next(seed, key_base));
     int64_t deaths = core::stochastic_round(
         expected(death_rate,
                  death_weight_per_mille_for_age_band(
-                     table->age_band[i])),
+                     table->age_band[i]),
+                 death_mult),
         core::rng_next(seed, key_base + 1));
     if (deaths > before) deaths = before;
     if (capacity >= 0) {
@@ -707,6 +763,49 @@ inline int64_t effective_coverage_milli(int64_t capacity,
                               (500 + staff / 2) / 1000);
 }
 
+// Effective service tiers (ADR 0006): same 0-4 scale as the
+// capacity tiers, but read from effective (staffed) coverage,
+// so an unstaffed full-capacity hospital reads basic (2), not
+// full (3). Capacity tiers stay for HUD headroom; this is the
+// delivered-quality figure. Surplus (4) still needs capacity
+// >= 150% of residents and full effective coverage.
+inline int64_t effective_service_tier(int64_t capacity,
+                                      int64_t residents,
+                                      int64_t staffing_milli) {
+  if (capacity <= 0) return 0;
+  if (residents <= 0) return 3;
+  const int64_t eff =
+      effective_coverage_milli(capacity, residents, staffing_milli);
+  if (eff >= 1000)
+    return static_cast<__int128>(capacity) * 2 >=
+                   static_cast<__int128>(residents) * 3
+               ? 4
+               : 3;
+  if (eff >= 500) return 2;
+  return 1;
+}
+inline DistrictServiceTiers effective_service_tiers_of(
+    const DistrictServices& s, int64_t residents,
+    int64_t employed_pool) {
+  const DistrictStaffing st = service_staffing_of(s, employed_pool);
+  DistrictServiceTiers t;
+  t.food = effective_service_tier(s.food_capacity, residents, st.food);
+  t.health =
+      effective_service_tier(s.health_capacity, residents, st.health);
+  t.education = effective_service_tier(s.education_capacity,
+                                       residents, st.education);
+  t.leisure =
+      effective_service_tier(s.leisure_capacity, residents, st.leisure);
+  t.safety =
+      effective_service_tier(s.safety_capacity, residents, st.safety);
+  t.transport = effective_service_tier(s.transport_capacity,
+                                       residents, st.transport);
+  t.environment =
+      effective_service_tier(s.green_capacity, residents,
+                             st.environment);
+  return t;
+}
+
 // Per-district built state (ADR 0004): homes, jobs and service
 // capacity per district as a SoA table like cohorts. Citywide
 // totals are derived sums, never stored. Rows are unique by
@@ -896,6 +995,9 @@ struct DistrictSummary {
   int64_t jobs = 0;
   DistrictServices services;
   DistrictServiceTiers service_tiers;
+  // Delivered quality after staffing (ADR 0006), beside the
+  // capacity tiers above.
+  DistrictServiceTiers effective_tiers;
   DistrictStaffing staffing;
   // Age structure derived from cohort bands: children (0-1),
   // working age (2-4), retired (5); sums to residents.
@@ -968,6 +1070,8 @@ inline std::vector<DistrictSummary> district_summaries(
       d.dependency_per_mille = 10000;
     }
     d.service_tiers = service_tiers_of(d.services, d.residents);
+    d.effective_tiers = effective_service_tiers_of(
+        d.services, d.residents, d.employed);
     d.staffing = service_staffing_of(d.services, d.employed);
     d.utility_milli = district_utility_milli_resident_weighted(
         needs_from_services_staffed(housing, d.services,

@@ -13,8 +13,8 @@ int64_t clamped_add(int64_t cur, int64_t delta) {
   if (v > kMaxCount) return kMaxCount;
   return static_cast<int64_t>(v);
 }
-// Placeholder demographic rates until services/housing drive them
-// (docs/SNAPSHOT_V2.md decision 2).
+// Base demographic rates; per-district health/education
+// coverage modulates them (docs/DEMOGRAPHY.md).
 constexpr int64_t kBirthPerMille = 11;
 constexpr int64_t kDeathPerMille = 8;
 }  // namespace
@@ -93,8 +93,30 @@ void Sim::tick() {
     const int64_t total_homes = homes();
     const int64_t capacity = total_homes > 0 ? total_homes * 3 : -1;
     if (population() > 0) {
+      // Needs-driven demography: each district's effective
+      // (staffed) health/education coverage modulates its
+      // birth/death multipliers (cohorts.hpp). Staffing reads
+      // employed as of month entry, like migration below.
+      std::vector<DistrictDemography> rates;
+      for (const DistrictTotals& t : district_totals(cohorts_)) {
+        const size_t row = districts_.find(t.district);
+        const DistrictServices svc =
+            row < districts_.size() ? districts_.services_of(row)
+                                    : DistrictServices{};
+        const DistrictStaffing staffing =
+            service_staffing_of(svc, t.employed);
+        rates.push_back(
+            {t.district,
+             demographic_multipliers_for(
+                 effective_coverage_milli(svc.health_capacity,
+                                          t.residents,
+                                          staffing.health),
+                 effective_coverage_milli(svc.education_capacity,
+                                          t.residents,
+                                          staffing.education))});
+      }
       cohort_monthly_step(&cohorts_, seed_, tick_, kBirthPerMille,
-                          kDeathPerMille, capacity);
+                          kDeathPerMille, capacity, &rates);
       // Aging between age bands (ADR 0005 slice 4), exact
       // conservation; runs before migration/employment so
       // participation sees the aged mix.

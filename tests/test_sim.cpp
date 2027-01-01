@@ -1,8 +1,10 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 #include "astivale/sim/sim.hpp"
 #include "astivale/sim/cohorts.hpp"
+#include "astivale/sim/budget.hpp"
 
 using namespace astivale;
 
@@ -910,9 +912,124 @@ int main() {
     auto staffed = summary_with_employed(1000);
     assert(staffed.utility_milli > unstaffed.utility_milli);
     assert(staffed.staffing.worst() == 1000);
+    // Effective tiers: capacity tier full both ways, delivered
+    // tier drops to basic when unstaffed.
+    assert(unstaffed.service_tiers.health == 3 &&
+           staffed.service_tiers.health == 3);
+    assert(unstaffed.effective_tiers.health == 2 &&
+           staffed.effective_tiers.health == 3);
+    assert(sim::effective_service_tier(0, 1000, 1000) == 0);
+    assert(sim::effective_service_tier(2000, 1000, 1000) == 4);
+    assert(sim::effective_service_tier(2000, 1000, 0) == 2);
     std::printf("staffing utility unstaffed=%lld staffed=%lld\n",
                 (long long)unstaffed.utility_milli,
                 (long long)staffed.utility_milli);
+  }
+
+  // Needs-driven demography: health lowers mortality,
+  // education lowers fertility, hostile inputs clamp.
+  {
+    auto neutral = sim::demographic_multipliers_for(500, 500);
+    assert(neutral.birth_milli == 1000 &&
+           neutral.death_milli == 1000);
+    auto bare = sim::demographic_multipliers_for(0, 0);
+    assert(bare.death_milli == 1300 && bare.birth_milli == 1100);
+    auto served = sim::demographic_multipliers_for(1000, 1000);
+    assert(served.death_milli == 700 &&
+           served.birth_milli == 900);
+    auto hostile = sim::demographic_multipliers_for(-999, 99999);
+    assert(hostile.death_milli == 1300 &&
+           hostile.birth_milli == 800);
+    // A/B over 12 months at scale: full health dies less,
+    // full education births less; accounting exact both ways.
+    auto run_year = [](int64_t health, int64_t education) {
+      sim::CohortTable t;
+      t.resize(6);
+      for (int b = 0; b < 6; ++b) {
+        t.age_band[b] = b;
+        t.residents[b] = 100000;
+      }
+      std::vector<sim::DistrictDemography> rates = {
+          {0, sim::demographic_multipliers_for(health,
+                                               education)}};
+      int64_t births = 0, deaths = 0;
+      for (int m = 1; m <= 12; ++m) {
+        auto r = sim::cohort_monthly_step(
+            &t, 42, static_cast<uint64_t>(m * 3600), 11, 8, -1,
+            &rates);
+        assert(r.applied && t.invariants_hold());
+        births += r.births;
+        deaths += r.deaths;
+      }
+      assert(t.total_residents() == 600000 + births - deaths);
+      return std::pair<int64_t, int64_t>{births, deaths};
+    };
+    auto no_health = run_year(0, 500);
+    auto full_health = run_year(1000, 500);
+    assert(full_health.second < no_health.second);
+    auto no_edu = run_year(500, 0);
+    auto full_edu = run_year(500, 1000);
+    assert(full_edu.first < no_edu.first);
+    std::printf("demography needs deaths bare=%lld served=%lld "
+                "births noedu=%lld fulledu=%lld\n",
+                (long long)no_health.second,
+                (long long)full_health.second,
+                (long long)no_edu.first,
+                (long long)full_edu.first);
+    // Hostile multiplier in the list clamps, never zeroes.
+    sim::CohortTable t;
+    t.resize(1);
+    t.residents[0] = 100000;
+    std::vector<sim::DistrictDemography> evil = {
+        {0, {-1000000, 1000000}}};
+    auto r = sim::cohort_monthly_step(&t, 42, 3600, 11, 8, -1,
+                                      &evil);
+    assert(r.applied && r.births > 0 && r.deaths > 0);
+  }
+
+  // City budget core (ADR 0007 slice 1): exact tax/upkeep,
+  // deficit, saturation, hostile clamps, fail closed.
+  {
+    sim::DistrictTable d;
+    d.append_row(0);
+    d.homes[0] = 1000;
+    d.jobs[0] = 500;
+    d.health_capacity[0] = 1000;     // 3/unit
+    d.education_capacity[0] = 1000;  // 2/unit
+    d.food_capacity[0] = 1000;
+    // upkeep = 1000+500+3000+2000+1000 = 7500.
+    const int64_t income_raw = int64_t{450000} << 32;
+    auto m = sim::monthly_budget(10000, income_raw, d);
+    assert(m.applied && m.tax_revenue == 45000 &&
+           m.upkeep == 7500 && m.net == 37500 &&
+           m.balance_after == 47500 && !m.deficit);
+    // No income, empty treasury: deficit is reported.
+    auto broke = sim::monthly_budget(0, 0, d);
+    assert(broke.applied && broke.balance_after == -7500 &&
+           broke.deficit);
+    // Hostile policy/income clamp; tax capped at 100%.
+    auto hostile = sim::monthly_budget(
+        0, -5, d, sim::BudgetPolicy{99999});
+    assert(hostile.tax_revenue == 0);
+    auto full_tax = sim::monthly_budget(
+        0, income_raw, d, sim::BudgetPolicy{99999});
+    assert(full_tax.tax_revenue == 450000);
+    // Saturation never overflows.
+    sim::DistrictTable huge;
+    huge.append_row(0);
+    huge.health_capacity[0] = int64_t{4'000'000'000'000LL};
+    auto sat = sim::monthly_budget(sim::kMaxBalance,
+                                   INT64_MAX, huge);
+    assert(sat.applied && sat.upkeep == sim::kMaxBalance &&
+           sat.balance_after <= sim::kMaxBalance &&
+           sat.balance_after >= -sim::kMaxBalance);
+    // Broken table fails closed.
+    sim::DistrictTable broken;
+    broken.district.push_back(0);
+    assert(!sim::monthly_budget(0, income_raw, broken).applied);
+    std::printf("budget tax=%lld upkeep=%lld balance=%lld\n",
+                (long long)m.tax_revenue, (long long)m.upkeep,
+                (long long)m.balance_after);
   }
 
   // Age structure + dependency ratio from mixed bands.
