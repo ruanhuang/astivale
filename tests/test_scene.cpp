@@ -280,6 +280,22 @@ int main() {
     if (overlay_placement(make_city_scene(1, 42), ps).size() != 1)
       return 71;
     std::printf("placement scene ok instances=2 ghost=1\n");
+    // Slice 5b ghost size: a reserved 2x2 service footprint
+    // projects as 4 amber ghost instances at its 4 cells.
+    astivale::sim::PlacementGrid fg(1);
+    if (!fg.reserve_rect(0, 10, 10, 2, 2)) return 72;
+    auto ghosts = make_placement_scene(fg, 100);
+    if (ghosts.size() != 4) return 73;
+    for (const auto& gi : ghosts)
+      if (gi.seed != 0xffffffffu || gi.scale[1] != 3.2f)
+        return 74;
+    if (!fg.complete_rect(0, 10, 10, 2, 2)) return 75;
+    auto built = make_placement_scene(fg, 100);
+    if (built.size() != 4) return 76;
+    for (const auto& bi : built)
+      if (bi.seed == 0xffffffffu || bi.scale[1] < 9.6f)
+        return 77;
+    std::printf("footprint ghost ok 2x2=4 amber\n");
   }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),

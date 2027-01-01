@@ -700,22 +700,30 @@ inline ZoningTable zoning_migrated_from_built(
   return table;
 }
 
-// Placement/queue cross-check (ADR 0021 slice 2b-ii):
-// every placed queue row holds exactly its reserved cell,
-// reserved cells are exactly the placed rows, grid within
-// the AVPL cap. Occupied cells are free-standing history.
+// Placement/queue cross-check (ADR 0021 slices 2b-ii+5b):
+// every placed queue row holds exactly its reserved
+// footprint rect (size from kind), reserved cells are
+// exactly the placed rects, grid within the AVPL cap.
+// Occupied cells are free-standing history. A pre-5b save
+// holding a placed service (1 reserved cell) now fails
+// this check closed; no such save was ever sent to Nam
+// (final-only), so no migration is owed.
 inline bool placement_consistent(const Snapshot& s) {
   if (s.placement.district_count() < 0 ||
       s.placement.district_count() > kMaxPlacementDistricts)
     return false;
-  int64_t placed = 0;
+  int64_t placed_cells = 0;
   for (const ConstructionRow& r : s.construction.rows) {
     if (r.cell_x < 0) continue;
-    ++placed;
-    if (!s.placement.reserved(r.district, r.cell_x, r.cell_z))
+    const auto fp = footprint_for_kind(r.kind);
+    if (!fp) return false;
+    placed_cells += fp->cells();
+    if (!s.placement.rect_reserved(r.district, r.cell_x,
+                                   r.cell_z, fp->width,
+                                   fp->depth))
       return false;
   }
-  return placed == s.placement.total_reserved();
+  return placed_cells == s.placement.total_reserved();
 }
 
 inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {

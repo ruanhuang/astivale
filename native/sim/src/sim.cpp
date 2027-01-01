@@ -78,10 +78,20 @@ void Sim::tick() {
             construction_.cancel(
                 static_cast<uint64_t>(c.amount));
         if (!cancelled.applied) break;
-        if (cancelled.cell_x >= 0)
-          placement_.release_reserved(cancelled.district,
-                                      cancelled.cell_x,
-                                      cancelled.cell_z);
+        if (cancelled.cell_x >= 0) {
+          // Slice 5b: release the whole footprint rect,
+          // size derived from persisted kind (no save change).
+          const auto fp = footprint_for_kind(cancelled.kind);
+          if (fp)
+            placement_.release_rect(cancelled.district,
+                                    cancelled.cell_x,
+                                    cancelled.cell_z, fp->width,
+                                    fp->depth);
+          else
+            placement_.release_reserved(cancelled.district,
+                                        cancelled.cell_x,
+                                        cancelled.cell_z);
+        }
         const int64_t refund = cancellation_refund(
             cancelled.kind, cancelled.units_unbuilt);
         __int128 balance =
@@ -203,16 +213,19 @@ void Sim::tick() {
                                   0, 0, 0, 0};
             break;
           }
-          // ADR 0021 slice 2b: a placed build reserves its
-          // cell before enqueue; occupied/reserved/invalid
-          // cell fails closed with no spend. Unplaced
-          // (cell -1/-1) keeps district-wide behaviour.
+          // ADR 0021 slices 2b+5b: a placed build reserves
+          // its whole footprint rect (1x1 homes/jobs, 2x2
+          // services/utilities [GT]) before enqueue; any
+          // occupied/reserved/edge cell fails closed with
+          // no spend. Unplaced keeps district-wide build.
           const bool placed =
               c.cell_x >= 0 || c.cell_z >= 0;
+          const auto fp = footprint_for_kind(kind);
           if (placed &&
-              (!ensure_placement(c.district) ||
-               !placement_.reserve(c.district, c.cell_x,
-                                   c.cell_z))) {
+              (!fp || !ensure_placement(c.district) ||
+               !placement_.reserve_rect(c.district, c.cell_x,
+                                        c.cell_z, fp->width,
+                                        fp->depth))) {
             last_construction_ = {c.type, c.district, c.amount,
                                   0, 0, 0, 0};
             break;
@@ -220,9 +233,10 @@ void Sim::tick() {
           const uint64_t row_id = construction_.enqueue(
               c.district, kind, q.built, c.cell_x, c.cell_z);
           if (row_id == 0) {
-            if (placed)
-              placement_.release_reserved(c.district, c.cell_x,
-                                          c.cell_z);
+            if (placed && fp)
+              placement_.release_rect(c.district, c.cell_x,
+                                      c.cell_z, fp->width,
+                                      fp->depth);
             last_construction_ = {c.type, c.district, c.amount,
                                   0, 0, 0, 0};
             break;
@@ -234,15 +248,18 @@ void Sim::tick() {
             districts_.append_row(c.district);
           break;
         }
-        // Demolish-at-cell (ADR 0021): a placed demolition
-        // must name an occupied cell, else fail closed with
-        // no capacity change and no salvage. The cell frees
-        // only when units actually demolished (below).
+        // Demolish-at-cell (ADR 0021 slices 4c+5b): a
+        // placed demolition must name a fully occupied
+        // footprint rect, else fail closed (no capacity
+        // change, no salvage). Rect frees only when units
+        // actually demolished (below).
         const bool demolish_cell =
             c.cell_x >= 0 || c.cell_z >= 0;
+        const auto dfp = footprint_for_kind(kind);
         if (demolish_cell &&
-            !placement_.occupied(c.district, c.cell_x,
-                                 c.cell_z)) {
+            (!dfp || !placement_.rect_occupied(
+                         c.district, c.cell_x, c.cell_z,
+                         dfp->width, dfp->depth))) {
           last_construction_ = {c.type, c.district, c.amount,
                                 0, 0, 0, 0};
           break;
@@ -286,8 +303,10 @@ void Sim::tick() {
           treasury_ = balance > kMaxBalance
                           ? kMaxBalance
                           : static_cast<int64_t>(balance);
-          if (demolish_cell && demolished > 0)
-            placement_.clear(c.district, c.cell_x, c.cell_z);
+          if (demolish_cell && demolished > 0 && dfp)
+            placement_.clear_rect(c.district, c.cell_x,
+                                  c.cell_z, dfp->width,
+                                  dfp->depth);
           last_construction_ = {c.type, c.district, c.amount,
                                 -demolished, 0, refund};
         }
@@ -328,9 +347,13 @@ void Sim::tick() {
       if (adv.applied)
         for (const ConstructionCompletion& done :
              adv.completions) {
-          if (done.finished && done.cell_x >= 0)
-            placement_.complete(done.district, done.cell_x,
-                                done.cell_z);
+          if (done.finished && done.cell_x >= 0) {
+            const auto fp = footprint_for_kind(done.kind);
+            if (fp)
+              placement_.complete_rect(done.district,
+                                       done.cell_x, done.cell_z,
+                                       fp->width, fp->depth);
+          }
           if (done.units <= 0) continue;
           size_t idx = districts_.find(
               static_cast<int32_t>(done.district));

@@ -92,16 +92,18 @@ sleep 15
 PID="$("$ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r')"
 "$ADB" exec-out screencap -p > "$OUT/screenshot.png" || true
 "$ADB" logcat -d > "$OUT/logcat.txt" || true
-# Streak isolation: ground-only launch (run 53201839842)
-# was CLEAN while normal shot streaked => instance draw.
-# Third launch is now instances-only (debug_draw 2):
-# streaks there confirm instance path without ground.
+# Streak isolation: ground-only (53201839842) CLEAN,
+# instances-only (53203623378) streaked => instance draw
+# at grazing attract pitch (~14 deg). Third launch is now
+# steep camera (debug_draw 3, pitch 0.62 rad, same
+# instances): clean => grazing aliasing/presentation fix,
+# streaked => geometry/instance path bug.
 "$ADB" shell am force-stop "$PKG" || true
 sleep 2
-"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 2 | tee "$OUT/launch3.log"
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 3 | tee "$OUT/launch3.log"
 sleep 10
-"$ADB" exec-out screencap -p > "$OUT/screenshot-instances.png" || true
-"$ADB" logcat -d > "$OUT/logcat-instances.txt" || true
+"$ADB" exec-out screencap -p > "$OUT/screenshot-steep.png" || true
+"$ADB" logcat -d > "$OUT/logcat-steep.txt" || true
 ls -l "$OUT"
 
 FAIL=0

@@ -215,6 +215,14 @@ class PlacementGrid {
     reserved_total_ -= w * d;
     return true;
   }
+  bool rect_reserved(int64_t district, int64_t x, int64_t z,
+                     int64_t w, int64_t d) const {
+    return rect_all(district, x, z, w, d, true);
+  }
+  bool rect_occupied(int64_t district, int64_t x, int64_t z,
+                     int64_t w, int64_t d) const {
+    return rect_all(district, x, z, w, d, false);
+  }
   bool clear_rect(int64_t district, int64_t x, int64_t z,
                   int64_t w, int64_t d) {
     if (!rect_all(district, x, z, w, d, false)) return false;
@@ -323,8 +331,8 @@ class PlacementGrid {
 // avoid an include cycle). Homes/jobs 1x1, services and
 // utilities 2x2 [GT]; demolish mirrors its build tool.
 // Unknown/non-placement tool -> nullopt (fail closed).
-// Wiring into Sim reserve/complete/cancel/demolish is
-// slice 5b; until then placed builds stay 1x1 in sim state.
+// Slice 5b wires these rects into Sim reserve/complete/
+// cancel/demolish; anchor cell persisted, size derived.
 struct Footprint {
   int64_t width = 1;
   int64_t depth = 1;
@@ -343,6 +351,19 @@ inline std::optional<Footprint> footprint_for_tool_id(
   }
 }
 
+// Placement preview validity for a player tool at a cell
+// (shell ghost/toast before tap commits): true only when
+// the tool has a footprint and its whole rect is free.
+// Pure query, never mutates; unknown tool fails closed.
+inline bool can_place_tool(const PlacementGrid& grid,
+                           int64_t district, int64_t cell_x,
+                           int64_t cell_z, uint32_t tool_id) {
+  const auto fp = footprint_for_tool_id(tool_id);
+  if (!fp) return false;
+  return grid.can_reserve_rect(district, cell_x, cell_z,
+                               fp->width, fp->depth);
+}
+
 // Construction kind (construction.hpp: 0 homes, 1 jobs,
 // 2..8 services, 9..11 utilities) -> footprint. Slice 5b
 // derives the rect from the persisted kind at reserve/
@@ -351,6 +372,46 @@ inline std::optional<Footprint> footprint_for_kind(int kind) {
   if (kind == 0 || kind == 1) return Footprint{1, 1};
   if (kind >= 2 && kind <= 11) return Footprint{2, 2};
   return std::nullopt;
+}
+
+// ADR 0022 slice 1: deterministic cell allocator for the
+// zoning auto-builder. Among all free footprint anchors in
+// a district, pick the one with the smallest splitmix64
+// hash of (seed, district, x, z): seeded scatter, stable
+// on every device, no RNG state, never mutates. Successive
+// claims with the same seed take the next-smallest free
+// anchor once earlier ones are reserved. Nullopt when no
+// rect fits (full district / hostile size): caller falls
+// back to district-wide development.
+inline std::optional<PlacementCell> find_free_anchor(
+    const PlacementGrid& grid, int64_t district, int64_t w,
+    int64_t d, uint64_t seed) {
+  if (w < 1 || d < 1 || w > 8 || d > 8 || district < 0 ||
+      district >= grid.district_count())
+    return std::nullopt;
+  auto mix = [](uint64_t v) {
+    v += 0x9e3779b97f4a7c15ull;
+    v = (v ^ (v >> 30)) * 0xbf58476d1ce4e5b9ull;
+    v = (v ^ (v >> 27)) * 0x94d049bb133111ebull;
+    return v ^ (v >> 31);
+  };
+  std::optional<PlacementCell> best;
+  uint64_t best_hash = ~uint64_t{0};
+  for (int64_t z = 0; z + d <= kPlacementCellsPerSide; ++z)
+    for (int64_t x = 0; x + w <= kPlacementCellsPerSide; ++x) {
+      if (!grid.can_reserve_rect(district, x, z, w, d))
+        continue;
+      const uint64_t h = mix(
+          seed ^ mix(static_cast<uint64_t>(district) *
+                         0x100000001b3ull +
+                     static_cast<uint64_t>(z) * 64 +
+                     static_cast<uint64_t>(x)));
+      if (!best || h < best_hash) {
+        best = PlacementCell{district, x, z};
+        best_hash = h;
+      }
+    }
+  return best;
 }
 
 // ADR 0021 slice 2a: placement payload codec "AVPL" v1 for

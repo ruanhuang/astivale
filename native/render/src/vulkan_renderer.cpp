@@ -782,7 +782,11 @@ bool VulkanRenderer::draw_frame(float time_sec,
   float aspect = m.extent.height
                      ? static_cast<float>(m.extent.width) / m.extent.height
                      : 1.0f;
-  if (player_cam != nullptr)
+  if (debug_draw_mode_ == 3) {
+    Camera steep;  // pitch 0.62, distance 2600 defaults
+    steep.yaw = time_sec * 0.05f;
+    camera_view_proj(steep, aspect, 150.0f, u.view_proj);
+  } else if (player_cam != nullptr)
     camera_view_proj(*player_cam, aspect, 150.0f, u.view_proj);
   else
     orbit_view_proj(time_sec, aspect, u.view_proj);

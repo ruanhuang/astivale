@@ -651,7 +651,8 @@ Java_com_astivale_citybuilder_MainActivity_nativeSetSpeed(
 extern "C" JNIEXPORT void JNICALL
 Java_com_astivale_citybuilder_MainActivity_nativeSetDebugDraw(
     JNIEnv* /*env*/, jobject /*thiz*/, jint mode) {
-  const int snapped = mode == 1 || mode == 2 ? mode : 0;
+  const int snapped =
+      mode == 1 || mode == 2 || mode == 3 ? mode : 0;
   g_debug_draw_mode.store(snapped);
   LOGI("astivale debug draw mode=%d", snapped);
 }

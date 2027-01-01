@@ -56,9 +56,12 @@ class VulkanRenderer {
     return placement_.size();
   }
   // Streak isolation: 0 normal, 1 ground only,
-  // 2 instances only. Presentation debug, never sim.
+  // 2 instances only, 3 steep camera (pitch 0.62 rad,
+  // same instances: streaks gone => grazing-angle
+  // aliasing, streaks stay => geometry/instance path).
+  // Presentation debug, never sim.
   void set_debug_draw_mode(int mode) {
-    debug_draw_mode_ = mode < 0 || mode > 2 ? 0 : mode;
+    debug_draw_mode_ = mode < 0 || mode > 3 ? 0 : mode;
   }
   bool ready() const { return ready_; }
   FrameStats frame_stats() const;

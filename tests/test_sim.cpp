@@ -2655,7 +2655,15 @@ int main() {
       assert(fg.reserve_rect(1, 62, 62, 2, 2));  // far corner ok
       assert(fg.release_rect(1, 62, 62, 2, 2));
       assert(fg.total_reserved() == 0);
-      std::printf("placement footprint rect ok\n");
+      // Preview validity mirrors reserve exactly, no mutation.
+    const uint64_t preview_hash = fg.hash();
+    assert(sim::can_place_tool(fg, 0, 20, 20, 4));   // 2x2 free
+    assert(!sim::can_place_tool(fg, 0, 63, 20, 4));  // edge
+    assert(sim::can_place_tool(fg, 0, 63, 20, 1));   // 1x1 fits
+    assert(!sim::can_place_tool(fg, 0, 20, 20, 99));
+    assert(!sim::can_place_tool(fg, 9, 20, 20, 1));
+    assert(fg.hash() == preview_hash);
+    std::printf("placement footprint rect ok\n");
     }
     std::printf("geography slice1 cell99=%d,%d dist=%lld\n",
                 geo.grid_x[99], geo.grid_y[99],
@@ -3542,6 +3550,119 @@ int main() {
     assert(placed.placement().total_occupied() == 0);
     std::printf("placement wiring ok reserved->occupied "
                 "cancel/demolish-frees fail-closed\n");
+  }
+
+  // ADR 0022 slice 1: deterministic cell allocator.
+  {
+    sim::PlacementGrid ag(2);
+    auto a1 = sim::find_free_anchor(ag, 0, 2, 2, 42);
+    auto a2 = sim::find_free_anchor(ag, 0, 2, 2, 42);
+    assert(a1 && a2 && a1->local_x == a2->local_x &&
+           a1->local_z == a2->local_z);
+    assert(a1->local_x <= 62 && a1->local_z <= 62);
+    assert(ag.total_reserved() == 0);  // pure query
+    // Reserved anchor is never re-offered; next claim moves.
+    assert(ag.reserve_rect(0, a1->local_x, a1->local_z, 2, 2));
+    auto a3 = sim::find_free_anchor(ag, 0, 2, 2, 42);
+    assert(a3 && (a3->local_x != a1->local_x ||
+                  a3->local_z != a1->local_z));
+    assert(ag.can_reserve_rect(0, a3->local_x, a3->local_z,
+                               2, 2));
+    // Different seed scatters elsewhere (some seed differs).
+    bool scattered = false;
+    for (uint64_t s = 0; s < 32; ++s) {
+      auto ax = sim::find_free_anchor(ag, 1, 1, 1, s);
+      assert(ax);
+      if (s > 0 && (ax->local_x !=
+                        sim::find_free_anchor(ag, 1, 1, 1, 0)
+                            ->local_x ||
+                    ax->local_z !=
+                        sim::find_free_anchor(ag, 1, 1, 1, 0)
+                            ->local_z))
+        scattered = true;
+    }
+    assert(scattered);
+    // Hostile sizes / district fail closed.
+    assert(!sim::find_free_anchor(ag, 0, 0, 2, 1));
+    assert(!sim::find_free_anchor(ag, 0, 9, 1, 1));
+    assert(!sim::find_free_anchor(ag, 5, 1, 1, 1));
+    assert(!sim::find_free_anchor(ag, -1, 1, 1, 1));
+    // Full district -> nullopt (8x8 tiles cover 64x64).
+    sim::PlacementGrid full(1);
+    for (int64_t z = 0; z < 64; z += 8)
+      for (int64_t x = 0; x < 64; x += 8)
+        assert(full.reserve_rect(0, x, z, 8, 8));
+    assert(!sim::find_free_anchor(full, 0, 1, 1, 7));
+    std::printf("cell allocator ok deterministic scatter "
+                "full=nullopt\n");
+  }
+
+  // ADR 0021 slice 5b: placed service reserves its 2x2
+  // footprint atomically; partial overlap / district edge
+  // fail closed with no spend; completion occupies all 4
+  // cells; cancel releases all 4; demolish-at-cell needs
+  // and frees the whole rect.
+  {
+    sim::Sim svc(11);
+    const int64_t treasury0 = svc.treasury();
+    svc.enqueue({1, sim::CommandType::kAddFoodCapacity, 10, 0,
+                 20, 20});
+    svc.tick();
+    assert(svc.placement().total_reserved() == 4);
+    assert(svc.placement().reserved(0, 21, 21));
+    assert(svc.placement().rect_reserved(0, 20, 20, 2, 2));
+    const int64_t treasury1 = svc.treasury();
+    assert(treasury1 < treasury0);
+    // Partial overlap (anchor free, rect hits reserved).
+    svc.enqueue({2, sim::CommandType::kAddFoodCapacity, 10, 0,
+                 19, 20});
+    svc.tick();
+    assert(svc.last_construction().queued == 0);
+    assert(svc.treasury() == treasury1);
+    assert(svc.placement().total_reserved() == 4);
+    // Edge: 2x2 anchored at x=63 leaves the district.
+    svc.enqueue({3, sim::CommandType::kAddFoodCapacity, 10, 0,
+                 63, 30});
+    svc.tick();
+    assert(svc.last_construction().queued == 0);
+    assert(svc.treasury() == treasury1);
+    // Food build_months=2: two monthly advances occupy 4.
+    while (svc.tick_count() < 7200) svc.tick();
+    assert(svc.placement().total_reserved() == 0);
+    assert(svc.placement().total_occupied() == 4);
+    assert(svc.placement().rect_occupied(0, 20, 20, 2, 2));
+    // Wrong-anchor demolish (rect only partly occupied).
+    const int64_t food0 = svc.services().food_capacity;
+    assert(food0 > 0);
+    svc.enqueue({7201, sim::CommandType::kAddFoodCapacity,
+                 -10, 0, 19, 20});
+    svc.tick();
+    assert(svc.services().food_capacity == food0);
+    assert(svc.placement().total_occupied() == 4);
+    // Correct anchor demolishes and frees all 4 cells.
+    svc.enqueue({7202, sim::CommandType::kAddFoodCapacity,
+                 -10, 0, 20, 20});
+    svc.tick();
+    assert(svc.services().food_capacity == food0 - 10);
+    assert(svc.placement().total_occupied() == 0);
+    // Cancel releases the whole reserved rect for reuse.
+    sim::Sim svc_cancel(12);
+    svc_cancel.enqueue({1, sim::CommandType::kAddPowerCapacity,
+                        10, 0, 30, 30});
+    svc_cancel.tick();
+    assert(svc_cancel.placement().total_reserved() == 4);
+    const uint64_t row_id =
+        svc_cancel.construction_queue().rows[0].id;
+    svc_cancel.enqueue({2, sim::CommandType::kCancelConstruction,
+                        static_cast<int64_t>(row_id), 0});
+    svc_cancel.tick();
+    assert(svc_cancel.placement().total_reserved() == 0);
+    svc_cancel.enqueue({3, sim::CommandType::kAddPowerCapacity,
+                        10, 0, 30, 30});
+    svc_cancel.tick();
+    assert(svc_cancel.placement().total_reserved() == 4);
+    std::printf("footprint wiring ok 2x2 reserve/complete/"
+                "cancel/demolish fail-closed\n");
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

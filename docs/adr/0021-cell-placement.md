@@ -62,15 +62,21 @@ Slices:
   grid, bounded by the P3 instance budget; decorative
   city remains only for the founding demo.
 
-Slice 5a (local, unverified until CI): footprint core --
+Slice 5a footprint core pushed 22a98f0 2027-01-02 (host +
+android CI green, emulator pending at write time):
 homes/jobs 1x1, services/utilities 2x2 [GT], atomic rect
 reserve/complete/release/clear on PlacementGrid (anchor =
 tapped cell, extends +x/+z, max 8x8, edge/overlap/hostile
-fail closed with no mutation). Slice 5b wires footprints
-into Sim reserve/complete/cancel/demolish + ghost size;
-until then placed builds stay 1x1 in sim state, so no save
-format change yet. Open: whether
-zoning ceilings or placement drives growth once both
-exist (ADR 0009 development may become the auto-builder
-for zoned cells the player has not placed manually).
+fail closed with no mutation). Slice 5b (local, unverified
+until CI) wires footprints into Sim reserve/complete/
+cancel/demolish, size derived from persisted construction
+kind so no save-format change; snapshot cross-check now
+requires reserved cells == placed footprint rects (a
+pre-5b placed-service save would fail closed; none was
+ever sent to Nam, final-only). Ghost size follows for
+free: the placement scene emits one amber instance per
+reserved cell, so a 2x2 service shows a 2x2 ghost.
+Open: zoning
+auto-builder design is ADR 0022 (development claims real
+cells, manual placement keeps priority via the grid).
 Final-only unchanged: no intermediate APK to Nam.

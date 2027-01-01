@@ -126,6 +126,31 @@ int main() {
     broken.state_hash = snapshot_hash(broken);
     assert(encode_snapshot(broken).empty());
   }
+  // Placed service footprint (ADR 0021 slice 5b): 2x2
+  // reserved rect survives save/restore; a grid missing
+  // part of the rect cannot encode (cross-check).
+  {
+    Sim svc(13);
+    svc.enqueue(
+        {1, CommandType::kAddFoodCapacity, 10, 0, 8, 9});
+    for (int i = 0; i < 100; ++i) svc.tick();
+    assert(svc.placement().total_reserved() == 4);
+    Snapshot ssnap = snapshot_of(svc, 13);
+    auto sbytes = encode_snapshot(ssnap);
+    assert(!sbytes.empty());
+    Snapshot sback;
+    assert(decode_snapshot(sbytes.data(), sbytes.size(),
+                           &sback));
+    assert(sback.placement.total_reserved() == 4);
+    assert(sback.placement.rect_reserved(0, 8, 9, 2, 2));
+    assert(sback.state_hash == svc.state_hash());
+    Snapshot partial = ssnap;
+    PlacementGrid one(1);
+    assert(one.reserve(0, 8, 9));
+    partial.placement = one;
+    partial.state_hash = snapshot_hash(partial);
+    assert(encode_snapshot(partial).empty());
+  }
   // v10 migration fixture: same header/payloads minus AVCQ,
   // queue migrates empty after the v10 hash verifies.
   {
