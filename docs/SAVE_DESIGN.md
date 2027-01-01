@@ -21,6 +21,9 @@
 
 - [ ] Pin an exact amalgamation release from sqlite.org; record
       version + sha256 + public-domain status in PROVENANCE.md.
+      Candidate seen 2027-01-01: 3.55.0 (2026-12-07) is the latest
+      release; verify the zip SHA3-256 on the official download
+      page at vendoring time, do not trust secondary hashes.
 - [ ] Vendor `sqlite3.c/.h` under `third_party/sqlite/` unmodified;
       compile as its own target with `-fno-exceptions` compatible
       flags, `SQLITE_THREADSAFE=1`, `SQLITE_OMIT_LOAD_EXTENSION`,

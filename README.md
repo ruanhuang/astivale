@@ -8,7 +8,10 @@ fixed-point, command log per tick) and platform-independent.
 
 Status: Phase 0 prototypes mostly written; Phase 1 foundations
 started (log ring, headless runner, command-log/snapshot/save
-codecs with corruption tests). CI builds host tests (ASan/UBSan +
+codecs with corruption tests, save-store schema/generation rules).
+First on-device run (v0.0.1, Galaxy A32 SM-A325F/DS, Android 13)
+crashed on launch; v0.0.2 hardens the Vulkan/shell failure paths
+and shows any remaining error on screen instead of dying. CI builds host tests (ASan/UBSan +
 TSan) plus a debug APK (GameActivity shell, arm64-v8a, 16 KB
 alignment checked, Vulkan instanced-city prototype with on-screen
 frame stats). Nothing here is a playable game yet; device

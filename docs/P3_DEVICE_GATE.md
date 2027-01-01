@@ -39,3 +39,21 @@ evidence; it sits below the plan's primary tier assumptions, so a
 pass here is conservative evidence, and a fail needs tier analysis
 before changing targets. minSdk 29 / arm64-v8a APK is compatible
 (Android 13 = API 33).
+
+
+## Crash on first device run + v0.0.2 reissue (2027-01-01)
+
+- v0.0.1 (commit 7f938b4) crashed on launch on Nam's SM-A325F/DS
+  (Android 13): "ung dung tiep tuc dung", no screenshot/log.
+- v0.0.2 (commit 3295300) hardens every silent-death path: library
+  load and native calls are caught and shown on the overlay; the
+  renderer publishes its init/draw stage or exact Vulkan failure
+  (call + result code) to the overlay; Vulkan requests clamp to the
+  loader API version, composite-alpha/present-mode/format choices
+  are checked against surface support, partial-init shutdown is
+  complete. Phase 1 foundations rode the same single push.
+- Reissue criteria: CI green on 3295300, debug APK downloaded and
+  sent in the Astivale tab. Nam installs v0.0.2, opens it, and
+  either (a) sees the city + overlay -> proceed to the 30 min soak,
+  or (b) screenshots the overlay error line -> next fix targets that
+  exact stage. Do not claim the crash is fixed until (a) is seen.

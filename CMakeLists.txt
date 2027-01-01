@@ -101,6 +101,9 @@ else()
   target_link_libraries(astivale_bench_jobs PRIVATE Threads::Threads)
   add_test(NAME astivale_bench_jobs_quick
            COMMAND astivale_bench_jobs --quick)
+  add_executable(astivale_bench_radix bench/radix_heap_bench.cpp)
+  add_test(NAME astivale_bench_radix_quick
+           COMMAND astivale_bench_radix --quick)
   add_executable(astivale_save_container_tests tests/test_save_container.cpp)
   target_include_directories(astivale_save_container_tests PRIVATE
     native/save/include)
@@ -110,6 +113,10 @@ else()
   add_executable(astivale_snapshot_tests tests/test_snapshot.cpp)
   target_link_libraries(astivale_snapshot_tests PRIVATE astivale_sim)
   add_test(NAME astivale_snapshot_tests COMMAND astivale_snapshot_tests)
+  add_executable(astivale_save_store_tests tests/test_save_store.cpp)
+  target_include_directories(astivale_save_store_tests PRIVATE
+    native/save/include)
+  add_test(NAME astivale_save_store_tests COMMAND astivale_save_store_tests)
   add_executable(astivale_command_codec_tests tests/test_command_codec.cpp)
   target_link_libraries(astivale_command_codec_tests PRIVATE astivale_sim)
   add_test(NAME astivale_command_codec_tests
