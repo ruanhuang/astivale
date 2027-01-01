@@ -125,3 +125,12 @@ closed. Cohort payload version is pinned by snapshot version.
 (host only). Headless seed 42 / 100k ticks re-baselined:
 pop 2844, hash 17319640c4d4afbf (was b979be5a94faa54d pre-band;
 population unchanged, hash covers bands now).
+
+## Addendum: snapshot v8 (city budget state, ADR 0007 slice 2)
+
+Snapshot v8 header is 128 bytes: the v7 fields plus i64
+treasury and i64 income_tax_per_mille before the state hash,
+which now covers both. v7 and older decode with treasury 0
+and tax 100 per mille after verifying their own hash, then
+re-hash under v8; corrupt old hashes fail closed. Treasury
+outside +/-4e12 or tax outside [0, 1000] fails closed.

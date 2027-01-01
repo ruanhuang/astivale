@@ -1,7 +1,7 @@
 # ADR 0007: City budget
 
-Status: slice 1 (pure monthly budget core) written locally,
-pending CI; state wiring is slice 2.
+Status: slice 1 CI-verified; slice 2 (state wiring) written
+locally, pending CI.
 
 Plan 13.4: taxes fund public-service wages, maintenance and
 investment; player policy is a command. ADR 0006 slice 2
@@ -20,7 +20,7 @@ investment; player policy is a command. ADR 0006 slice 2
 - Slice 2 (state): treasury balance + tax policy in Sim,
   monthly step after income assignment, snapshot v8
   (v7 migrates balance 0, default policy), tax-rate command
-  (command log v3), shell log line. Only then ADR 0006
+  (command-log v2 record, type 11), shell log line. Only then ADR 0006
   slice 2 maintenance spending.
 - Later: property/business/consumption taxes, loans and
   interest, construction costs; each its own slice with

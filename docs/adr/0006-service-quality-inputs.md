@@ -40,12 +40,20 @@ deterministic and integer-only like the rest of the sim.
   recorded, emulator smoke green.
 - Slice 2 (condition state): per-district per-service
   condition milliunits [0, 1000] in DistrictTable (snapshot
-  v8, v7 migrates condition=1000), decaying monthly by a
-  per-service rate [GT] and restored by a maintenance
-  command (command log v3 type) spending from a city budget
-  that does not exist yet -- so slice 2 waits for the budget
-  system; do not invent money here. Effective coverage
-  multiplies by (500 + condition/2) / 1000 like staffing.
+  v9 with AVDT v3 rows, v8-and-older migrate
+  condition=1000; v8 was taken by the ADR 0007 budget
+  state), decaying monthly by a per-service rate [GT] and
+  restored by maintenance commands (types 12-18, one per
+  service, amount = money budget, district honoured)
+  spending from the city treasury (ADR 0007 slice 2) --
+  slice 2 waits until the budget state is CI-verified.
+  Pure decay/factor/maintenance math already lives in
+  `sim/condition.hpp` with exact tests. Monthly order:
+  decay first, then maintenance commands already applied
+  at their tick, effective coverage multiplies by
+  (500 + condition/2) / 1000 like staffing. Treasury may
+  go negative only via upkeep, never via maintenance:
+  spend is capped at max(treasury, 0).
 - Utility wiring: needs s_k read effective coverage instead
   of raw coverage only after slice 1 lands with an A/B host
   test (staffed vs unstaffed district, same capacity,

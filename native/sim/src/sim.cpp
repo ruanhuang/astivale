@@ -25,6 +25,12 @@ void Sim::tick() {
   for (const Command& c : pending_) {
     if (c.tick > tick_) { rest.push_back(c); continue; }
     switch (c.type) {
+      case CommandType::kSetIncomeTaxPerMille: {
+        if (c.district < 0) break;  // corrupt command
+        income_tax_per_mille_ =
+            c.amount < 0 ? 0 : (c.amount > 1000 ? 1000 : c.amount);
+        break;
+      }
       case CommandType::kAddResidents: {
         // Residents join the first cohort of the target district;
         // a new district appends one cohort (append order is
@@ -206,6 +212,17 @@ void Sim::tick() {
       // units/worker/month until sector wages land, plan 11.4).
       assign_income(&cohorts_, int64_t{1500} << core::Fixed::kFracBits);
     }
+    // City budget (ADR 0007 slice 2): tax on this month's wage
+    // income minus upkeep of built capacity, after income
+    // assignment. Runs even with no residents (upkeep is due
+    // on what is built); deficit is kept, never hidden.
+    const BudgetMonth month = monthly_budget(
+        treasury_, total_income_raw(), districts_,
+        BudgetPolicy{income_tax_per_mille_});
+    if (month.applied) {
+      treasury_ = month.balance_after;
+      last_budget_ = month;
+    }
   }
 }
 
@@ -215,6 +232,8 @@ uint64_t Sim::state_hash() const {
   h = core::hash_mix(h, tick_);
   h = core::hash_mix(h, districts_.state_hash());
   h = core::hash_mix(h, cohorts_.state_hash());
+  h = core::hash_mix(h, static_cast<uint64_t>(treasury_));
+  h = core::hash_mix(h, static_cast<uint64_t>(income_tax_per_mille_));
   return h;
 }
 

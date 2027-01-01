@@ -1,18 +1,20 @@
 #pragma once
-// Deterministic sim snapshot codec v7 (docs/SNAPSHOT_V2.md, ADR 0005 slice 1;
+// Deterministic sim snapshot codec v8 (docs/SNAPSHOT_V2.md, ADR 0007 slice 2;
 // ADR 0004): "AVSS" | u16 version=7 | u16 reserved | u64 seed |
 // u64 tick | i64 population | i64 homes | i64 jobs | 7 x i64
 // service capacity sums (food/health/education/leisure/safety/
-// transport/green) | u64 state_hash | AVCS cohort payload |
-// AVDT v2 district payload (112-byte header; header sums must
+// transport/green) | i64 treasury | i64 income_tax_per_mille |
+// u64 state_hash | AVCS cohort payload |
+// AVDT v2 district payload (128-byte header; header sums must
 // equal district totals). Population is redundant (must equal
 // the cohort total). state_hash covers seed/tick/district
 // table/cohorts exactly as Sim::state_hash. Decode fails
-// closed on any mismatch. v6 (same 112-byte header, AVCS v1
+// closed on any mismatch. v7 (112-byte header, no budget
+// state; migrates treasury 0, tax 100 per mille), v6 (AVCS v1
 // cohort payload without bands), v5 (80-byte header, AVDT v1
 // rows without the four newer capacities), v4 (no district
 // payload), v3/v2/v1 still decode with default bands and
-// re-hash under v7; corrupt old hashes fail closed.
+// re-hash under v8; corrupt old hashes fail closed.
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -29,6 +31,8 @@ struct Snapshot {
   int64_t homes = 0;
   int64_t jobs = 0;
   DistrictServices services;
+  int64_t treasury = 0;
+  int64_t income_tax_per_mille = 100;
   uint64_t state_hash = 0;
   CohortTable cohorts;
   DistrictTable districts;
@@ -59,6 +63,8 @@ inline Snapshot snapshot_of(const Sim& sim, uint64_t seed) {
   s.homes = sim.homes();
   s.jobs = sim.jobs();
   s.services = sim.services();
+  s.treasury = sim.treasury();
+  s.income_tax_per_mille = sim.income_tax_per_mille();
   s.state_hash = sim.state_hash();
   s.cohorts = sim.cohorts();
   s.districts = sim.districts();
@@ -68,6 +74,19 @@ inline Snapshot snapshot_of(const Sim& sim, uint64_t seed) {
 // Hash of a snapshot's fields, recomputed exactly as
 // Sim::state_hash (v5: district table, not scalar sums).
 inline uint64_t snapshot_hash(const Snapshot& s) {
+  uint64_t h = core::kHashSeed;
+  h = core::hash_mix(h, s.seed);
+  h = core::hash_mix(h, s.tick);
+  h = core::hash_mix(h, s.districts.state_hash());
+  h = core::hash_mix(h, s.cohorts.state_hash());
+  h = core::hash_mix(h, static_cast<uint64_t>(s.treasury));
+  h = core::hash_mix(
+      h, static_cast<uint64_t>(s.income_tax_per_mille));
+  return h;
+}
+
+// Snapshot-v7 hash: bands, but no budget state.
+inline uint64_t snapshot_hash_v7(const Snapshot& s) {
   uint64_t h = core::kHashSeed;
   h = core::hash_mix(h, s.seed);
   h = core::hash_mix(h, s.tick);
@@ -228,6 +247,9 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   if (s.population < 0 || s.homes < 0 || s.jobs < 0 ||
       !services_nonneg(s.services))
     return {};
+  if (s.treasury > kMaxBalance || s.treasury < -kMaxBalance ||
+      s.income_tax_per_mille < 0 || s.income_tax_per_mille > 1000)
+    return {};
   if (!s.cohorts.invariants_hold()) return {};
   if (!s.districts.invariants_hold()) return {};
   if (s.cohorts.total_residents() != s.population) return {};
@@ -241,7 +263,7 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   std::vector<uint8_t> dpayload =
       encode_district_snapshot(s.districts);
   if (payload.empty() || dpayload.empty()) return {};
-  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 7, 0, 0, 0};
+  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 8, 0, 0, 0};
   auto put64 = [&](uint64_t v) {
     for (int i = 0; i < 8; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
   };
@@ -257,6 +279,8 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   put64(static_cast<uint64_t>(s.services.safety_capacity));
   put64(static_cast<uint64_t>(s.services.transport_capacity));
   put64(static_cast<uint64_t>(s.services.green_capacity));
+  put64(static_cast<uint64_t>(s.treasury));
+  put64(static_cast<uint64_t>(s.income_tax_per_mille));
   put64(s.state_hash);
   out.insert(out.end(), payload.begin(), payload.end());
   out.insert(out.end(), dpayload.begin(), dpayload.end());
@@ -279,7 +303,20 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   s.tick = get64(16);
   s.population = static_cast<int64_t>(get64(24));
   s.homes = static_cast<int64_t>(get64(32));
-  if (data[4] == 6 || data[4] == 7) {
+  if (data[4] == 8) {
+    if (size < 128) return false;
+    s.jobs = static_cast<int64_t>(get64(40));
+    s.services.food_capacity = static_cast<int64_t>(get64(48));
+    s.services.health_capacity = static_cast<int64_t>(get64(56));
+    s.services.education_capacity = static_cast<int64_t>(get64(64));
+    s.services.leisure_capacity = static_cast<int64_t>(get64(72));
+    s.services.safety_capacity = static_cast<int64_t>(get64(80));
+    s.services.transport_capacity = static_cast<int64_t>(get64(88));
+    s.services.green_capacity = static_cast<int64_t>(get64(96));
+    s.treasury = static_cast<int64_t>(get64(104));
+    s.income_tax_per_mille = static_cast<int64_t>(get64(112));
+    s.state_hash = get64(120);
+  } else if (data[4] == 6 || data[4] == 7) {
     if (size < 112) return false;
     s.jobs = static_cast<int64_t>(get64(40));
     s.services.food_capacity = static_cast<int64_t>(get64(48));
@@ -308,6 +345,9 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   if (s.population < 0 || s.homes < 0 || s.jobs < 0 ||
       !services_nonneg(s.services))
     return false;
+  if (s.treasury > kMaxBalance || s.treasury < -kMaxBalance ||
+      s.income_tax_per_mille < 0 || s.income_tax_per_mille > 1000)
+    return false;
   if (data[4] == 1) {
     // v1 migration: verify the old scalar hash, then synthesise the
     // founding cohort and re-hash under v2 rules.
@@ -327,9 +367,10 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
     *out = std::move(s);
     return true;
   }
-  if (data[4] < 2 || data[4] > 7) return false;
-  const size_t header = data[4] >= 6 ? 112
-      : (data[4] >= 4 ? 80 : (data[4] == 3 ? 56 : 48));
+  if (data[4] < 2 || data[4] > 8) return false;
+  const size_t header = data[4] == 8 ? 128
+      : (data[4] >= 6 ? 112
+      : (data[4] >= 4 ? 80 : (data[4] == 3 ? 56 : 48)));
   CohortTable cohorts;
   if (data[4] >= 5) {
     // Cohort payload length from its own header, then the
@@ -342,8 +383,8 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
     for (int i = 3; i >= 0; --i) count = (count << 8) | cp[8 + i];
     if (count > kMaxSnapshotCohorts) return false;
     // Cohort payload version is pinned by snapshot version:
-    // v7 -> AVCS v2 (bands), v5/v6 -> AVCS v1 (pre-band).
-    if (cp[4] != (data[4] == 7 ? 2 : 1)) return false;
+    // v7/v8 -> AVCS v2 (bands), v5/v6 -> AVCS v1 (pre-band).
+    if (cp[4] != (data[4] >= 7 ? 2 : 1)) return false;
     const size_t row = cp[4] == 2 ? kCohortSnapshotRow
                                   : kCohortSnapshotRowV1;
     const size_t clen = kCohortSnapshotHeader +
@@ -370,17 +411,20 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   }
   s.cohorts = std::move(cohorts);
   if (s.cohorts.total_residents() != s.population) return false;
-  if (data[4] == 7) {
+  if (data[4] == 8) {
     if (snapshot_hash(s) != s.state_hash) return false;
+  } else if (data[4] == 7) {
+    if (snapshot_hash_v7(s) != s.state_hash) return false;
+    s.state_hash = snapshot_hash(s);  // migrate to v8
   } else if (data[4] == 6) {
     if (snapshot_hash_v6(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v7
+    s.state_hash = snapshot_hash(s);  // migrate to v8
   } else if (data[4] == 5) {
     if (snapshot_hash_v5(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v7
+    s.state_hash = snapshot_hash(s);  // migrate to v8
   } else {
     // Pre-v5: verify the old scalar hash, synthesise the
-    // founding district-0 row, re-hash under v7.
+    // founding district-0 row, re-hash under v8.
     const uint64_t old = data[4] == 2   ? snapshot_hash_v2(s)
                          : data[4] == 3 ? snapshot_hash_v3(s)
                                         : snapshot_hash_v4(s);

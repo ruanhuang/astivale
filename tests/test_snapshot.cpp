@@ -13,7 +13,9 @@ int main() {
   for (int i = 0; i < 10000; ++i) sim.tick();
   Snapshot snap = snapshot_of(sim, 42);
   auto bytes = encode_snapshot(snap);
-  assert(bytes.size() > 112 && bytes[4] == 7);  // v7 + payloads
+  assert(bytes.size() > 128 && bytes[4] == 8);  // v8 + payloads
+  assert(snap.treasury == sim.treasury() &&
+         snap.income_tax_per_mille == 100);
   Snapshot back;
   assert(decode_snapshot(bytes.data(), bytes.size(), &back));
   assert(back.tick == 10000 && back.homes == 1000 && back.jobs == 200);
@@ -39,13 +41,32 @@ int main() {
          back.districts.homes[0] == 1000 &&
          back.districts.jobs[0] == 200);
   Sim restored = Sim::restore(back.seed, back.tick, back.cohorts,
-                              back.districts);
+                              back.districts, back.treasury,
+                              back.income_tax_per_mille);
   assert(restored.state_hash() == sim.state_hash());
   sim.enqueue({20000, CommandType::kAddResidents, 100});
   restored.enqueue({20000, CommandType::kAddResidents, 100});
   for (int i = 0; i < 50000; ++i) { sim.tick(); restored.tick(); }
   assert(restored.state_hash() == sim.state_hash());
   assert(restored.population() == sim.population());
+  assert(restored.treasury() == sim.treasury());
+  // v7 migration fixture: strip treasury+tax from the v8
+  // header, pin the v7 hash; decodes with treasury 0, tax 100
+  // and re-hashes under v8. Corrupt v7 hash fails closed.
+  {
+    std::vector<uint8_t> v7(bytes.begin(), bytes.begin() + 104);
+    const uint64_t h7 = snapshot_hash_v7(snap);
+    for (int i = 0; i < 8; ++i)
+      v7.push_back(static_cast<uint8_t>(h7 >> (8 * i)));
+    v7.insert(v7.end(), bytes.begin() + 128, bytes.end());
+    v7[4] = 7;
+    Snapshot mig7;
+    assert(decode_snapshot(v7.data(), v7.size(), &mig7));
+    assert(mig7.treasury == 0 && mig7.income_tax_per_mille == 100);
+    assert(mig7.state_hash == snapshot_hash(mig7));
+    v7[104] ^= 0xFF;
+    assert(!decode_snapshot(v7.data(), v7.size(), &mig7));
+  }
   // v1 migration fixture: seed 42, tick 10000, pop 500, homes 1000,
   // old scalar hash. Decodes to one founding cohort (employed 300)
   // and re-encodes as v2 that round-trips.
@@ -81,7 +102,7 @@ int main() {
     assert(migv2.jobs == 0 && migv2.state_hash == mig.state_hash);
     auto v3 = encode_snapshot(migv2);
     Snapshot migv3;
-    assert(!v3.empty() && v3[4] == 7);
+    assert(!v3.empty() && v3[4] == 8);
     assert(decode_snapshot(v3.data(), v3.size(), &migv3));
     assert(migv3.state_hash == mig.state_hash);
     // v3 migration: hand-built v3 bytes (jobs, no services, v3
@@ -125,7 +146,7 @@ int main() {
            migv4.districts.education_capacity[0] == 150);
     auto v6 = encode_snapshot(migv4);
     Snapshot migv6;
-    assert(!v6.empty() && v6[4] == 7);
+    assert(!v6.empty() && v6[4] == 8);
     assert(decode_snapshot(v6.data(), v6.size(), &migv6));
     assert(migv6.state_hash == migv4.state_hash);
     // v5 migration: hand-built v5 bytes (80-byte header, AVDT

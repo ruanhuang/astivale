@@ -3,6 +3,7 @@
 #include <utility>
 #include <vector>
 #include "astivale/core/fixed.hpp"
+#include "astivale/sim/budget.hpp"
 #include "astivale/sim/cohorts.hpp"
 
 namespace astivale::sim {
@@ -20,6 +21,9 @@ enum class CommandType : uint32_t {
   kAddSafetyCapacity = 8,
   kAddTransportCapacity = 9,
   kAddGreenCapacity = 10,  // parks/green space (environment)
+  // Citywide income-tax policy (ADR 0007 slice 2): amount is
+  // the new rate in per mille, clamped to [0, 1000].
+  kSetIncomeTaxPerMille = 11,
 };
 
 struct Command {
@@ -40,12 +44,20 @@ class Sim {
   // table). Rows failing invariants are dropped whole (fail
   // closed: a corrupt table never partially restores).
   static Sim restore(uint64_t seed, uint64_t tick, CohortTable cohorts,
-                     DistrictTable districts) {
+                     DistrictTable districts, int64_t treasury = 0,
+                     int64_t income_tax_per_mille = 100) {
     Sim sim(seed);
     sim.tick_ = tick;
     sim.cohorts_ = std::move(cohorts);
     if (districts.invariants_hold())
       sim.districts_ = std::move(districts);
+    sim.treasury_ = treasury > kMaxBalance ? kMaxBalance
+                    : (treasury < -kMaxBalance ? -kMaxBalance
+                                               : treasury);
+    sim.income_tax_per_mille_ =
+        income_tax_per_mille < 0 ? 0
+        : (income_tax_per_mille > 1000 ? 1000
+                                       : income_tax_per_mille);
     return sim;
   }
   // Scalar restore: pre-v5 snapshot migration path only
@@ -104,6 +116,14 @@ class Sim {
     return t > INT64_MAX ? INT64_MAX : static_cast<int64_t>(t);
   }
   const CohortTable& cohorts() const { return cohorts_; }
+  // City budget state (ADR 0007 slice 2): treasury balance
+  // (negative = deficit), income-tax policy, and the most
+  // recent monthly figures (reporting only, not hashed).
+  int64_t treasury() const { return treasury_; }
+  int64_t income_tax_per_mille() const {
+    return income_tax_per_mille_;
+  }
+  const BudgetMonth& last_budget() const { return last_budget_; }
   uint64_t state_hash() const;
 
  private:
@@ -111,6 +131,9 @@ class Sim {
   uint64_t tick_ = 0;
   CohortTable cohorts_;
   DistrictTable districts_;  // homes/jobs/services per district
+  int64_t treasury_ = 0;
+  int64_t income_tax_per_mille_ = 100;
+  BudgetMonth last_budget_;
   std::vector<Command> pending_;
 };
 

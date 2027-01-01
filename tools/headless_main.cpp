@@ -66,9 +66,10 @@ int main(int argc, char** argv) {
     seed = snap.seed;
     // District table restore (snapshot v6): scalar restore
     // would collapse every district into district 0.
-    sim = astivale::sim::Sim::restore(snap.seed, snap.tick,
-                                      std::move(snap.cohorts),
-                                      std::move(snap.districts));
+    sim = astivale::sim::Sim::restore(
+        snap.seed, snap.tick, std::move(snap.cohorts),
+        std::move(snap.districts), snap.treasury,
+        snap.income_tax_per_mille);
     // Re-enqueue only commands still in the future at snapshot time.
     for (const auto& c : commands)
       if (c.tick > snap.tick) sim.enqueue(c);
@@ -89,9 +90,11 @@ int main(int argc, char** argv) {
   }
   std::printf("seed=%" PRIu64 " ticks=%" PRIu64 " pop=%" PRId64
               " homes=%" PRId64 " jobs=%" PRId64 " employed=%" PRId64
+              " treasury=%" PRId64 " tax_pm=%" PRId64
               " hash=%016" PRIx64 "\n",
               seed, sim.tick_count(), sim.population(), sim.homes(),
-              sim.jobs(), sim.employed(), sim.state_hash());
+              sim.jobs(), sim.employed(), sim.treasury(),
+              sim.income_tax_per_mille(), sim.state_hash());
   if (save_path) {
     auto bytes = astivale::save::encode_save(
         astivale::sim::snapshot_of(sim, seed), commands);

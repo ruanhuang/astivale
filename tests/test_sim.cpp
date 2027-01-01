@@ -5,6 +5,7 @@
 #include "astivale/sim/sim.hpp"
 #include "astivale/sim/cohorts.hpp"
 #include "astivale/sim/budget.hpp"
+#include "astivale/sim/condition.hpp"
 
 using namespace astivale;
 
@@ -1027,6 +1028,72 @@ int main() {
     sim::DistrictTable broken;
     broken.district.push_back(0);
     assert(!sim::monthly_budget(0, income_raw, broken).applied);
+    // Slice 2 state wiring: monthly step taxes income into
+    // the treasury; tax command changes policy (clamped);
+    // higher tax -> higher treasury, same population path.
+    auto run_city = [](int64_t tax_pm) {
+      sim::Sim city(42);
+      city.enqueue({1, sim::CommandType::kBuildHomes, 1000, 0});
+      city.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
+      city.enqueue({1, sim::CommandType::kAddJobs, 300, 0});
+      city.enqueue({1, sim::CommandType::kSetIncomeTaxPerMille,
+                    tax_pm, 0});
+      for (int i = 0; i < 3600 * 3; ++i) city.tick();
+      return city;
+    };
+    auto taxed = run_city(100);
+    auto untaxed = run_city(0);
+    assert(taxed.income_tax_per_mille() == 100);
+    assert(untaxed.income_tax_per_mille() == 0);
+    assert(taxed.last_budget().applied &&
+           taxed.last_budget().tax_revenue > 0);
+    assert(untaxed.last_budget().tax_revenue == 0);
+    assert(taxed.treasury() > untaxed.treasury());
+    assert(taxed.population() == untaxed.population());
+    assert(run_city(99999).income_tax_per_mille() == 1000);
+    assert(run_city(-5).income_tax_per_mille() == 0);
+    std::printf("budget state treasury taxed=%lld untaxed=%lld\n",
+                (long long)taxed.treasury(),
+                (long long)untaxed.treasury());
+    // Service condition core (ADR 0006 slice 2, pure):
+    // decay, factor, maintenance cost/spend exactness.
+    assert(sim::condition_after_month(1000, 5) == 988);
+    assert(sim::condition_after_month(3, 5) == 0);
+    assert(sim::condition_after_month(1000, 7) == -1);
+    assert(sim::condition_after_month(99999, 6) == 996);
+    assert(sim::condition_factor_milli(0) == 500);
+    assert(sim::condition_factor_milli(1000) == 1000);
+    assert(sim::maintenance_cost(1000, 100) == 100);
+    assert(sim::maintenance_cost(1, 1) == 1);  // ceil
+    assert(sim::maintenance_cost(0, 100) == 0);
+    auto maint = sim::apply_maintenance(800, 1000, 50);
+    assert(maint.applied && maint.points_restored == 50 &&
+           maint.spent == 50 && maint.condition_after == 850);
+    auto full = sim::apply_maintenance(990, 1000, 100000);
+    assert(full.condition_after == 1000 && full.spent == 10);
+    auto none = sim::apply_maintenance(500, 0, 1000);
+    assert(none.applied && none.spent == 0 &&
+           none.condition_after == 500);
+    assert(!sim::apply_maintenance(500, -1, 100).applied);
+    assert(!sim::apply_maintenance(500, 100, -1).applied);
+    // Maintenance grid property: never overspends, never
+    // exceeds full condition, restores monotonically.
+    for (int64_t cap : {1, 7, 999, 1000, 123456}) {
+      int64_t prev = -1;
+      for (int64_t budget = 0; budget <= 2000; budget += 37) {
+        auto r = sim::apply_maintenance(250, cap, budget);
+        assert(r.applied && r.spent <= budget);
+        assert(r.condition_after >= 250 &&
+               r.condition_after <= 1000);
+        assert(r.condition_after >= prev);
+        prev = r.condition_after;
+      }
+    }
+    // A year unmaintained transport loses 144 points.
+    int64_t cond = 1000;
+    for (int i = 0; i < 12; ++i)
+      cond = sim::condition_after_month(cond, 5);
+    assert(cond == 856);
     std::printf("budget tax=%lld upkeep=%lld balance=%lld\n",
                 (long long)m.tax_revenue, (long long)m.upkeep,
                 (long long)m.balance_after);

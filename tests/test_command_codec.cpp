@@ -16,13 +16,16 @@ int main() {
       {8100, CommandType::kBuildHomes, 800, 5},
       {8100, CommandType::kAddJobs, 400, 5},
       {8100, CommandType::kAddFoodCapacity, 700, 5},
+      {8200, CommandType::kSetIncomeTaxPerMille, 150, 0},
   };
   auto bytes = encode_command_log(42, cmds);
-  assert(bytes.size() == 24 + 11 * 24);  // v2 records
+  assert(bytes.size() == 24 + 12 * 24);  // v2 records
   uint64_t seed = 0;
   std::vector<Command> back;
   assert(decode_command_log(bytes.data(), bytes.size(), &seed, &back));
-  assert(seed == 42 && back.size() == 11);
+  assert(seed == 42 && back.size() == 12);
+  assert(back[11].type == CommandType::kSetIncomeTaxPerMille &&
+         back[11].amount == 150);
   assert(back[3].type == CommandType::kAddJobs && back[3].amount == 300);
   assert(back[4].district == 5 && back[4].amount == 250);
   assert(back[5].type == CommandType::kAddFoodCapacity &&
