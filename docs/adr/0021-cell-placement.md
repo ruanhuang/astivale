@@ -1,7 +1,8 @@
 # ADR 0021: Cell-level placement (design)
 
-Status: slice 1 pure core written locally 2027-01-02,
-pending CI.
+Status: slice 1 pushed 2027-01-02 in commit 9ed510a
+(CI run 53192813180, host green at write time);
+slice 2a AVPL codec written locally, pending CI.
 
 Today player tools apply district-wide (ADR 0018): tap
 selects a district, Apply adds capacity to the whole
@@ -18,12 +19,20 @@ Slices:
   occupancy bitmap per district chunk, fail-closed on
   out-of-range/occupied/hostile input, exact cell counts.
   No sim state change; host tests only.
-- Slice 2: tool application at a tapped cell: validated
+- Slice 2a (done locally): AVPL v1 payload codec
+  (24 B header + 512 B/district occupancy words, exact
+  length/total/hash fail-closed) + from_words restore,
+  ready for snapshot v17.
+- Slice 2b: tool application at a tapped cell: validated
   cell + tool -> construction queue entry for that
-  district (existing costs/queue), occupancy marked when
-  construction completes, demolish frees the cell.
-  Snapshot version bump with migration (empty grid for
-  old saves); determinism hash covers occupancy.
+  district (existing costs/queue). One placement per cell
+  [GT]: the cell is RESERVED at enqueue (second placement
+  on it fails closed while queued), occupancy marked when
+  construction completes, cancel/demolish frees the cell.
+  Amount stays the tool unit count (capacity), the cell
+  is the location marker. Snapshot v17 appends AVPL
+  (slice 2a codec; empty grid migrates old saves);
+  determinism hash covers occupancy + reservations.
 - Slice 3: shell wiring: tap with a build tool selected
   places at the tapped cell (palette Apply stays as
   district-wide fallback), ghost/preview colour in the

@@ -2575,6 +2575,51 @@ int main() {
       assert(g.hash() == h0);
       assert(g.place(1, 5, 5));
       assert(g.hash() != h0);
+      // Slice 2a AVPL codec: round-trip exact, corrupt fails
+      // closed (magic/version/reserved/length/total/hash).
+      auto bytes = sim::encode_placement(g);
+      assert(bytes.size() == 24 + 2 * 64 * 16);
+      auto back = sim::decode_placement(bytes.data(), bytes.size());
+      assert(back && back->district_count() == 2);
+      assert(back->total_occupied() == g.total_occupied());
+      assert(back->hash() == g.hash());
+      assert(back->occupied(0, 63, 63) && back->occupied(1, 5, 5));
+      assert(!sim::decode_placement(bytes.data(), bytes.size() - 1));
+      assert(!sim::decode_placement(nullptr, bytes.size()));
+      for (size_t off : {size_t{0}, size_t{4}, size_t{6},
+                         size_t{12}, size_t{16}, size_t{40}}) {
+        auto bad = bytes;
+        bad[off] ^= 0xFF;
+        assert(!sim::decode_placement(bad.data(), bad.size()));
+      }
+      // Empty grid round-trips; hostile district count capped.
+      sim::PlacementGrid none(0);
+      auto nb = sim::encode_placement(none);
+      auto nback = sim::decode_placement(nb.data(), nb.size());
+      assert(nback && nback->district_count() == 0);
+      auto huge = nb;
+      huge[8] = 0xFF; huge[9] = 0xFF;  // 65535 districts
+      assert(!sim::decode_placement(huge.data(), huge.size()));
+      // Reservation lifecycle (slice 2b core): reserve
+      // blocks place/re-reserve, complete occupies, release
+      // frees, codec round-trips reservations.
+      assert(g.reserve(0, 10, 10));
+      assert(g.reserved(0, 10, 10) && g.total_reserved() == 1);
+      assert(!g.reserve(0, 10, 10) && !g.place(0, 10, 10));
+      assert(!g.complete(0, 11, 11));
+      auto rb = sim::encode_placement(g);
+      auto rback = sim::decode_placement(rb.data(), rb.size());
+      assert(rback && rback->reserved(0, 10, 10));
+      assert(rback->total_reserved() == 1);
+      assert(rback->hash() == g.hash());
+      assert(g.complete(0, 10, 10));
+      assert(g.occupied(0, 10, 10) && g.total_reserved() == 0);
+      assert(g.reserve(1, 1, 1) && g.release_reserved(1, 1, 1));
+      assert(!g.release_reserved(1, 1, 1));
+      assert(g.place(1, 1, 1));  // freed cell placeable again
+      // from_words size mismatch fails closed.
+      assert(sim::PlacementGrid::from_words(2, {1, 2})
+                 .district_count() == 0);
     }
     std::printf("geography slice1 cell99=%d,%d dist=%lld\n",
                 geo.grid_x[99], geo.grid_y[99],

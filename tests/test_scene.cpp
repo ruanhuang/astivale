@@ -35,6 +35,24 @@ int main() {
     if (std::fabs(mean_x) > 22.0) return 11;
   }
   if (!make_city_scene(0, 42).empty()) return 12;
+  // Streak investigation lock (2027-01-02): every instance
+  // is finite, positively scaled, inside the grid extent,
+  // and never carries the reserved ground seed 7 -- so the
+  // left-edge streaks are not a degenerate/off-grid/ground
+  // instance in the scene data (winding already locked
+  // below; vertex-input stride/offsets audited in renderer).
+  for (const Instance& in : a) {
+    for (int k = 0; k < 3; ++k) {
+      if (!std::isfinite(in.pos[k]) || !std::isfinite(in.scale[k]))
+        return 40;
+      if (in.scale[k] <= 0.0f) return 41;
+    }
+    if (in.pos[1] != 0.0f) return 42;
+    if (std::fabs(in.pos[0]) > 2000.0f ||
+        std::fabs(in.pos[2]) > 2000.0f)
+      return 43;
+    if (in.seed == 7u) return 44;
+  }
   // Skyline profile: downtown towers exist and the centre is
   // much taller than the edge (presentation exaggeration).
   {

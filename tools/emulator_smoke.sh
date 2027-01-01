@@ -69,6 +69,13 @@ grep -q Success "$OUT/install.log" || { echo "FAIL adb install"; exit 1; }
 "$ADB" shell am start -W -n "$PKG/.MainActivity" | tee "$OUT/launch.log"
 grep -q "^Error" "$OUT/launch.log" && { echo "FAIL am start error"; exit 1; }
 sleep 15
+# Streak isolation (2027-01-02): first-launch screenshot is
+# attract-orbit only (no cam gesture yet); comparing it with
+# screenshot.png (after cam intent) isolates whether the
+# left-edge streaks need the player camera. Host proofs so
+# far: winding, instance bounds, no behind-eye/near corners
+# under attract or default+pan cameras (min clip w 1205).
+"$ADB" exec-out screencap -p > "$OUT/screenshot-first.png" || true
 # ADR 0014 slice 2 persistence proof: first launch on a fresh
 # install founds + saves generation 1; force-stop (process
 # death) and relaunch must load it and save generation 2.

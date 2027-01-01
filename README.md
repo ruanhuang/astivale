@@ -40,8 +40,11 @@ math (ADR 0019 slices 1-2 CI-verified commit c09dc72;
 slice 3 gesture/tap wiring + slice 4 inertia/double-tap
 + district info + ADR 0020 objectives HUD CI/emulator-
 verified commit 066aeac run 53191031768, objective line
-in screenshot; slice 3 completion tracker/toast + unit-box
-winding lock written locally, pending CI),
+in screenshot; slice 3 completion tracker/toast + cam-intent
+defer + unit-box winding lock CI/emulator-verified commit
+9ed510a run 53192813180, district info len=101 in logcat;
+ADR 0021 cell-placement core + AVPL codec written locally,
+pending CI),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with
