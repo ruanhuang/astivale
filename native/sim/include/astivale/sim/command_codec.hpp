@@ -85,7 +85,7 @@ inline bool decode_command_log(const uint8_t* data, size_t size,
         type != static_cast<uint32_t>(CommandType::kAddGreenCapacity) &&
         type != static_cast<uint32_t>(
                     CommandType::kSetIncomeTaxPerMille) &&
-        !(type >= 12 && type <= 25))  // maint/tax/cancel/zone/util
+        !(type >= 12 && type <= 26))  // maint/tax/cancel/zone/util/transit
       return false;
     Command c;
     c.tick = get_u64(off);

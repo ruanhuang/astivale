@@ -94,7 +94,9 @@ inline BudgetMonth monthly_budget(
                       districts.transport_capacity[i]) +
               districts.green_capacity[i] +
               districts.power_capacity[i] +
-              districts.water_capacity[i];
+              districts.water_capacity[i] +
+              2 * static_cast<__int128>(
+                      districts.transit_capacity[i]);
   }
   auto clamp_money = [](__int128 v) {
     if (v > kMaxBalance) return kMaxBalance;
@@ -140,18 +142,19 @@ struct ConstructionQuote {
   int64_t spent = 0;      // built * unit_cost, exact
   bool fully_funded = false;
 };
-// kind: 0 homes, 1 jobs, 2..8 services, 9 power, 10 water (same
+// kind: 0 homes, 1 jobs, 2..8 services, 9 power, 10 water,
+// 11 transit (ADR 0016; same
 // order as DistrictTable capacity fields / condition v[]).
 inline int64_t construction_unit_cost(int kind) {
-  static constexpr int64_t kUnitCost[11] = {4, 6, 3, 12, 8, 5,
-                                            7, 9, 2, 8, 6};
-  return kind < 0 || kind > 10 ? 0 : kUnitCost[kind];
+  static constexpr int64_t kUnitCost[12] = {4, 6, 3, 12, 8, 5,
+                                            7, 9, 2, 8, 6, 11};
+  return kind < 0 || kind > 11 ? 0 : kUnitCost[kind];
 }
 inline ConstructionQuote construction_quote(int kind,
                                             int64_t requested,
                                             int64_t treasury) {
   ConstructionQuote q;
-  if (kind < 0 || kind > 10 || requested <= 0) return q;
+  if (kind < 0 || kind > 11 || requested <= 0) return q;
   q.unit_cost = construction_unit_cost(kind);
   const int64_t funds = treasury > 0 ? treasury : 0;
   const int64_t affordable = funds / q.unit_cost;
@@ -167,7 +170,7 @@ inline ConstructionQuote construction_quote(int kind,
 // build-demolish cycles always lose money. Hostile kinds or
 // non-positive counts refund nothing.
 inline int64_t salvage_refund(int kind, int64_t demolished) {
-  if (kind < 0 || kind > 10 || demolished <= 0) return 0;
+  if (kind < 0 || kind > 11 || demolished <= 0) return 0;
   __int128 refund = static_cast<__int128>(demolished) *
                     construction_unit_cost(kind) / 4;
   return refund > kMaxBalance ? kMaxBalance
@@ -180,7 +183,7 @@ inline int64_t salvage_refund(int kind, int64_t demolished) {
 // refund nothing, so build-cancel cycles always lose money.
 inline int64_t cancellation_refund(int kind,
                                    int64_t unbuilt) {
-  if (kind < 0 || kind > 10 || unbuilt <= 0) return 0;
+  if (kind < 0 || kind > 11 || unbuilt <= 0) return 0;
   __int128 refund = static_cast<__int128>(unbuilt) *
                     construction_unit_cost(kind) * 3 / 4;
   return refund > kMaxBalance ? kMaxBalance

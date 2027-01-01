@@ -54,6 +54,9 @@ enum class CommandType : uint32_t {
   // (demolition salvage); positive builds queue kinds 9/10.
   kAddPowerCapacity = 24,
   kAddWaterCapacity = 25,
+  // Transit (ADR 0016 slice 2): amount may be negative
+  // (demolition salvage); positive builds queue kind 11.
+  kAddTransitCapacity = 26,
 };
 
 struct Command {

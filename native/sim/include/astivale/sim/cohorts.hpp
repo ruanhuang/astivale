@@ -9,6 +9,7 @@
 #include "astivale/sim/condition.hpp"
 #include "astivale/sim/geography.hpp"
 #include "astivale/sim/congestion.hpp"
+#include "astivale/sim/transit.hpp"
 #include "astivale/sim/construction.hpp"
 #include "astivale/sim/land_value.hpp"
 #include "astivale/sim/pollution.hpp"
@@ -878,6 +879,7 @@ struct DistrictTable {
   std::vector<DistrictCondition> condition;  // ADR 0006 slice 2
   std::vector<int64_t> power_capacity;  // ADR 0010 slice 2
   std::vector<int64_t> water_capacity;
+  std::vector<int64_t> transit_capacity;  // ADR 0016 slice 2
   std::vector<int32_t> grid_x;  // ADR 0013 slice 1: cell
   std::vector<int32_t> grid_y;  // position, spiral-assigned
 
@@ -894,6 +896,7 @@ struct DistrictTable {
         condition.size() != size() ||
         power_capacity.size() != size() ||
         water_capacity.size() != size() ||
+        transit_capacity.size() != size() ||
         grid_x.size() != size() || grid_y.size() != size())
       return false;
     for (size_t i = 0; i < size(); ++i) {
@@ -902,7 +905,7 @@ struct DistrictTable {
           education_capacity[i] < 0 || leisure_capacity[i] < 0 ||
           safety_capacity[i] < 0 || transport_capacity[i] < 0 ||
           green_capacity[i] < 0 || power_capacity[i] < 0 ||
-          water_capacity[i] < 0)
+          water_capacity[i] < 0 || transit_capacity[i] < 0)
         return false;
       for (int64_t c : condition[i].v)
         if (c < 0 || c > 1000) return false;
@@ -938,6 +941,7 @@ struct DistrictTable {
     condition.push_back(DistrictCondition{});
     power_capacity.push_back(0);
     water_capacity.push_back(0);
+    transit_capacity.push_back(0);
     grid_x.push_back(cell.x);
     grid_y.push_back(cell.y);
     return size() - 1;
@@ -978,7 +982,11 @@ struct DistrictTable {
   DistrictCondition condition_of(size_t i) const {
     return condition[i];
   }
-  uint64_t state_hash() const { return hash_impl(4); }
+  uint64_t state_hash() const { return hash_impl(5); }
+  // Pre-transit table hash (snapshot v14 / AVDT v5).
+  uint64_t state_hash_pre_transit() const {
+    return hash_impl(4);
+  }
   // Pre-position table hash (snapshot v13 / AVDT v4).
   uint64_t state_hash_pre_position() const {
     return hash_impl(3);
@@ -998,7 +1006,7 @@ struct DistrictTable {
 
  private:
   // mode 0=v5, 1=all capacities, 2=+condition, 3=+utilities,
-  // 4=+grid position (ADR 0013).
+  // 4=+grid position (ADR 0013), 5=+transit (ADR 0016).
   uint64_t hash_impl(int mode) const {
     std::vector<size_t> order(size());
     for (size_t i = 0; i < size(); ++i) order[i] = i;
@@ -1037,6 +1045,9 @@ struct DistrictTable {
         h = core::hash_mix(h, static_cast<uint64_t>(
             static_cast<uint32_t>(grid_y[i])));
       }
+      if (mode >= 5)
+        h = core::hash_mix(
+            h, static_cast<uint64_t>(transit_capacity[i]));
     }
     return h;
   }
@@ -1147,6 +1158,12 @@ struct DistrictSummary {
   int64_t commuters_out = 0;
   int64_t commuters_in = 0;
   int64_t congestion_milli = 0;
+  // ADR 0016 slice 2: transit capacity + derived riders/
+  // crowding from commuters_out split. No utility effect
+  // yet (slice 3).
+  int64_t transit_capacity = 0;
+  int64_t transit_riders = 0;
+  int64_t transit_crowding_milli = 0;
 };
 // ADR 0013 slice 2: employment access from a home cell:
 // every district's jobs discounted by commute distance
@@ -1330,6 +1347,7 @@ inline std::vector<DistrictSummary> district_summaries(
     it->condition = districts.condition_of(i);
     it->power_capacity = districts.power_capacity[i];
     it->water_capacity = districts.water_capacity[i];
+    it->transit_capacity = districts.transit_capacity[i];
     it->grid_x = districts.grid_x[i];
     it->grid_y = districts.grid_y[i];
   }
@@ -1437,6 +1455,10 @@ inline std::vector<DistrictSummary> district_summaries(
     it->congestion_milli = congestion_milli(
         f.commuters_in + f.commuters_out,
         it->services.transport_capacity);
+    it->transit_riders = split_commuters(
+        f.commuters_out, it->transit_capacity).transit_riders;
+    it->transit_crowding_milli = transit_crowding_milli(
+        f.commuters_out, it->transit_capacity);
     // ADR 0015 slice 3: summary utility is the same reading
     // migration uses (before employment/tax terms).
     it->utility_milli -= district_commute_penalty_milli(

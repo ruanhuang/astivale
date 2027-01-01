@@ -164,7 +164,8 @@ void Sim::tick() {
       case CommandType::kAddTransportCapacity:
       case CommandType::kAddGreenCapacity:
       case CommandType::kAddPowerCapacity:
-      case CommandType::kAddWaterCapacity: {
+      case CommandType::kAddWaterCapacity:
+      case CommandType::kAddTransitCapacity: {
         // Built state honours the command district (ADR 0004);
         // negative district is corrupt: ignored. A new district
         // row appears only on a positive build, so closing
@@ -179,6 +180,7 @@ void Sim::tick() {
             : c.type == CommandType::kAddJobs ? 1
             : c.type == CommandType::kAddPowerCapacity ? 9
             : c.type == CommandType::kAddWaterCapacity ? 10
+            : c.type == CommandType::kAddTransitCapacity ? 11
             : 2 + (static_cast<int>(c.type) -
                    static_cast<int>(
                        CommandType::kAddFoodCapacity));
@@ -237,6 +239,8 @@ void Sim::tick() {
           field = &districts_.power_capacity[idx];
         else if (c.type == CommandType::kAddWaterCapacity)
           field = &districts_.water_capacity[idx];
+        else if (c.type == CommandType::kAddTransitCapacity)
+          field = &districts_.transit_capacity[idx];
         const int64_t before_field = *field;
         *field = clamped_add(*field, effective);
         if (effective < 0) {
@@ -314,6 +318,8 @@ void Sim::tick() {
             field = &districts_.power_capacity[idx];
           else if (done.kind == 10)
             field = &districts_.water_capacity[idx];
+          else if (done.kind == 11)
+            field = &districts_.transit_capacity[idx];
           *field = clamped_add(*field, done.units);
         }
     }

@@ -183,3 +183,12 @@ under v14; corrupt old hashes and duplicate grid cells
 fail closed. AVDT version is pinned by snapshot version
 (v14 -> v5, v13 -> v4, v9-v12 -> v3, v6-v8 -> v2,
 v5 -> v1).
+
+## Addendum: snapshot v15
+
+v15 district rows grow to AVDT v6 (164 B) with i64
+transit_capacity (ADR 0016 slice 2); v14 and older migrate
+transit = 0 after verifying their own hash, then re-hash
+under v15. AVDT version is pinned by snapshot version
+(v15 -> v6, v14 -> v5, v13 -> v4, v9-v12 -> v3,
+v6-v8 -> v2, v5 -> v1). Corrupt old hashes fail closed.

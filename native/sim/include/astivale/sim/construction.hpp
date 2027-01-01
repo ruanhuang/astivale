@@ -18,7 +18,7 @@ namespace astivale::sim {
 // Rows keep insertion order and a stable id (cancel in
 // slice 3). Hostile rows fail closed: advance mutates
 // nothing and reports applied=false.
-inline constexpr int64_t kBuildMonths[11] = {
+inline constexpr int64_t kBuildMonths[12] = {
     2,  // homes
     2,  // jobs
     2,  // food
@@ -30,6 +30,7 @@ inline constexpr int64_t kBuildMonths[11] = {
     2,  // green
   4,  // power [GT]
   3,  // water [GT]
+  5,  // transit [GT] (ADR 0016)
 };
 inline constexpr int64_t kMaxQueuedUnits = int64_t{4'000'000'000LL};
 
@@ -73,7 +74,7 @@ struct ConstructionQueue {
         return false;
       prev_id = r.id;
       if (r.district < 0 || r.district > 2147483647LL ||
-          r.kind < 0 || r.kind > 10)
+          r.kind < 0 || r.kind > 11)
         return false;
       if (r.units_total <= 0 ||
           r.units_total > kMaxQueuedUnits)
@@ -94,7 +95,7 @@ struct ConstructionQueue {
   uint64_t enqueue(int64_t district, int kind,
                    int64_t units) {
     if (!invariants_hold()) return 0;
-    if (district < 0 || kind < 0 || kind > 10 || units <= 0 ||
+    if (district < 0 || kind < 0 || kind > 11 || units <= 0 ||
         units > kMaxQueuedUnits)
       return 0;
     ConstructionRow r;

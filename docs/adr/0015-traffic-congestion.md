@@ -1,12 +1,14 @@
 # ADR 0015: Traffic congestion (design)
 
-Status: slice 1 in CI from 2027-01-02; slice 2 implemented
-locally 2027-01-02 (commuter_flows pure reading shared by
-assignment report + DistrictSummary congestion, shell log
-field, exact tests); slice 3 implemented locally same day
-(resident-weighted commute penalty into summary utility +
-migration, A/B util 346/507 pop12 806/1012, headless hash
-unchanged 9108eb0cc316d38b; pending CI).
+Status: slices 1-3 CI-verified 2027-01-02 (push 375e870,
+CI 53176417709 all success incl. emulator smoke; shell
+pop=617 treasury=479497, city founded gen1 -> loaded
+gen2 pop=791, save ok, renderer ready SwiftShader).
+Slice 3 A/B util 346/507 pop12 806/1012 host-side. Note:
+the districts log line in that run lacked the congestion
+field (format placeholder missing, fixed locally with
+ADR 0016 slice 2; congestion value itself was in the
+summary and unit-tested).
 Commuting is distance-ordered (ADR 0013 slice 2) but free:
 a commuter crossing the whole city costs the same utility
 as a local hire, and transport capacity only feeds the

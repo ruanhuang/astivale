@@ -7,6 +7,7 @@
 #include "astivale/sim/budget.hpp"
 #include "astivale/sim/condition.hpp"
 #include "astivale/sim/congestion.hpp"
+#include "astivale/sim/transit.hpp"
 #include "astivale/sim/construction.hpp"
 #include "astivale/sim/geography.hpp"
 #include "astivale/sim/land_value.hpp"
@@ -1249,7 +1250,7 @@ int main() {
              !q.fully_funded);
       q = sim::construction_quote(0, 100, -50);
       assert(q.built == 0 && q.spent == 0);
-      q = sim::construction_quote(11, 100, 100000);
+      q = sim::construction_quote(12, 100, 100000);
       assert(q.built == 0 && q.unit_cost == 0);
       q = sim::construction_quote(0, INT64_MAX, 500000);
       assert(q.built == 125000 && q.spent == 500000);
@@ -1284,7 +1285,7 @@ int main() {
       assert(town.last_construction().refund == 400 &&
              town.last_construction().built == -400);
       assert(sim::salvage_refund(3, 100) == 300);
-      assert(sim::salvage_refund(11, 100) == 0);
+      assert(sim::salvage_refund(12, 100) == 0);
       assert(sim::salvage_refund(0, -5) == 0);
       // Over-demolition refunds only what existed.
       town.enqueue({town.tick_count() + 1,
@@ -1572,7 +1573,7 @@ int main() {
   {
     sim::ConstructionQueue q;
     const uint64_t rej1 = q.enqueue(-1, 0, 10);
-    const uint64_t rej2 = q.enqueue(0, 11, 10);
+    const uint64_t rej2 = q.enqueue(0, 12, 10);
     const uint64_t rej3 = q.enqueue(0, 0, 0);
     const uint64_t rej4 =
         q.enqueue(0, 0, sim::kMaxQueuedUnits + 1);
@@ -1657,7 +1658,7 @@ int main() {
     // completed units stay, unknown id is a no-op.
     assert(sim::cancellation_refund(0, 100) == 300);
     assert(sim::cancellation_refund(3, 101) == 909);
-    assert(sim::cancellation_refund(11, 100) == 0);
+    assert(sim::cancellation_refund(12, 100) == 0);
     sim::Sim cancel_city(3);
     cancel_city.enqueue(
         {1, sim::CommandType::kAddHealthCapacity, 600, 0});
@@ -2589,6 +2590,105 @@ int main() {
                 (long long)a0[0].utility_milli,
                 (long long)congested.population(),
                 (long long)ample.population());
+  }
+  // ADR 0016 slice 1: transit mode-split core.
+  {
+    // No transit built: everyone drives (pre-0016 world).
+    auto none = sim::split_commuters(1000, 0);
+    assert(none.road_riders == 1000 && none.transit_riders == 0);
+    assert(sim::road_congestion_milli(1000, 500, 0) ==
+           sim::congestion_milli(1000, 500));
+    assert(sim::transit_crowding_milli(1000, 0) == 0);
+    // Ample transit: willing share 600 per mille rides.
+    auto ample = sim::split_commuters(1000, 100000);
+    assert(ample.transit_riders == 600 &&
+           ample.road_riders == 400);
+    assert(sim::road_congestion_milli(1000, 500, 100000) == 800);
+    assert(sim::transit_crowding_milli(1000, 100000) == 6);
+    // Scarce transit: capacity binds, rest drive.
+    auto scarce = sim::split_commuters(1000, 250);
+    assert(scarce.transit_riders == 250 &&
+           scarce.road_riders == 750);
+    assert(sim::transit_crowding_milli(1000, 250) == 1000);
+    // Crowding penalty bounds: full 25, cap 50, hostile 0.
+    assert(sim::transit_crowding_penalty_milli(0) == 0);
+    assert(sim::transit_crowding_penalty_milli(1000) == 25);
+    assert(sim::transit_crowding_penalty_milli(99999) == 50);
+    assert(sim::transit_crowding_penalty_milli(-5) == 0);
+    // Hostile/edge inputs clamp, conservation exact.
+    assert(sim::split_commuters(-10, 100).road_riders == 0);
+    assert(sim::split_commuters(100, -5).transit_riders == 0);
+    assert(sim::split_commuters(0, 100).transit_riders == 0);
+    for (int64_t c = 0; c <= 5000; c += 137) {
+      for (int64_t cap = 0; cap <= 5000; cap += 251) {
+        auto sp = sim::split_commuters(c, cap);
+        assert(sp.road_riders + sp.transit_riders == c);
+        assert(sp.transit_riders <= cap);
+        assert(sp.transit_riders * 1000 <= c * 600 + 999);
+      }
+    }
+    std::printf("transit core ok ample=600/400 scarce=250/750\n");
+  }
+
+  // ADR 0016 slice 2: transit state, command, snapshot.
+  {
+    // District payload v6 round-trips transit; legacy v5
+    // payload decodes with transit 0 (migration), corrupt
+    // v6 fails closed.
+    sim::DistrictTable dt;
+    dt.append_row(0);
+    dt.homes[0] = 100;
+    dt.transit_capacity[0] = 777;
+    auto enc6 = sim::encode_district_snapshot(dt);
+    assert(!enc6.empty() && enc6[4] == 6);
+    sim::DistrictTable back;
+    assert(sim::decode_district_snapshot(
+        enc6.data(), enc6.size(), &back));
+    assert(back.transit_capacity[0] == 777);
+    auto enc5 = sim::encode_district_snapshot_v5(dt);
+    assert(!enc5.empty() && enc5[4] == 5);
+    assert(sim::decode_district_snapshot(
+        enc5.data(), enc5.size(), &back));
+    assert(back.transit_capacity[0] == 0 &&
+           back.homes[0] == 100);
+    enc6[20] ^= 0xFF;
+    assert(!sim::decode_district_snapshot(
+        enc6.data(), enc6.size(), &back));
+    // Summary riders/crowding from commuters_out split:
+    // 425 out, transit 100 -> riders 100, crowding 1000.
+    sim::CohortTable t;
+    t.append_row(0);
+    t.residents[0] = 500;
+    sim::DistrictTable d2;
+    d2.append_row(0);
+    d2.homes[0] = 1000;
+    d2.transit_capacity[0] = 100;
+    d2.append_row(1);
+    d2.jobs[1] = 2000;
+    auto sums = sim::district_summaries(t, d2);
+    assert(sums[0].commuters_out == 425);
+    assert(sums[0].transit_capacity == 100 &&
+           sums[0].transit_riders == 100 &&
+           sums[0].transit_crowding_milli == 1000);
+    // Command build queues kind 11 at cost 11 [GT], lands
+    // after 5 build months; demolition salvages 1/4.
+    sim::Sim s(7);
+    const int64_t treasury0 = s.treasury();
+    s.enqueue({1, sim::CommandType::kAddTransitCapacity, 100, 0});
+    s.tick();
+    assert(s.last_construction().queued == 100 &&
+           s.last_construction().spent == 1100);
+    assert(s.treasury() == treasury0 - 1100);
+    for (int i = 0; i < 3600 * 5; ++i) s.tick();
+    assert(s.districts().transit_capacity[0] == 100);
+    const int64_t treasury1 = s.treasury();
+    s.enqueue({s.tick_count() + 1,
+               sim::CommandType::kAddTransitCapacity, -40, 0});
+    s.tick();
+    assert(s.districts().transit_capacity[0] == 60);
+    assert(s.last_construction().refund == 110);  // 40*11/4
+    assert(s.treasury() >= treasury1 + 110);
+    std::printf("transit slice2 ok riders=100 crowding=1000\n");
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;
