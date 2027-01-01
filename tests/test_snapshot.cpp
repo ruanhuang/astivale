@@ -13,13 +13,15 @@ int main() {
   for (int i = 0; i < 10000; ++i) sim.tick();
   Snapshot snap = snapshot_of(sim, 42);
   auto bytes = encode_snapshot(snap);
-  assert(bytes.size() > 136 && bytes[4] == 12);  // v12 + payloads
+  assert(bytes.size() > 136 && bytes[4] == 13);  // v13 + payloads
   assert(snap.treasury == sim.treasury() &&
          snap.income_tax_per_mille == 100 &&
          snap.property_tax_milli_per_home == 1000);
   Snapshot back;
   assert(decode_snapshot(bytes.data(), bytes.size(), &back));
   assert(back.tick == 10000 && back.homes == 1000 && back.jobs == 200);
+  assert(back.districts.power_capacity[0] == 0 &&
+         back.districts.water_capacity[0] == 0);
   // At tick 10000 (2 monthly advances) health (6 mo) and
   // education (3 mo) are still under construction (ADR
   // 0008): landed 100/100, queued 200/50.
@@ -61,8 +63,15 @@ int main() {
   // v10 migration fixture: same header/payloads minus AVCQ,
   // queue migrates empty after the v10 hash verifies.
   {
-    std::vector<uint8_t> v10(bytes.begin(), bytes.end() - 152);
-    // AVCQ here is 24 + 2*48 + 8 = 128 bytes (2 queued rows).
+    uint32_t cc10 = 0;
+    for (int i = 3; i >= 0; --i)
+      cc10 = (cc10 << 8) | bytes[136 + 8 + i];
+    const size_t clen10 = 16 + static_cast<size_t>(cc10) * 36 + 8;
+    std::vector<uint8_t> v10(bytes.begin(), bytes.begin() + 136);
+    v10.insert(v10.end(), bytes.begin() + 136,
+               bytes.begin() + 136 + clen10);
+    auto dt3_10 = encode_district_snapshot_v3(snap.districts);
+    v10.insert(v10.end(), dt3_10.begin(), dt3_10.end());
     const uint64_t h10 = snapshot_hash_v10(snap);
     for (int i = 0; i < 8; ++i)
       v10[128 + i] = static_cast<uint8_t>(h10 >> (8 * i));
@@ -80,7 +89,17 @@ int main() {
   // v11 migration fixture: v12 bytes minus AVZN (24 B empty
   // zoning), v11 hash; ceilings migrate to built capacity.
   {
-    std::vector<uint8_t> v11(bytes.begin(), bytes.end() - 24);
+    uint32_t cc11 = 0;
+    for (int i = 3; i >= 0; --i)
+      cc11 = (cc11 << 8) | bytes[136 + 8 + i];
+    const size_t clen11 = 16 + static_cast<size_t>(cc11) * 36 + 8;
+    std::vector<uint8_t> v11(bytes.begin(), bytes.begin() + 136);
+    v11.insert(v11.end(), bytes.begin() + 136,
+               bytes.begin() + 136 + clen11);
+    auto dt3_11 = encode_district_snapshot_v3(snap.districts);
+    v11.insert(v11.end(), dt3_11.begin(), dt3_11.end());
+    auto q11 = encode_construction_snapshot(snap.construction);
+    v11.insert(v11.end(), q11.begin(), q11.end());
     const uint64_t h11 = snapshot_hash_v11(snap);
     for (int i = 0; i < 8; ++i)
       v11[128 + i] = static_cast<uint8_t>(h11 >> (8 * i));
@@ -92,6 +111,34 @@ int main() {
     assert(mig11.state_hash == snapshot_hash(mig11));
     v11[128] ^= 0xFF;
     assert(!decode_snapshot(v11.data(), v11.size(), &mig11));
+  }
+  // v12 migration fixture: AVDT v3 (no utilities) + AVZN;
+  // power/water migrate to homes+jobs = 1200.
+  {
+    uint32_t cc12 = 0;
+    for (int i = 3; i >= 0; --i)
+      cc12 = (cc12 << 8) | bytes[136 + 8 + i];
+    const size_t clen12 = 16 + static_cast<size_t>(cc12) * 36 + 8;
+    std::vector<uint8_t> v12(bytes.begin(), bytes.begin() + 136);
+    v12.insert(v12.end(), bytes.begin() + 136,
+               bytes.begin() + 136 + clen12);
+    auto dt3_12 = encode_district_snapshot_v3(snap.districts);
+    v12.insert(v12.end(), dt3_12.begin(), dt3_12.end());
+    auto q12 = encode_construction_snapshot(snap.construction);
+    v12.insert(v12.end(), q12.begin(), q12.end());
+    auto z12 = encode_zoning_snapshot(snap.zoning);
+    v12.insert(v12.end(), z12.begin(), z12.end());
+    const uint64_t h12 = snapshot_hash_v12(snap);
+    for (int i = 0; i < 8; ++i)
+      v12[128 + i] = static_cast<uint8_t>(h12 >> (8 * i));
+    v12[4] = 12;
+    Snapshot mig12;
+    assert(decode_snapshot(v12.data(), v12.size(), &mig12));
+    assert(mig12.districts.power_capacity[0] == 1200 &&
+           mig12.districts.water_capacity[0] == 1200);
+    assert(mig12.state_hash == snapshot_hash(mig12));
+    v12[128] ^= 0xFF;
+    assert(!decode_snapshot(v12.data(), v12.size(), &mig12));
   }
   // v9/v8/v7 migration fixtures: AVCS payload from the v11 bytes
   // plus a legacy AVDT v2 district payload; condition migrates
@@ -107,7 +154,10 @@ int main() {
       const uint64_t h9 = snapshot_hash_v9(snap);
       for (int i = 0; i < 8; ++i)
         v9.push_back(static_cast<uint8_t>(h9 >> (8 * i)));
-      v9.insert(v9.end(), bytes.begin() + 136, bytes.end() - 152);
+      v9.insert(v9.end(), bytes.begin() + 136,
+                bytes.begin() + 136 + clen);
+      auto dt3_9 = encode_district_snapshot_v3(snap.districts);
+      v9.insert(v9.end(), dt3_9.begin(), dt3_9.end());
       v9[4] = 9;
       Snapshot mig9;
       assert(decode_snapshot(v9.data(), v9.size(), &mig9));
@@ -181,7 +231,7 @@ int main() {
     assert(migv2.jobs == 0 && migv2.state_hash == mig.state_hash);
     auto v3 = encode_snapshot(migv2);
     Snapshot migv3;
-    assert(!v3.empty() && v3[4] == 12);
+    assert(!v3.empty() && v3[4] == 13);
     assert(decode_snapshot(v3.data(), v3.size(), &migv3));
     assert(migv3.state_hash == mig.state_hash);
     // v3 migration: hand-built v3 bytes (jobs, no services, v3
@@ -225,7 +275,7 @@ int main() {
            migv4.districts.education_capacity[0] == 150);
     auto v6 = encode_snapshot(migv4);
     Snapshot migv6;
-    assert(!v6.empty() && v6[4] == 12);
+    assert(!v6.empty() && v6[4] == 13);
     assert(decode_snapshot(v6.data(), v6.size(), &migv6));
     assert(migv6.state_hash == migv4.state_hash);
     // v5 migration: hand-built v5 bytes (80-byte header, AVDT

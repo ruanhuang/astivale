@@ -9,7 +9,7 @@ namespace astivale::sim {
 // slice 2): a funded build takes build_months(kind) months
 // [GT] instead of appearing instantly, so pacing is readable.
 // kind order matches budget.hpp: 0 homes, 1 jobs, 2..8
-// services food..green. Progress is milliunits: each month
+// services food..green, 9 power, 10 water (ADR 0010). Progress is milliunits: each month
 // adds ceil(1000 / build_months), units_done is the floored
 // share of units_total, and the final month completes the
 // remainder -- so every row finishes in exactly
@@ -18,7 +18,7 @@ namespace astivale::sim {
 // Rows keep insertion order and a stable id (cancel in
 // slice 3). Hostile rows fail closed: advance mutates
 // nothing and reports applied=false.
-inline constexpr int64_t kBuildMonths[9] = {
+inline constexpr int64_t kBuildMonths[11] = {
     2,  // homes
     2,  // jobs
     2,  // food
@@ -28,6 +28,8 @@ inline constexpr int64_t kBuildMonths[9] = {
     4,  // safety
     4,  // transport
     2,  // green
+  4,  // power [GT]
+  3,  // water [GT]
 };
 inline constexpr int64_t kMaxQueuedUnits = int64_t{4'000'000'000LL};
 
@@ -71,7 +73,7 @@ struct ConstructionQueue {
         return false;
       prev_id = r.id;
       if (r.district < 0 || r.district > 2147483647LL ||
-          r.kind < 0 || r.kind > 8)
+          r.kind < 0 || r.kind > 10)
         return false;
       if (r.units_total <= 0 ||
           r.units_total > kMaxQueuedUnits)
@@ -92,7 +94,7 @@ struct ConstructionQueue {
   uint64_t enqueue(int64_t district, int kind,
                    int64_t units) {
     if (!invariants_hold()) return 0;
-    if (district < 0 || kind < 0 || kind > 8 || units <= 0 ||
+    if (district < 0 || kind < 0 || kind > 10 || units <= 0 ||
         units > kMaxQueuedUnits)
       return 0;
     ConstructionRow r;

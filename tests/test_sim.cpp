@@ -1241,7 +1241,7 @@ int main() {
              !q.fully_funded);
       q = sim::construction_quote(0, 100, -50);
       assert(q.built == 0 && q.spent == 0);
-      q = sim::construction_quote(9, 100, 100000);
+      q = sim::construction_quote(11, 100, 100000);
       assert(q.built == 0 && q.unit_cost == 0);
       q = sim::construction_quote(0, INT64_MAX, 500000);
       assert(q.built == 125000 && q.spent == 500000);
@@ -1276,7 +1276,7 @@ int main() {
       assert(town.last_construction().refund == 400 &&
              town.last_construction().built == -400);
       assert(sim::salvage_refund(3, 100) == 300);
-      assert(sim::salvage_refund(9, 100) == 0);
+      assert(sim::salvage_refund(11, 100) == 0);
       assert(sim::salvage_refund(0, -5) == 0);
       // Over-demolition refunds only what existed.
       town.enqueue({town.tick_count() + 1,
@@ -1511,7 +1511,7 @@ int main() {
   {
     sim::ConstructionQueue q;
     const uint64_t rej1 = q.enqueue(-1, 0, 10);
-    const uint64_t rej2 = q.enqueue(0, 9, 10);
+    const uint64_t rej2 = q.enqueue(0, 11, 10);
     const uint64_t rej3 = q.enqueue(0, 0, 0);
     const uint64_t rej4 =
         q.enqueue(0, 0, sim::kMaxQueuedUnits + 1);
@@ -1596,7 +1596,7 @@ int main() {
     // completed units stay, unknown id is a no-op.
     assert(sim::cancellation_refund(0, 100) == 300);
     assert(sim::cancellation_refund(3, 101) == 909);
-    assert(sim::cancellation_refund(9, 100) == 0);
+    assert(sim::cancellation_refund(11, 100) == 0);
     sim::Sim cancel_city(3);
     cancel_city.enqueue(
         {1, sim::CommandType::kAddHealthCapacity, 600, 0});
@@ -1962,6 +1962,63 @@ int main() {
                 (long long)none.factor_milli,
                 (long long)dev(1000), (long long)dev(500),
                 (long long)dev(100));
+  }
+  {
+    // ADR 0010 slice 2: state + commands + development gate.
+    auto zoned_city = [](int64_t power, int64_t water) {
+      sim::CohortTable cohorts;
+      cohorts.append_row(0);
+      cohorts.residents[0] = 500;
+      sim::DistrictTable dt;
+      dt.append_row(0);
+      dt.homes[0] = 1000;
+      dt.power_capacity[0] = power;
+      dt.water_capacity[0] = water;
+      sim::ZoningTable zt;
+      zt.rows.push_back({0, {10000, 0, 0}});
+      return sim::Sim::restore(7, 0, cohorts, dt, 0, 100,
+                               1000, sim::ConstructionQueue{},
+                               zt);
+    };
+    sim::Sim powered = zoned_city(1000, 1000);
+    sim::Sim unpowered = zoned_city(0, 0);
+    for (int i = 0; i < 3600; ++i) {
+      powered.tick();
+      unpowered.tick();
+    }
+    assert(powered.queued_units() > unpowered.queued_units());
+    assert(unpowered.queued_units() > 0);  // floor, no stall
+    auto sums = sim::district_summaries(
+        powered.cohorts(), powered.districts());
+    assert(sums.size() == 1 &&
+           sums[0].utility_factor_milli == 1000 &&
+           sums[0].power_capacity == 1000);
+    // Build command queues kind 9 at cost 8/unit [GT],
+    // lands after 4 build months; demolition salvages 1/4.
+    sim::Sim build(3);
+    build.enqueue({1, sim::CommandType::kAddPowerCapacity,
+                   100});
+    build.enqueue({1, sim::CommandType::kAddWaterCapacity,
+                   50});
+    build.tick();
+    assert(build.queued_units() == 150);
+    assert(build.treasury() == 500000 - 800 - 300);
+    assert(build.power_capacity() == 0);  // not instant
+    for (int i = 0; i < 3600 * 4; ++i) build.tick();
+    assert(build.power_capacity() == 100 &&
+           build.water_capacity() == 50);
+    const int64_t before = build.treasury();
+    build.enqueue({build.tick_count() + 1,
+                   sim::CommandType::kAddPowerCapacity, -40});
+    build.tick();
+    assert(build.power_capacity() == 60);
+    assert(build.treasury() == before + 80);  // 40*8/4
+    std::printf("utilities slice2 powered_q=%lld "
+                "unpowered_q=%lld power=%lld water=%lld\n",
+                (long long)powered.queued_units(),
+                (long long)unpowered.queued_units(),
+                (long long)build.power_capacity(),
+                (long long)build.water_capacity());
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

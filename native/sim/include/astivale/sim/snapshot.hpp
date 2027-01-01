@@ -1,12 +1,12 @@
 #pragma once
-// Deterministic sim snapshot codec v12 (docs/SNAPSHOT_V2.md,
-// ADR 0009 slice 2): "AVSS" | u16 version=12 | u16 reserved | u64 seed |
+// Deterministic sim snapshot codec v13 (docs/SNAPSHOT_V2.md,
+// ADR 0009 slice 2): "AVSS" | u16 version=13 | u16 reserved | u64 seed |
 // u64 tick | i64 population | i64 homes | i64 jobs | 7 x i64
 // service capacity sums (food/health/education/leisure/safety/
 // transport/green) | i64 treasury | i64 income_tax_per_mille |
 // i64 property_tax_milli_per_home | u64 state_hash |
 // AVCS cohort payload |
-// AVDT v3 district payload | AVCQ v1 construction-queue
+// AVDT v4 district payload | AVCQ v1 construction-queue
 // payload | AVZN v1 zoning payload (136-byte header; header sums must equal district
 // totals; queued units are not in the sums). Population is
 // redundant (must equal the cohort total). state_hash covers
@@ -20,9 +20,9 @@
 // cohort payload without bands), v5 (80-byte header, AVDT v1
 // rows without the four newer capacities), v4 (no district
 // payload), v3/v2/v1 still decode with default bands and
-// re-hash under v12; corrupt old hashes fail closed.
-// v11 (no AVZN; migrates ceilings = built capacity after
-// verifying the v11 hash),
+// re-hash under v13; corrupt old hashes fail closed.
+// v12 (AVDT v3, no utilities; migrates power=water=
+// homes+jobs), v11 (no AVZN; ceilings = built),
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -104,12 +104,29 @@ inline uint64_t snapshot_hash(const Snapshot& s) {
   return h;
 }
 
+// Snapshot-v12 hash: zoning, pre-utilities districts.
+inline uint64_t snapshot_hash_v12(const Snapshot& s) {
+  uint64_t h = core::kHashSeed;
+  h = core::hash_mix(h, s.seed);
+  h = core::hash_mix(h, s.tick);
+  h = core::hash_mix(h, s.districts.state_hash_pre_utilities());
+  h = core::hash_mix(h, s.cohorts.state_hash());
+  h = core::hash_mix(h, static_cast<uint64_t>(s.treasury));
+  h = core::hash_mix(
+      h, static_cast<uint64_t>(s.income_tax_per_mille));
+  h = core::hash_mix(
+      h, static_cast<uint64_t>(s.property_tax_milli_per_home));
+  h = core::hash_mix(h, s.construction.state_hash());
+  h = core::hash_mix(h, s.zoning.state_hash());
+  return h;
+}
+
 // Snapshot-v11 hash: construction queue, no zoning ceilings.
 inline uint64_t snapshot_hash_v11(const Snapshot& s) {
   uint64_t h = core::kHashSeed;
   h = core::hash_mix(h, s.seed);
   h = core::hash_mix(h, s.tick);
-  h = core::hash_mix(h, s.districts.state_hash());
+  h = core::hash_mix(h, s.districts.state_hash_pre_utilities());
   h = core::hash_mix(h, s.cohorts.state_hash());
   h = core::hash_mix(h, static_cast<uint64_t>(s.treasury));
   h = core::hash_mix(
@@ -125,7 +142,7 @@ inline uint64_t snapshot_hash_v10(const Snapshot& s) {
   uint64_t h = core::kHashSeed;
   h = core::hash_mix(h, s.seed);
   h = core::hash_mix(h, s.tick);
-  h = core::hash_mix(h, s.districts.state_hash());
+  h = core::hash_mix(h, s.districts.state_hash_pre_utilities());
   h = core::hash_mix(h, s.cohorts.state_hash());
   h = core::hash_mix(h, static_cast<uint64_t>(s.treasury));
   h = core::hash_mix(
@@ -140,7 +157,7 @@ inline uint64_t snapshot_hash_v9(const Snapshot& s) {
   uint64_t h = core::kHashSeed;
   h = core::hash_mix(h, s.seed);
   h = core::hash_mix(h, s.tick);
-  h = core::hash_mix(h, s.districts.state_hash());
+  h = core::hash_mix(h, s.districts.state_hash_pre_utilities());
   h = core::hash_mix(h, s.cohorts.state_hash());
   h = core::hash_mix(h, static_cast<uint64_t>(s.treasury));
   h = core::hash_mix(
@@ -268,12 +285,22 @@ inline std::vector<uint8_t> encode_district_snapshot_impl(
     if (version >= 3)
       for (int64_t c : table.condition[i].v)
         put64(static_cast<uint64_t>(c));
+    if (version >= 4) {
+      put64(static_cast<uint64_t>(table.power_capacity[i]));
+      put64(static_cast<uint64_t>(table.water_capacity[i]));
+    }
   }
-  put64(version >= 3 ? table.state_hash()
-                     : table.state_hash_pre_condition());
+  put64(version >= 4 ? table.state_hash()
+        : version >= 3 ? table.state_hash_pre_utilities()
+                       : table.state_hash_pre_condition());
   return out;
 }
 inline std::vector<uint8_t> encode_district_snapshot(
+    const DistrictTable& table) {
+  return encode_district_snapshot_impl(table, 4);
+}
+// Legacy AVDT v3 encoder, for migration fixtures only.
+inline std::vector<uint8_t> encode_district_snapshot_v3(
     const DistrictTable& table) {
   return encode_district_snapshot_impl(table, 3);
 }
@@ -288,10 +315,10 @@ inline bool decode_district_snapshot(const uint8_t* data, size_t size,
   if (data[0] != 'A' || data[1] != 'V' || data[2] != 'D' ||
       data[3] != 'T')
     return false;
-  if ((data[4] < 1 || data[4] > 3) || data[5] != 0 ||
+  if ((data[4] < 1 || data[4] > 4) || data[5] != 0 ||
       data[6] != 0 || data[7] != 0)
     return false;
-  const size_t row = data[4] == 3 ? 132 : (data[4] == 2 ? 76 : 44);
+  const size_t row = data[4] == 4 ? 148 : (data[4] == 3 ? 132 : (data[4] == 2 ? 76 : 44));
   auto get32 = [&](size_t off) {
     uint32_t v = 0;
     for (int i = 3; i >= 0; --i) v = (v << 8) | data[off + i];
@@ -325,17 +352,28 @@ inline bool decode_district_snapshot(const uint8_t* data, size_t size,
       table.green_capacity[i] =
           static_cast<int64_t>(get64(off + 68));
     }
-    if (row == 132)
+    if (row >= 132)
       for (int svc = 0; svc < 7; ++svc)
         table.condition[i].v[svc] = static_cast<int64_t>(
             get64(off + 76 + 8 * static_cast<size_t>(svc)));
+    if (row == 148) {
+      table.power_capacity[i] =
+          static_cast<int64_t>(get64(off + 132));
+      table.water_capacity[i] =
+          static_cast<int64_t>(get64(off + 140));
+    } else {
+      // Pre-v13 migration: utilities cover built demand.
+      table.power_capacity[i] = table.homes[i] + table.jobs[i];
+      table.water_capacity[i] = table.power_capacity[i];
+    }
     off += row;
   }
   if (!table.invariants_hold()) return false;
-  const uint64_t want = row == 132 ? table.state_hash()
-                        : row == 76
-                            ? table.state_hash_pre_condition()
-                            : table.state_hash_v5();
+  const uint64_t want =
+      row == 148 ? table.state_hash()
+      : row == 132 ? table.state_hash_pre_utilities()
+      : row == 76 ? table.state_hash_pre_condition()
+                  : table.state_hash_v5();
   if (want != get64(off)) return false;
   *out = std::move(table);
   return true;
@@ -406,7 +444,7 @@ inline bool decode_construction_snapshot(const uint8_t* data,
     ConstructionRow r;
     r.id = get64(off);
     r.district = static_cast<int64_t>(get64(off + 8));
-    if (get64(off + 16) > 8) return false;
+    if (get64(off + 16) > 10) return false;
     r.kind = static_cast<int>(get64(off + 16));
     r.units_total = static_cast<int64_t>(get64(off + 24));
     r.units_done = static_cast<int64_t>(get64(off + 32));
@@ -545,7 +583,7 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   if (payload.empty() || dpayload.empty() || qpayload.empty() ||
       zpayload.empty())
     return {};
-  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 12, 0, 0, 0};
+  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 13, 0, 0, 0};
   auto put64 = [&](uint64_t v) {
     for (int i = 0; i < 8; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
   };
@@ -588,7 +626,7 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   s.tick = get64(16);
   s.population = static_cast<int64_t>(get64(24));
   s.homes = static_cast<int64_t>(get64(32));
-  if (data[4] == 10 || data[4] == 11 || data[4] == 12) {
+  if (data[4] >= 10 && data[4] <= 13) {
     if (size < 136) return false;
     s.jobs = static_cast<int64_t>(get64(40));
     s.services.food_capacity = static_cast<int64_t>(get64(48));
@@ -665,12 +703,14 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
     s.cohorts.employed[0] = s.population * 3 / 5;
     s.districts.append_row(0);
     s.districts.homes[0] = s.homes;
+    s.districts.power_capacity[0] = s.homes;
+    s.districts.water_capacity[0] = s.homes;
     s.zoning = zoning_migrated_from_built(s.districts);
     s.state_hash = snapshot_hash(s);
     *out = std::move(s);
     return true;
   }
-  if (data[4] < 2 || data[4] > 12) return false;
+  if (data[4] < 2 || data[4] > 13) return false;
   const size_t header = data[4] >= 10 ? 136
       : (data[4] >= 8 ? 128
       : (data[4] >= 6 ? 112
@@ -697,7 +737,8 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
     if (!decode_cohort_snapshot(cp, clen, &cohorts)) return false;
     if (size < header + clen + 5 ||
         data[header + clen + 4] !=
-            (data[4] >= 9 ? 3 : (data[4] >= 6 ? 2 : 1)))
+            (data[4] >= 13 ? 4
+             : (data[4] >= 9 ? 3 : (data[4] >= 6 ? 2 : 1))))
       return false;
     // District payload length from its own header; v11 then
     // carries the AVCQ queue payload, older versions must
@@ -707,7 +748,7 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
     uint32_t dcount = 0;
     for (int i = 3; i >= 0; --i) dcount = (dcount << 8) | dp[8 + i];
     if (dcount > kMaxSnapshotDistricts) return false;
-    const size_t drow = dp[4] == 3 ? 132 : (dp[4] == 2 ? 76 : 44);
+    const size_t drow = dp[4] == 4 ? 148 : (dp[4] == 3 ? 132 : (dp[4] == 2 ? 76 : 44));
     const size_t dlen = 16 + static_cast<size_t>(dcount) * drow + 8;
     if (size < header + clen + dlen) return false;
     DistrictTable districts;
@@ -729,7 +770,7 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
       if (!decode_construction_snapshot(qp, qlen,
                                         &s.construction))
         return false;
-      if (data[4] == 12) {
+      if (data[4] >= 12) {
         if (!decode_zoning_snapshot(
                 qp + qlen, size - header - clen - dlen - qlen,
                 &s.zoning))
@@ -752,36 +793,39 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   }
   s.cohorts = std::move(cohorts);
   if (s.cohorts.total_residents() != s.population) return false;
-  if (data[4] == 12) {
+  if (data[4] == 13) {
     if (snapshot_hash(s) != s.state_hash) return false;
+  } else if (data[4] == 12) {
+    if (snapshot_hash_v12(s) != s.state_hash) return false;
+    s.state_hash = snapshot_hash(s);  // migrate to v13
   } else if (data[4] == 11) {
     if (snapshot_hash_v11(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v12
+    s.state_hash = snapshot_hash(s);  // migrate to v13
   } else if (data[4] == 10) {
     if (snapshot_hash_v10(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v12
+    s.state_hash = snapshot_hash(s);  // migrate to v13
   } else if (data[4] == 9) {
     if (snapshot_hash_v9(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v12
+    s.state_hash = snapshot_hash(s);  // migrate to v13
   } else if (data[4] == 8) {
     if (snapshot_hash_v8(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v12
+    s.state_hash = snapshot_hash(s);  // migrate to v13
   } else if (data[4] == 7) {
     if (snapshot_hash_v7(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v12
+    s.state_hash = snapshot_hash(s);  // migrate to v13
   } else if (data[4] == 6) {
     if (snapshot_hash_v6(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v12
+    s.state_hash = snapshot_hash(s);  // migrate to v13
   } else if (data[4] == 5) {
     if (snapshot_hash_v5(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v12
+    s.state_hash = snapshot_hash(s);  // migrate to v13
   } else {
     // Pre-v5: verify the old scalar hash, synthesise the
     // founding district-0 row, re-hash under v11.
@@ -796,6 +840,8 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
     s.districts.health_capacity[0] = s.services.health_capacity;
     s.districts.education_capacity[0] =
         s.services.education_capacity;
+    s.districts.power_capacity[0] = s.homes + s.jobs;
+    s.districts.water_capacity[0] = s.homes + s.jobs;
     s.zoning = zoning_migrated_from_built(s.districts);
     s.state_hash = snapshot_hash(s);
   }

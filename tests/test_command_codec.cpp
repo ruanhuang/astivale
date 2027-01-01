@@ -22,13 +22,15 @@ int main() {
       {8500, CommandType::kSetPropertyTaxMilliPerHome, 2500, 0},
       {8600, CommandType::kCancelConstruction, 3, 0},
       {8700, CommandType::kZoneResidential, 5000, 2},
+      {8800, CommandType::kAddPowerCapacity, 1200, 2},
+      {8900, CommandType::kAddWaterCapacity, -300, 2},
   };
   auto bytes = encode_command_log(42, cmds);
-  assert(bytes.size() == 24 + 17 * 24);  // v2 records
+  assert(bytes.size() == 24 + 19 * 24);  // v2 records
   uint64_t seed = 0;
   std::vector<Command> back;
   assert(decode_command_log(bytes.data(), bytes.size(), &seed, &back));
-  assert(seed == 42 && back.size() == 17);
+  assert(seed == 42 && back.size() == 19);
   assert(back[11].type == CommandType::kSetIncomeTaxPerMille &&
          back[11].amount == 150);
   assert(back[12].type == CommandType::kMaintainTransport &&
@@ -42,6 +44,10 @@ int main() {
          back[15].amount == 3);
   assert(back[16].type == CommandType::kZoneResidential &&
          back[16].amount == 5000 && back[16].district == 2);
+  assert(back[17].type == CommandType::kAddPowerCapacity &&
+         back[17].amount == 1200 && back[17].district == 2);
+  assert(back[18].type == CommandType::kAddWaterCapacity &&
+         back[18].amount == -300);
   assert(back[3].type == CommandType::kAddJobs && back[3].amount == 300);
   assert(back[4].district == 5 && back[4].amount == 250);
   assert(back[5].type == CommandType::kAddFoodCapacity &&

@@ -8,6 +8,7 @@
 #include "astivale/core/fixed.hpp"
 #include "astivale/sim/condition.hpp"
 #include "astivale/sim/construction.hpp"
+#include "astivale/sim/utilities.hpp"
 
 namespace astivale::sim {
 
@@ -865,6 +866,8 @@ struct DistrictTable {
   std::vector<int64_t> transport_capacity;
   std::vector<int64_t> green_capacity;
   std::vector<DistrictCondition> condition;  // ADR 0006 slice 2
+  std::vector<int64_t> power_capacity;  // ADR 0010 slice 2
+  std::vector<int64_t> water_capacity;
 
   size_t size() const { return district.size(); }
   bool invariants_hold() const {
@@ -876,14 +879,17 @@ struct DistrictTable {
         safety_capacity.size() != size() ||
         transport_capacity.size() != size() ||
         green_capacity.size() != size() ||
-        condition.size() != size())
+        condition.size() != size() ||
+        power_capacity.size() != size() ||
+        water_capacity.size() != size())
       return false;
     for (size_t i = 0; i < size(); ++i) {
       if (district[i] < 0 || homes[i] < 0 || jobs[i] < 0 ||
           food_capacity[i] < 0 || health_capacity[i] < 0 ||
           education_capacity[i] < 0 || leisure_capacity[i] < 0 ||
           safety_capacity[i] < 0 || transport_capacity[i] < 0 ||
-          green_capacity[i] < 0)
+          green_capacity[i] < 0 || power_capacity[i] < 0 ||
+          water_capacity[i] < 0)
         return false;
       for (int64_t c : condition[i].v)
         if (c < 0 || c > 1000) return false;
@@ -910,6 +916,8 @@ struct DistrictTable {
     transport_capacity.push_back(0);
     green_capacity.push_back(0);
     condition.push_back(DistrictCondition{});
+    power_capacity.push_back(0);
+    water_capacity.push_back(0);
     return size() - 1;
   }
   int64_t total_homes() const {
@@ -948,7 +956,11 @@ struct DistrictTable {
   DistrictCondition condition_of(size_t i) const {
     return condition[i];
   }
-  uint64_t state_hash() const { return hash_impl(2); }
+  uint64_t state_hash() const { return hash_impl(3); }
+  // Pre-utilities table hash (snapshot v9-v12 / AVDT v3).
+  uint64_t state_hash_pre_utilities() const {
+    return hash_impl(2);
+  }
   // Pre-condition table hash (snapshot v6-v8 / AVDT v2);
   // only for verifying those payloads.
   uint64_t state_hash_pre_condition() const {
@@ -959,7 +971,7 @@ struct DistrictTable {
   uint64_t state_hash_v5() const { return hash_impl(0); }
 
  private:
-  // mode 0 = v5 fields, 1 = all capacities, 2 = + condition.
+  // mode 0=v5, 1=all capacities, 2=+condition, 3=+utilities.
   uint64_t hash_impl(int mode) const {
     std::vector<size_t> order(size());
     for (size_t i = 0; i < size(); ++i) order[i] = i;
@@ -986,6 +998,12 @@ struct DistrictTable {
       if (mode >= 2)
         for (int64_t c : condition[i].v)
           h = core::hash_mix(h, static_cast<uint64_t>(c));
+      if (mode >= 3) {
+        h = core::hash_mix(
+            h, static_cast<uint64_t>(power_capacity[i]));
+        h = core::hash_mix(
+            h, static_cast<uint64_t>(water_capacity[i]));
+      }
     }
     return h;
   }
@@ -1073,6 +1091,9 @@ struct DistrictSummary {
   int64_t retired = 0;
   int64_t dependency_per_mille = 0;
   int64_t utility_milli = 500;
+  int64_t power_capacity = 0;  // ADR 0010 slice 2
+  int64_t water_capacity = 0;
+  int64_t utility_factor_milli = 1000;
 };
 inline std::vector<DistrictSummary> district_summaries(
     const CohortTable& cohorts, const DistrictTable& districts,
@@ -1103,6 +1124,8 @@ inline std::vector<DistrictSummary> district_summaries(
     it->jobs = districts.jobs[i];
     it->services = districts.services_of(i);
     it->condition = districts.condition_of(i);
+    it->power_capacity = districts.power_capacity[i];
+    it->water_capacity = districts.water_capacity[i];
   }
   if (queue)
     for (const ConstructionRow& r : queue->rows) {
@@ -1156,6 +1179,16 @@ inline std::vector<DistrictSummary> district_summaries(
         d.services, d.residents, d.employed, d.condition,
         austerity_milli);
     d.staffing = service_staffing_of(d.services, d.employed);
+    {
+      auto clamp_u = [](int64_t v) {
+        return v > kMaxUtilityUnits ? kMaxUtilityUnits : v;
+      };
+      const UtilityGate gate = utility_gate(
+          clamp_u(d.homes), clamp_u(d.jobs),
+          clamp_u(d.power_capacity), clamp_u(d.water_capacity));
+      d.utility_factor_milli =
+          gate.applied ? gate.factor_milli : 100;
+    }
     d.utility_milli = district_utility_milli_resident_weighted(
         needs_from_services_staffed(housing, d.services,
                                     d.residents, d.employed,

@@ -162,7 +162,9 @@ void Sim::tick() {
       case CommandType::kAddLeisureCapacity:
       case CommandType::kAddSafetyCapacity:
       case CommandType::kAddTransportCapacity:
-      case CommandType::kAddGreenCapacity: {
+      case CommandType::kAddGreenCapacity:
+      case CommandType::kAddPowerCapacity:
+      case CommandType::kAddWaterCapacity: {
         // Built state honours the command district (ADR 0004);
         // negative district is corrupt: ignored. A new district
         // row appears only on a positive build, so closing
@@ -175,6 +177,8 @@ void Sim::tick() {
         const int kind =
             c.type == CommandType::kBuildHomes ? 0
             : c.type == CommandType::kAddJobs ? 1
+            : c.type == CommandType::kAddPowerCapacity ? 9
+            : c.type == CommandType::kAddWaterCapacity ? 10
             : 2 + (static_cast<int>(c.type) -
                    static_cast<int>(
                        CommandType::kAddFoodCapacity));
@@ -229,6 +233,10 @@ void Sim::tick() {
           field = &districts_.transport_capacity[idx];
         else if (c.type == CommandType::kAddGreenCapacity)
           field = &districts_.green_capacity[idx];
+        else if (c.type == CommandType::kAddPowerCapacity)
+          field = &districts_.power_capacity[idx];
+        else if (c.type == CommandType::kAddWaterCapacity)
+          field = &districts_.water_capacity[idx];
         const int64_t before_field = *field;
         *field = clamped_add(*field, effective);
         if (effective < 0) {
@@ -302,6 +310,10 @@ void Sim::tick() {
             field = &districts_.transport_capacity[idx];
           else if (done.kind == 8)
             field = &districts_.green_capacity[idx];
+          else if (done.kind == 9)
+            field = &districts_.power_capacity[idx];
+          else if (done.kind == 10)
+            field = &districts_.water_capacity[idx];
           *field = clamped_add(*field, done.units);
         }
     }
@@ -467,7 +479,9 @@ void Sim::tick() {
                 r.units_total - r.units_done;
             if (r.kind == 0) queued[0] += unbuilt;
             else if (r.kind == 1) queued[1] += unbuilt;
-            else queued[2] += unbuilt;
+            else if (r.kind >= 2 && r.kind <= 8)
+              queued[2] += unbuilt;
+            // kinds 9/10 utilities: not zoned uses.
           }
           // Built/queued can exceed the zoning cap via direct
           // builds; clamp into the pure core's valid range
@@ -488,6 +502,21 @@ void Sim::tick() {
           if (residents == 0 && demand < 500) demand = 500;
           if (demand < 0) demand = 0;
           if (demand > 1000) demand = 1000;
+          // Utilities gate (ADR 0010 slice 2): development
+          // demand scales by worse power/water coverage
+          // (floor 100 milli, never hard-stalls).
+          {
+            auto clamp_u = [](int64_t v) {
+              return v > kMaxUtilityUnits ? kMaxUtilityUnits : v;
+            };
+            const UtilityGate gate = utility_gate(
+                clamp_u(districts_.homes[row]),
+                clamp_u(districts_.jobs[row]),
+                clamp_u(districts_.power_capacity[row]),
+                clamp_u(districts_.water_capacity[row]));
+            if (gate.applied)
+              demand = demand * gate.factor_milli / 1000;
+          }
           // Abandonment first (slice 3): remove this month's
           // share of built excess, salvage into treasury.
           // Civic removal splits proportional to each

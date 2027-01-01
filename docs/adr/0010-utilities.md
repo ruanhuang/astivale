@@ -1,9 +1,13 @@
 # ADR 0010: Utilities gate development (design)
 
-Status: slice 1 pure core implemented 2027-01-01
-(utilities.hpp; factor full/half/none = 1000/500/100,
-development A/B 648/324/64 at equal zoning). Slices
-2-3 not started. Picked after
+Status: slices 1-2 implemented 2027-01-01 (slice 1 pure
+core factor 1000/500/100, dev A/B 648/324/64; slice 2
+state: power/water columns, commands 24/25, construction
+kinds 9/10 cost 8/6 build 4/3 months [GT], upkeep
+1/unit/month, snapshot v13 AVDT v4, v12-and-older migrate
+power=water=homes+jobs, development demand x factor;
+host A/B powered queued 110 vs unpowered 10 after
+1 month). Slice 3 not started. Picked after
 zoning slices 1-3: zoning now creates growth, but nothing
 can stall it except demand, so the player has no
 infrastructure verb. Utilities are the classic readable

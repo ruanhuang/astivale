@@ -50,6 +50,10 @@ enum class CommandType : uint32_t {
   kZoneResidential = 21,
   kZoneCommercial = 22,
   kZoneCivic = 23,
+  // Utilities (ADR 0010 slice 2): amount may be negative
+  // (demolition salvage); positive builds queue kinds 9/10.
+  kAddPowerCapacity = 24,
+  kAddWaterCapacity = 25,
 };
 
 struct Command {
@@ -117,6 +121,9 @@ class Sim {
     districts.transport_capacity[0] =
         nonneg(services.transport_capacity);
     districts.green_capacity[0] = nonneg(services.green_capacity);
+    districts.power_capacity[0] =
+        districts.homes[0] + districts.jobs[0];
+    districts.water_capacity[0] = districts.power_capacity[0];
     ZoningTable zoning;
     zoning.rows.push_back(
         {0, {districts.homes[0] > kMaxZonedUnits
@@ -152,6 +159,16 @@ class Sim {
     return districts_.total_services();
   }
   const DistrictTable& districts() const { return districts_; }
+  int64_t power_capacity() const {
+    __int128 t = 0;
+    for (int64_t v : districts_.power_capacity) t += v;
+    return t > INT64_MAX ? INT64_MAX : static_cast<int64_t>(t);
+  }
+  int64_t water_capacity() const {
+    __int128 t = 0;
+    for (int64_t v : districts_.water_capacity) t += v;
+    return t > INT64_MAX ? INT64_MAX : static_cast<int64_t>(t);
+  }
   // Funded builds under construction (ADR 0008 slice 2):
   // capacity lands monthly, never instantly.
   const ConstructionQueue& construction_queue() const {
