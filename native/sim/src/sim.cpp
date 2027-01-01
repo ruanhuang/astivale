@@ -37,10 +37,7 @@ void Sim::tick() {
           if (cohorts_.district[i] == c.district) { idx = i; break; }
         if (idx == cohorts_.size()) {
           if (c.amount <= 0) break;
-          cohorts_.district.push_back(c.district);
-          cohorts_.residents.push_back(0);
-          cohorts_.employed.push_back(0);
-          cohorts_.income.push_back(0);
+          cohorts_.append_row(c.district);
         }
         int64_t after = clamped_add(cohorts_.residents[idx], c.amount);
         cohorts_.residents[idx] = after;
@@ -160,12 +157,12 @@ void Sim::tick() {
                          /*base_out_per_mille=*/20,
                          /*rho_per_mille=*/100);
     }
-    // Employment follows workplaces (60% participation placeholder
-    // until age bands drive it), commuting-aware per district:
+    // Employment follows workplaces (age-band participation,
+    // ADR 0005 slice 2), commuting-aware per district:
     // local hires first, surplus jobs hire commuters. Exact
     // conservation, deterministic. No jobs => employed 0.
     if (population() > 0) {
-      assign_employment_districts(&cohorts_, districts_, 600);
+      assign_employment_districts(&cohorts_, districts_);
       // Wage income follows employment (placeholder 1500
       // units/worker/month until sector wages land, plan 11.4).
       assign_income(&cohorts_, int64_t{1500} << core::Fixed::kFracBits);

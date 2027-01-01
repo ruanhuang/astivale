@@ -111,3 +111,17 @@ transport/green capacity sums); district payload AVDT v2 rows
 are 76 bytes (district + homes/jobs + 7 capacities). v5
 decodes via the v5 table hash and re-hashes under v6; v4 and
 older as before. All eight needs s_k are now live.
+
+## Addendum: snapshot v7 (cohort bands, ADR 0005 slice 1)
+
+Snapshot v7 keeps the 112-byte v6 header; the cohort payload
+becomes AVCS v2 (36-byte rows: district, age_band 0..5,
+income_band 0..4, residents, employed, income) and the state
+hash covers the bands. v6 and older carry AVCS v1 rows, decode
+with default bands (age 2, income 2) after verifying their
+pre-band hash, and re-hash under v7; corrupt old hashes fail
+closed. Cohort payload version is pinned by snapshot version.
+8192-cohort bench: AVCS v2 294,936 B, full snapshot 299,936 B
+(host only). Headless seed 42 / 100k ticks re-baselined:
+pop 2844, hash 17319640c4d4afbf (was b979be5a94faa54d pre-band;
+population unchanged, hash covers bands now).

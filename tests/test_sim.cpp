@@ -347,6 +347,7 @@ int main() {
     // Immigrants split across the district's cohorts
     // proportional to residents (3:1 here), exact total.
     sim::CohortTable split;
+    split.resize(3);
     split.district = {0, 0, 1};
     split.residents = {30000, 10000, 5000};
     split.employed = {0, 0, 0};
@@ -587,10 +588,10 @@ int main() {
     assert(sums[0].district == 0 && sums[0].residents == 500 &&
            sums[0].homes == 0 &&
            sums[0].services.food_capacity == 500);
-    // Unemployment derived at 60% participation: 300 eligible,
-    // nobody employed before the monthly step.
-    assert(sums[0].eligible_workers == 300 &&
-           sums[0].unemployed == 300);
+    // Unemployment from age bands: founding band 2 -> 850 per
+    // mille of 500 = 425 eligible, none employed yet.
+    assert(sums[0].eligible_workers == 425 &&
+           sums[0].unemployed == 425);
     assert(sums[1].eligible_workers == 0 &&
            sums[1].unemployed == 0);
     assert(sums[1].district == 2 && sums[1].residents == 0 &&
@@ -602,36 +603,64 @@ int main() {
     assert(sim::district_summaries(city.cohorts(), broken).empty());
   }
 
+  // Age-band participation helper (ADR 0005 slice 2 prep):
+  // exact per-cohort floors, per-district filter, fail closed.
+  {
+    assert(sim::participation_per_mille_for_age_band(0) == 0);
+    assert(sim::participation_per_mille_for_age_band(1) == 0);
+    assert(sim::participation_per_mille_for_age_band(2) == 850);
+    assert(sim::participation_per_mille_for_age_band(3) == 850);
+    assert(sim::participation_per_mille_for_age_band(4) == 500);
+    assert(sim::participation_per_mille_for_age_band(5) == 50);
+    assert(sim::participation_per_mille_for_age_band(6) == 0);
+    assert(sim::participation_per_mille_for_age_band(-1) == 0);
+    sim::CohortTable t;
+    t.resize(4);
+    t.district = {0, 0, 0, 1};
+    t.age_band = {0, 2, 5, 4};
+    t.residents = {1000, 1000, 1000, 999};
+    // d0: 0 + 850 + 50 = 900; d1: floor(999*500/1000) = 499.
+    assert(sim::cohort_eligible_workers(t, 0) == 900);
+    assert(sim::cohort_eligible_workers(t, 1) == 499);
+    assert(sim::cohort_eligible_workers(t) == 1399);
+    assert(sim::cohort_eligible_workers(t, 7) == 0);
+    t.age_band[0] = 9;  // broken table
+    assert(sim::cohort_eligible_workers(t) == -1);
+  }
+
   // Commuting-aware employment: local hires first, surplus
   // jobs hire commuters, exact conservation, fail closed.
   {
     sim::CohortTable t;
+    t.resize(3);
     t.district = {0, 1, 2};
     t.residents = {1000, 1000, 100};
     t.employed = {0, 0, 0};
     t.income = {0, 0, 0};
     sim::DistrictTable d;
-    d.append_row(0); d.jobs[0] = 300;   // hires 300 of 600 local
+    d.append_row(0); d.jobs[0] = 300;   // hires 300 of 850 local
     d.append_row(1); d.jobs[1] = 0;     // pure residential
-    d.append_row(2); d.jobs[2] = 500;   // industrial: 60 local
-    // eligible 600+600+60=1260, jobs 800: local 360, commuters
-    // 440 split by remaining 300:600 -> 147:293 (largest rem).
-    auto r = sim::assign_employment_districts(&t, d, 600);
+    d.append_row(2); d.jobs[2] = 500;   // industrial: 85 local
+    // eligible 850+850+85=1785, jobs 800: local 385, commuters
+    // 415 split by remaining 550:850 -> 163:252 (largest rem).
+    auto r = sim::assign_employment_districts(&t, d);
     assert(r.applied && r.assigned == 800);
-    assert(r.local_assigned == 360 && r.commuters == 440);
-    assert(t.employed[0] == 447 && t.employed[1] == 293 &&
-           t.employed[2] == 60);
+    assert(r.local_assigned == 385 && r.commuters == 415);
+    assert(t.employed[0] == 463 && t.employed[1] == 252 &&
+           t.employed[2] == 85);
     assert(t.invariants_hold());
     // Jobs beyond eligible cap at eligible; no commuters left.
     d.jobs[2] = INT64_MAX / 2;
-    auto r2 = sim::assign_employment_districts(&t, d, 600);
-    assert(r2.applied && r2.assigned == 1260 &&
-           r2.local_assigned == 360 && r2.commuters == 900);
-    // Zero participation / no jobs: employed falls to 0.
-    auto r3 = sim::assign_employment_districts(&t, d, 0);
+    auto r2 = sim::assign_employment_districts(&t, d);
+    assert(r2.applied && r2.assigned == 1785 &&
+           r2.local_assigned == 385 && r2.commuters == 1400);
+    // All-children cohorts: nobody eligible, employed falls to 0.
+    t.age_band = {0, 1, 0};
+    auto r3 = sim::assign_employment_districts(&t, d);
     assert(r3.applied && r3.assigned == 0 && t.employed[0] == 0);
     // Append order does not change the result.
     sim::CohortTable t2;
+    t2.resize(3);
     t2.district = {2, 0, 1};
     t2.residents = {100, 1000, 1000};
     t2.employed = {0, 0, 0};
@@ -640,21 +669,22 @@ int main() {
     d2.append_row(2); d2.jobs[0] = 500;
     d2.append_row(1);
     d2.append_row(0); d2.jobs[2] = 300;
-    auto r4 = sim::assign_employment_districts(&t2, d2, 600);
+    auto r4 = sim::assign_employment_districts(&t2, d2);
     assert(r4.applied && r4.assigned == 800 &&
-           t2.employed[0] == 60 && t2.employed[1] == 447 &&
-           t2.employed[2] == 293);
+           t2.employed[0] == 85 && t2.employed[1] == 463 &&
+           t2.employed[2] == 252);
     // Broken tables fail closed untouched.
     t.employed[0] = t.residents[0] + 1;
     uint64_t bh = t.state_hash();
-    assert(!sim::assign_employment_districts(&t, d, 600).applied);
+    assert(!sim::assign_employment_districts(&t, d).applied);
     assert(t.state_hash() == bh);
     sim::DistrictTable bad;
     bad.district.push_back(0);  // inconsistent column lengths
     sim::CohortTable ok;
+    ok.resize(1);
     ok.district = {0}; ok.residents = {10};
     ok.employed = {0}; ok.income = {0};
-    assert(!sim::assign_employment_districts(&ok, bad, 600)
+    assert(!sim::assign_employment_districts(&ok, bad)
                 .applied);
     assert(ok.employed[0] == 0);
     // Property: 200 deterministic pseudo-random district sets
@@ -671,26 +701,23 @@ int main() {
       sim::CohortTable pt;
       sim::DistrictTable pd;
       int64_t jobs_total = 0, eligible_total = 0;
-      const int64_t part = static_cast<int64_t>(next() % 1001);
       for (int d = 0; d < nd; ++d) {
         const int64_t res = static_cast<int64_t>(next() % 5000);
-        pt.district.push_back(d);
-        pt.residents.push_back(res);
-        pt.employed.push_back(0);
-        pt.income.push_back(0);
+        pt.append_row(d);
+        pt.residents[d] = res;
         pd.append_row(d);
         pd.jobs[d] = static_cast<int64_t>(next() % 4000);
         jobs_total += pd.jobs[d];
-        eligible_total += res * part / 1000;
+        eligible_total += res * 850 / 1000;  // founding band 2
       }
-      auto pr = sim::assign_employment_districts(&pt, pd, part);
+      auto pr = sim::assign_employment_districts(&pt, pd);
       const int64_t expect =
           jobs_total < eligible_total ? jobs_total : eligible_total;
       assert(pr.applied && pr.assigned == expect);
       assert(pr.local_assigned + pr.commuters == expect);
       assert(pt.invariants_hold());
       for (int d = 0; d < nd; ++d)
-        assert(pt.employed[d] <= pt.residents[d] * part / 1000);
+        assert(pt.employed[d] <= pt.residents[d] * 850 / 1000);
     }
     std::printf("commuting employment local=%lld commuters=%lld\n",
                 (long long)r.local_assigned,

@@ -52,6 +52,21 @@ int main() {
     std::printf("scene skyline max=%.1f centre=%.1f edge=%.1f\n",
                 max_h, centre_sum / centre_n, edge_sum / edge_n);
   }
+  // Square-ish extents at the shell count (12k): x/z spans
+  // within 25% so the city does not read as a slab.
+  {
+    auto v = make_city_scene(12000, 42);
+    float min_x = 1e9f, max_x = -1e9f, min_z = 1e9f, max_z = -1e9f;
+    for (const Instance& in : v) {
+      if (in.pos[0] < min_x) min_x = in.pos[0];
+      if (in.pos[0] > max_x) max_x = in.pos[0];
+      if (in.pos[2] < min_z) min_z = in.pos[2];
+      if (in.pos[2] > max_z) max_z = in.pos[2];
+    }
+    float sx = max_x - min_x, sz = max_z - min_z;
+    if (sx < 0.75f * sz || sz < 0.75f * sx) return 16;
+    std::printf("scene extents x=%.0f z=%.0f\n", sx, sz);
+  }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),
               a.size() * sizeof(Instance));

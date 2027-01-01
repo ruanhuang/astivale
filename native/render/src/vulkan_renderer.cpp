@@ -96,11 +96,13 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   // as a flat slab (pre-skyline heights), 1500/1050 showed the
   // avenue grid, 1150/620 was too close -- foreground roofs
   // filled the frame and the skyline never read (run
-  // 53136326556). 2100/1250 keeps the whole ~3.8 km grid and
-  // the downtown towers in frame. All instances still draw;
-  // only the viewpoint moves.
-  const float eye[3] = {std::sin(ang) * 2100.0f, 1250.0f,
-                        std::cos(ang) * 2100.0f};
+  // 53136326556); 2100/1250 over the old rectangular grid
+  // still read as a slab (run 53137958956). The grid is
+  // square-ish now (~2.6 km at 12k); 1900/1100 frames it with
+  // the downtown towers. All instances still draw; only the
+  // viewpoint moves.
+  const float eye[3] = {std::sin(ang) * 1900.0f, 1100.0f,
+                        std::cos(ang) * 1900.0f};
   float fwd[3] = {-eye[0], -eye[1], -eye[2]};
   float fl = std::sqrt(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
   for (float& v : fwd) v /= fl;
@@ -686,8 +688,8 @@ bool VulkanRenderer::init(ANativeWindow* window, uint32_t instance_count) {
   std::vector<Instance> scene = make_city_scene(m.instance_count, 42);
   // Ground slab appended as one extra instance (drawn first).
   Instance ground{};
-  ground.pos[0] = -2100.0f; ground.pos[1] = -1.0f; ground.pos[2] = -1700.0f;
-  ground.scale[0] = 4200.0f; ground.scale[1] = 1.0f; ground.scale[2] = 3400.0f;
+  ground.pos[0] = -1600.0f; ground.pos[1] = -1.0f; ground.pos[2] = -1600.0f;
+  ground.scale[0] = 3200.0f; ground.scale[1] = 1.0f; ground.scale[2] = 3200.0f;
   ground.seed = 7;
   scene.push_back(ground);
   LOGI("scene checksum=%016llx",

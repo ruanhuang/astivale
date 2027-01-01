@@ -24,6 +24,8 @@ CohortTable make_city() {
     for (int age = 0; age < 16; ++age)
       for (int inc = 0; inc < 8; ++inc, ++i) {
         t.district[i] = d;
+        t.age_band[i] = age % 6;
+        t.income_band[i] = inc % 5;
         int64_t residents = 40 + ((d * 31 + age * 17 + inc * 13) % 160);
         t.residents[i] = residents;
         t.employed[i] = (age >= 4 && age <= 12) ? residents * 3 / 5 : 0;
@@ -77,7 +79,7 @@ int main(int argc, char** argv) {
     std::printf("COHORT BENCH FAIL snapshot roundtrip\n");
     return 1;
   }
-  // Full Sim snapshot v6 round-trip at 1M scale (P4, ADR 0004):
+  // Full Sim snapshot v7 round-trip at 1M scale (P4, ADR 0004):
   // 64 district rows with homes/jobs/services, header sums,
   // hash and both payloads must survive byte-exact state.
   DistrictTable districts;
@@ -96,19 +98,19 @@ int main(int argc, char** argv) {
   Sim city = Sim::restore(42, 3600 * 12, a, districts);
   auto full = encode_snapshot(snapshot_of(city, 42));
   Snapshot back;
-  if (full.empty() || full[4] != 6 ||
+  if (full.empty() || full[4] != 7 ||
       !decode_snapshot(full.data(), full.size(), &back) ||
       back.homes != 400000 || back.jobs != 448000 ||
       back.districts.size() != 64 ||
       back.districts.state_hash() != districts.state_hash() ||
       back.state_hash != city.state_hash() ||
       back.cohorts.state_hash() != a.state_hash()) {
-    std::printf("COHORT BENCH FAIL sim snapshot v6 roundtrip\n");
+    std::printf("COHORT BENCH FAIL sim snapshot v7 roundtrip\n");
     return 1;
   }
   std::printf(
       "cohort bench: cohorts=%zu pop %lld -> %lld, 12 monthly steps "
-      "in %.2f ms (host only), snapshot %zu bytes, sim snapshot v6 "
+      "in %.2f ms (host only), snapshot %zu bytes, sim snapshot v7 "
       "%zu bytes, hash=%016llx\n",
       a.size(), (long long)pop0, (long long)a.total_residents(), ms_a,
       snap.size(), full.size(), (unsigned long long)a.state_hash());

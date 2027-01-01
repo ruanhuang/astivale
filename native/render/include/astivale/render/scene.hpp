@@ -3,6 +3,7 @@
 // Presentation-only data (floats allowed here, never in sim). Same
 // seed + count always yields the same instances on any device, so
 // device soak runs are comparable.
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -37,7 +38,12 @@ inline uint32_t hash32(uint32_t x) {
 inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
   std::vector<Instance> out;
   out.reserve(count);
-  const uint32_t cols = count < 160 ? (count == 0 ? 1 : count) : 160;
+  // Square-ish grid: the old fixed 160 columns made 12k
+  // instances a 3.8 x 1.8 km slab that read as a flat texture
+  // from the orbit camera (emulator run 53137958956).
+  const uint32_t cols = count == 0 ? 1
+      : static_cast<uint32_t>(std::ceil(std::sqrt(
+            static_cast<double>(count))));
   const uint32_t rows = count == 0 ? 0 : (count + cols - 1) / cols;
   auto axis_pos = [](uint32_t g, uint32_t n) {
     // Cell pitch 22 m plus avenue gaps; centre on the grid span.

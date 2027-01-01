@@ -31,7 +31,7 @@ U_d = sum_k w_k * s_k over the eight plan 11.3 needs
 needs: all seven service needs are live from capacity
 coverage (capacity in residents served at full coverage,
 commands kAdd*Capacity incl. leisure/safety/transport/green,
-snapshot v6; coverage =
+snapshot v7; coverage =
 min(1000, capacity*1000/district residents), per district
 since ADR 0004; empty district = 1000, no capacity = 0), the
 green capacity is parks/green space for environment.
@@ -56,7 +56,7 @@ Observed host behaviour (seed 42): attractive district
 1500 jobs) equilibrates at pop ~2,500 of 3,000 capacity instead
 of pinning at the housing cap. With placeholder service
 capacity 3000 each seeded, seed 42: 100k ticks pop 2844 hash
-b979be5a94faa54d (snapshot v6). Two-district host test
+17319640c4d4afbf (snapshot v7, bands in hash). Two-district host test
 (6 months): housed district 500 -> 2373, unhoused 500 -> 451;
 with homes/jobs/services in district 1 it reaches 2898. A/B host test (2000 homes, 3000 jobs, 12
 months): no services pop 3249, full coverage pop 3961.

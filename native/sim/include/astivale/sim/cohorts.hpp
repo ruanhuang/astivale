@@ -15,6 +15,8 @@ namespace astivale::sim {
 // when combined with core::parallel_for disjoint slices.
 struct CohortTable {
   std::vector<int32_t> district;   // district id per cohort
+  std::vector<int32_t> age_band;   // 0..5 (ADR 0005 slice 1)
+  std::vector<int32_t> income_band;  // 0..4 (ADR 0005 slice 1)
   std::vector<int64_t> residents;  // authoritative count
   std::vector<int64_t> employed;
   std::vector<int64_t> income;     // fixed-point raw (Q32.32) per month
@@ -22,9 +24,21 @@ struct CohortTable {
   size_t size() const { return residents.size(); }
   void resize(size_t n) {
     district.assign(n, 0);
+    // Founding/migrated cohorts: working-age, middle income.
+    age_band.assign(n, 2);
+    income_band.assign(n, 2);
     residents.assign(n, 0);
     employed.assign(n, 0);
     income.assign(n, 0);
+  }
+  void append_row(int32_t district_id, int32_t age = 2,
+                  int32_t income_b = 2) {
+    district.push_back(district_id);
+    age_band.push_back(age);
+    income_band.push_back(income_b);
+    residents.push_back(0);
+    employed.push_back(0);
+    income.push_back(0);
   }
   // Invariants (master plan 11.5, I1-I3 subset for this table):
   // consistent column lengths, non-negative counts, employed is a
@@ -32,12 +46,15 @@ struct CohortTable {
   // result means a transfer bug, never a state to save or render.
   bool invariants_hold() const {
     if (district.size() != residents.size() ||
+        age_band.size() != residents.size() ||
+        income_band.size() != residents.size() ||
         employed.size() != residents.size() ||
         income.size() != residents.size())
       return false;
     for (size_t i = 0; i < size(); ++i) {
-      if (district[i] < 0 || residents[i] < 0 || employed[i] < 0 ||
-          income[i] < 0)
+      if (district[i] < 0 || age_band[i] < 0 || age_band[i] > 5 ||
+          income_band[i] < 0 || income_band[i] > 4 ||
+          residents[i] < 0 || employed[i] < 0 || income[i] < 0)
         return false;
       if (employed[i] > residents[i]) return false;
     }
@@ -52,6 +69,20 @@ struct CohortTable {
     uint64_t h = core::kHashSeed;
     for (size_t i = 0; i < size(); ++i) {
       h = core::hash_mix(h, static_cast<uint64_t>(district[i]));
+      h = core::hash_mix(h, static_cast<uint64_t>(age_band[i]));
+      h = core::hash_mix(h, static_cast<uint64_t>(income_band[i]));
+      h = core::hash_mix(h, static_cast<uint64_t>(residents[i]));
+      h = core::hash_mix(h, static_cast<uint64_t>(employed[i]));
+      h = core::hash_mix(h, static_cast<uint64_t>(income[i]));
+    }
+    return h;
+  }
+  // Pre-band hash (AVCS v1 / snapshot <= v6): verifies old saves
+  // before they migrate to default bands and re-hash.
+  uint64_t state_hash_pre_bands() const {
+    uint64_t h = core::kHashSeed;
+    for (size_t i = 0; i < size(); ++i) {
+      h = core::hash_mix(h, static_cast<uint64_t>(district[i]));
       h = core::hash_mix(h, static_cast<uint64_t>(residents[i]));
       h = core::hash_mix(h, static_cast<uint64_t>(employed[i]));
       h = core::hash_mix(h, static_cast<uint64_t>(income[i]));
@@ -59,6 +90,37 @@ struct CohortTable {
     return h;
   }
 };
+
+// Labour participation per age band (ADR 0005 slice 2,
+// placeholder [GT]): children 0, prime age 850, older workers
+// 500, retired 50 per mille. Out-of-range band -> 0 (fail
+// closed). Wired into commuting employment + DistrictSummary
+// (ADR 0005 slice 2), replacing the flat 600 placeholder.
+inline int64_t participation_per_mille_for_age_band(int32_t band) {
+  switch (band) {
+    case 2: case 3: return 850;
+    case 4: return 500;
+    case 5: return 50;
+    default: return 0;  // bands 0-1 children, invalid bands
+  }
+}
+// Eligible workers in one district (district < 0 = whole
+// table): sum over cohorts of floor(residents * participation
+// / 1000), exact integer arithmetic, saturating. Broken table
+// -> -1 (fail closed, distinct from a real zero).
+inline int64_t cohort_eligible_workers(const CohortTable& table,
+                                       int32_t district = -1) {
+  if (!table.invariants_hold()) return -1;
+  __int128 total = 0;
+  for (size_t i = 0; i < table.size(); ++i) {
+    if (district >= 0 && table.district[i] != district) continue;
+    total += static_cast<__int128>(table.residents[i]) *
+             participation_per_mille_for_age_band(table.age_band[i]) /
+             1000;
+  }
+  return total > INT64_MAX ? INT64_MAX
+                           : static_cast<int64_t>(total);
+}
 
 // Monthly demographic step (Phase 1): births and deaths per cohort
 // from per-mille rates via stochastic rounding keyed by
@@ -203,10 +265,7 @@ inline TransferResult cohort_transfer(CohortTable* table,
   for (size_t i = 0; i < table->size(); ++i)
     if (table->district[i] == to) { dest = i; break; }
   if (dest == table->size()) {
-    table->district.push_back(to);
-    table->residents.push_back(0);
-    table->employed.push_back(0);
-    table->income.push_back(0);
+    table->append_row(to);
   }
   int64_t remaining = moved;
   for (size_t i = 0; i < table->size() && remaining > 0; ++i) {
@@ -490,8 +549,7 @@ struct DistrictSummary {
   int64_t utility_milli = 500;
 };
 inline std::vector<DistrictSummary> district_summaries(
-    const CohortTable& cohorts, const DistrictTable& districts,
-    int64_t participation_per_mille = 600) {
+    const CohortTable& cohorts, const DistrictTable& districts) {
   std::vector<DistrictSummary> out;
   if (!cohorts.invariants_hold() || !districts.invariants_hold())
     return out;
@@ -519,12 +577,9 @@ inline std::vector<DistrictSummary> district_summaries(
   std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
     return a.district < b.district;
   });
-  const int64_t part = participation_per_mille < 0 ? 0
-      : (participation_per_mille > 1000 ? 1000
-                                        : participation_per_mille);
   for (auto& d : out) {
-    d.eligible_workers = static_cast<int64_t>(
-        static_cast<__int128>(d.residents) * part / 1000);
+    // Eligible from age bands (ADR 0005 slice 2).
+    d.eligible_workers = cohort_eligible_workers(cohorts, d.district);
     d.unemployed = d.eligible_workers > d.employed
                        ? d.eligible_workers - d.employed
                        : 0;
@@ -548,7 +603,7 @@ inline std::vector<DistrictSummary> district_summaries(
 // commuters from other districts, distributed proportional to
 // each home district's remaining eligible workers via
 // largest-remainder. Exact conservation: assigned ==
-// min(total_jobs, sum_d floor(residents_d * part/1000)) and
+// min(total_jobs, sum_d eligible_d from age bands) and
 // assigned == local_assigned + commuters. Within a district,
 // employed splits across cohorts proportional to residents.
 // District iteration is sorted by id, so append order never
@@ -563,15 +618,11 @@ struct DistrictEmploymentResult {
   bool applied = false;
 };
 inline DistrictEmploymentResult assign_employment_districts(
-    CohortTable* table, const DistrictTable& districts,
-    int64_t participation_per_mille) {
+    CohortTable* table, const DistrictTable& districts) {
   DistrictEmploymentResult out;
   if (!table || !table->invariants_hold() ||
       !districts.invariants_hold())
     return out;
-  const int64_t part = participation_per_mille < 0 ? 0
-      : (participation_per_mille > 1000 ? 1000
-                                        : participation_per_mille);
   // Sorted union of cohort districts and built-state rows.
   std::vector<int32_t> ids;
   for (int32_t d : table->district)
@@ -592,8 +643,7 @@ inline DistrictEmploymentResult assign_employment_districts(
   }
   __int128 total_jobs = 0, total_eligible = 0;
   for (size_t k = 0; k < n; ++k) {
-    eligible[k] = static_cast<int64_t>(
-        static_cast<__int128>(residents[k]) * part / 1000);
+    eligible[k] = cohort_eligible_workers(*table, ids[k]);
     const size_t row = districts.find(ids[k]);
     jobs[k] = row < districts.size() ? districts.jobs[row] : 0;
     total_jobs += jobs[k];
@@ -744,10 +794,7 @@ inline MigrationResult external_migration(CohortTable* table,
         weights.push_back(table->residents[i]);
       }
     if (rows.empty()) {
-      table->district.push_back(district);
-      table->residents.push_back(0);
-      table->employed.push_back(0);
-      table->income.push_back(0);
+      table->append_row(district);
       rows.push_back(table->size() - 1);
       weights.push_back(0);
     }

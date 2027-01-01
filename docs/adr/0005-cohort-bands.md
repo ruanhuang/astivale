@@ -1,7 +1,9 @@
 # ADR 0005 — Cohort age/income bands (design, 2027-01-01)
 
-Status: design only; implementation in slices (below), each
-with its own tests + CI before the next. No code yet.
+Status: slice 1 implemented locally 2027-01-01 (band columns,
+invariants, hash, AVCS v2 / snapshot v7, v6-and-older migration
+fixtures; host ctest green, CI pending next push). Slice 2 participation
+wired locally same day; slice 2b weights + slice 3 remain design; each needs its own tests + CI before the next.
 
 ## Context
 
@@ -29,7 +31,11 @@ workers, so age-driven participation slots into it directly.
   cohort payload rows grow by the two bands; v6 and older
   decode with the defaults and re-hash, corrupt old hashes
   fail closed (same pattern as v3-v6).
-- Slice 2: participation per age band (placeholder [GT]:
+- Slice 2: participation per age band (helper
+  participation_per_mille_for_age_band + cohort_eligible_workers
+  wired into commuting employment + DistrictSummary locally
+  2027-01-01 (flat 600 removed; headless unchanged as jobs
+  bind); placeholder [GT]:
   bands 0-1 children 0, band 2-3 prime age 850, band 4 500,
   band 5 retired 50 per mille) replacing the flat 600 in
   employment assignment and DistrictSummary unemployment;

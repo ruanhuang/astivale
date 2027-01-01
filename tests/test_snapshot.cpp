@@ -13,7 +13,7 @@ int main() {
   for (int i = 0; i < 10000; ++i) sim.tick();
   Snapshot snap = snapshot_of(sim, 42);
   auto bytes = encode_snapshot(snap);
-  assert(bytes.size() > 112 && bytes[4] == 6);  // v6 + payloads
+  assert(bytes.size() > 112 && bytes[4] == 7);  // v7 + payloads
   Snapshot back;
   assert(decode_snapshot(bytes.data(), bytes.size(), &back));
   assert(back.tick == 10000 && back.homes == 1000 && back.jobs == 200);
@@ -74,14 +74,14 @@ int main() {
     put64(v2snap.seed); put64(v2snap.tick);
     put64(uint64_t(v2snap.population)); put64(uint64_t(v2snap.homes));
     put64(snapshot_hash_v2(v2snap));
-    auto payload = encode_cohort_snapshot(v2snap.cohorts);
+    auto payload = encode_cohort_snapshot_v1(v2snap.cohorts);  // AVCS v1
     v2b.insert(v2b.end(), payload.begin(), payload.end());
     Snapshot migv2;
     assert(decode_snapshot(v2b.data(), v2b.size(), &migv2));
     assert(migv2.jobs == 0 && migv2.state_hash == mig.state_hash);
     auto v3 = encode_snapshot(migv2);
     Snapshot migv3;
-    assert(!v3.empty() && v3[4] == 6);
+    assert(!v3.empty() && v3[4] == 7);
     assert(decode_snapshot(v3.data(), v3.size(), &migv3));
     assert(migv3.state_hash == mig.state_hash);
     // v3 migration: hand-built v3 bytes (jobs, no services, v3
@@ -125,7 +125,7 @@ int main() {
            migv4.districts.education_capacity[0] == 150);
     auto v6 = encode_snapshot(migv4);
     Snapshot migv6;
-    assert(!v6.empty() && v6[4] == 6);
+    assert(!v6.empty() && v6[4] == 7);
     assert(decode_snapshot(v6.data(), v6.size(), &migv6));
     assert(migv6.state_hash == migv4.state_hash);
     // v5 migration: hand-built v5 bytes (80-byte header, AVDT
@@ -166,6 +166,32 @@ int main() {
              migv5.state_hash == migv4.state_hash);
       v5b[79] ^= 0xFF;  // corrupt v5 hash: fails closed
       assert(!decode_snapshot(v5b.data(), v5b.size(), &migv5));
+    }
+    // v6 migration: 112-byte header, AVCS v1 payload, AVDT v2
+    // district payload, v6 hash -> default bands, v7 re-hash.
+    {
+      Snapshot v6snap = migv4;
+      std::vector<uint8_t> v6b = {'A','V','S','S',6,0,0,0};
+      auto put64f = [&](uint64_t v) {
+        for (int i = 0; i < 8; ++i)
+          v6b.push_back(uint8_t(v >> (8*i)));
+      };
+      put64f(v6snap.seed); put64f(v6snap.tick);
+      put64f(uint64_t(v6snap.population));
+      put64f(uint64_t(v6snap.homes)); put64f(uint64_t(v6snap.jobs));
+      put64f(600); put64f(300); put64f(150);
+      put64f(0); put64f(0); put64f(0); put64f(0);
+      put64f(snapshot_hash_v6(v6snap));
+      v6b.insert(v6b.end(), payload.begin(), payload.end());
+      auto dt2 = encode_district_snapshot(v6snap.districts);
+      v6b.insert(v6b.end(), dt2.begin(), dt2.end());
+      Snapshot migv6b;
+      assert(decode_snapshot(v6b.data(), v6b.size(), &migv6b));
+      assert(migv6b.cohorts.age_band[0] == 2 &&
+             migv6b.cohorts.income_band[0] == 2 &&
+             migv6b.state_hash == migv4.state_hash);
+      v6b[111] ^= 0xFF;  // corrupt v6 hash: fails closed
+      assert(!decode_snapshot(v6b.data(), v6b.size(), &migv6b));
     }
     v4b[79] ^= 0xFF;  // corrupt v4 hash: fails closed
     assert(!decode_snapshot(v4b.data(), v4b.size(), &migv4));

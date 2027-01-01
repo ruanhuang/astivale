@@ -8,16 +8,16 @@ fixed-point, command log per tick) and platform-independent.
 
 Status: Phase 0 prototypes mostly written; Phase 1 foundations
 started (log ring, headless runner, command-log/snapshot/save
-codecs with corruption tests (snapshot v6: cohorts + per-district
+codecs with corruption tests (snapshot v7: cohorts with age/income bands + per-district
 homes/jobs/service capacity inside Sim, population and citywide
-totals derived, v1-v5 saves migrate; district commands,
+totals derived, v1-v6 saves migrate; district commands,
 command log v2), save store on pinned SQLite 3.55.0
 fetched+hash-verified in CI, radix-heap traffic bench with
 identical flow checksum, per-district utility (needs s_k)
 external migration + wage income in the monthly step,
 docs/MIGRATION.md; commuting-aware employment, per-district
-summaries with unemployment; cohort age/income bands designed
-in docs/adr/0005-cohort-bands.md; instanced-city scene with
+summaries with unemployment; cohort age/income band columns
+(ADR 0005 slice 1, snapshot v7); instanced-city scene with
 avenue gaps, floor-quantised heights and skyline falloff). First on-device run (v0.0.1, Galaxy
 A32 SM-A325F/DS, Android 13) crashed on launch; v0.0.2 hardens
 the Vulkan/shell failure paths and shows any remaining error on
