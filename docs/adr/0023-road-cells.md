@@ -1,0 +1,40 @@
+# ADR 0023: Road cells (design)
+
+Status: slice 1 pure core written locally 2027-01-02,
+unverified until CI. Final-only unchanged.
+
+Problem: buildings claim placement cells (ADR 0021/0022)
+but nothing connects them; transport capacity is an
+aggregate number (ADR 0015/0016). A city builder needs
+visible streets the player lays, and later frontage /
+connectivity rules that make layout matter.
+
+Design: roads are cells on the same 8 m placement grid,
+in their own bitmap per district, mutually exclusive
+with occupied/reserved building cells.
+
+- Slice 1 (pure core, local): RoadGrid bitmap;
+  L-shaped segment (horizontal leg first) quote/add with
+  atomic fail-closed against buildings/reservations and
+  hostile coordinates; re-paving free, junctions allowed;
+  cost quote = fresh cells x kRoadCostPerCell 2 [GT];
+  remove_cell; has_frontage (4-neighbour of a footprint
+  rect); component_count (4-way flood fill) for HUD
+  fragmentation. Acceptance: exact fresh counts, blocked
+  segment mutates nothing, frontage/components exact.
+- Slice 2 (Sim wiring): road tool command (segment
+  endpoints), treasury charge per fresh cell (partial
+  paving when unaffordable, never into deficit), roads
+  in state hash, snapshot v19 AVRD payload + v18
+  migration empty roads, demolish-road command.
+- Slice 3 (presentation): road cells project as flat
+  dark instances in the placement scene; drag preview
+  reuses tap-preview ghost with segment cells; district
+  info appends roads=cells/components.
+- Slice 4 (rules): zoning claims prefer frontage cells;
+  buildings without frontage develop slower [GT];
+  connectivity to a district edge gates external
+  migration bonus. Numbers benchmarked before wiring.
+
+Not in scope: routing/vehicles on roads (P2 bench stays
+separate), bridges, one-way, road tiers.

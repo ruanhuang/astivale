@@ -20,6 +20,7 @@
 #include "astivale/sim/land_value.hpp"
 #include "astivale/sim/objectives.hpp"
 #include "astivale/sim/placement.hpp"
+#include "astivale/sim/roads.hpp"
 #include "astivale/sim/pollution.hpp"
 #include "astivale/sim/utilities.hpp"
 #include "astivale/sim/zoning.hpp"
@@ -3903,6 +3904,47 @@ int main() {
     assert(dz.placement().total_occupied() == 1);
     std::printf("dezone frees auto rects ok player "
                 "survives\n");
+  }
+  // ADR 0023 slice 1: road cells pure core.
+  {
+    sim::PlacementGrid buildings(2);
+    assert(buildings.place(0, 10, 5));       // occupied
+    assert(buildings.reserve(0, 12, 5));     // reserved
+    sim::RoadGrid roads(2);
+    // L segment (2,5)->(6,8): 5 horizontal + 3 vertical.
+    auto fresh = roads.add_segment(buildings, 0, 2, 5, 6, 8);
+    assert(fresh && *fresh == 8);
+    assert(roads.total_cells() == 8);
+    assert(roads.road_count(0) == 8 && roads.road_count(1) == 0);
+    assert(roads.is_road(0, 6, 8) && !roads.is_road(0, 7, 8));
+    // Re-paving is free/idempotent; junction crossing ok.
+    fresh = roads.add_segment(buildings, 0, 4, 2, 4, 8);
+    assert(fresh && *fresh == 6);  // 7 cells, (4,5) already road
+    assert(roads.component_count(0) == 1);
+    // Blocked by occupied/reserved: atomic, no mutation.
+    const uint64_t h = roads.hash();
+    assert(!roads.add_segment(buildings, 0, 8, 5, 14, 5));
+    assert(roads.hash() == h && !roads.is_road(0, 8, 5));
+    // Hostile endpoints fail closed without hanging.
+    assert(!roads.quote_segment(buildings, 0, 0, 0,
+                                INT64_MAX, 0));
+    assert(!roads.add_segment(buildings, 2, 0, 0, 3, 0));
+    assert(!roads.add_segment(buildings, 0, -1, 0, 3, 0));
+    // Frontage: 1x1 at (5,6) touches road (6,6)/(5,5);
+    // far cell and hostile rect have none.
+    assert(roads.has_frontage(0, 5, 6, 1, 1));
+    assert(!roads.has_frontage(0, 30, 30, 2, 2));
+    assert(!roads.has_frontage(0, 5, 6, 0, 1));
+    assert(!roads.has_frontage(0, 5, 6, 99, 1));
+    // Separate stub = second component; removal exact.
+    assert(roads.add_segment(buildings, 0, 40, 40, 42, 40));
+    assert(roads.component_count(0) == 2);
+    assert(roads.remove_cell(0, 41, 40));
+    assert(!roads.remove_cell(0, 41, 40));
+    assert(roads.component_count(0) == 3);
+    std::printf("roads core ok cells=%lld components=%lld\n",
+                (long long)roads.total_cells(),
+                (long long)roads.component_count(0));
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

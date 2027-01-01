@@ -1,0 +1,208 @@
+#pragma once
+// ADR 0023 slice 1: road cells pure core. Roads live on
+// the same 8 m placement cells inside each 512 m district
+// (ADR 0021) but in their own bitmap, so a road cell can
+// never also hold a building: every add validates against
+// the PlacementGrid (occupied + reserved) and fails
+// closed atomically. Deterministic, integer-only; no sim
+// state, save format or presentation yet.
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+#include "astivale/sim/placement.hpp"
+
+namespace astivale::sim {
+
+// Treasury cost per newly paved cell [GT]; re-paving an
+// existing road cell is free (idempotent drags).
+inline constexpr int64_t kRoadCostPerCell = 2;
+
+class RoadGrid {
+ public:
+  explicit RoadGrid(int64_t district_count)
+      : districts_(district_count > 0 ? district_count : 0),
+        words_(static_cast<size_t>(districts_) *
+                   kWordsPerDistrict,
+               0) {}
+
+  int64_t district_count() const { return districts_; }
+  int64_t total_cells() const { return total_; }
+
+  bool is_road(int64_t district, int64_t x, int64_t z) const {
+    const auto idx = index(district, x, z);
+    if (!idx) return false;
+    return (words_[*idx / 64] >> (*idx % 64)) & 1ULL;
+  }
+
+  int64_t road_count(int64_t district) const {
+    if (district < 0 || district >= districts_) return 0;
+    int64_t n = 0;
+    const size_t base =
+        static_cast<size_t>(district) * kWordsPerDistrict;
+    for (size_t i = 0; i < kWordsPerDistrict; ++i)
+      n += __builtin_popcountll(words_[base + i]);
+    return n;
+  }
+
+  // Cells an L-shaped segment (horizontal leg first, then
+  // vertical; the corner counted once) would newly pave,
+  // or nullopt when any cell is out of range or blocked
+  // by a building/reservation. Never mutates. A segment
+  // may cross existing road freely (junctions).
+  std::optional<int64_t> quote_segment(
+      const PlacementGrid& buildings, int64_t district,
+      int64_t x0, int64_t z0, int64_t x1, int64_t z1) const {
+    if (buildings.district_count() != districts_)
+      return std::nullopt;
+    // Endpoints in range bounds the whole L inside the
+    // district and rejects hostile coordinates up front
+    // (no unbounded walk).
+    if (!index(district, x0, z0) || !index(district, x1, z1))
+      return std::nullopt;
+    int64_t fresh = 0;
+    bool ok = true;
+    for_each_segment_cell(district, x0, z0, x1, z1,
+                          [&](int64_t x, int64_t z) {
+                            if (!index(district, x, z) ||
+                                buildings.occupied(district, x, z) ||
+                                buildings.reserved(district, x, z))
+                              ok = false;
+                            else if (!is_road(district, x, z))
+                              ++fresh;
+                          });
+    if (!ok) return std::nullopt;
+    return fresh;
+  }
+
+  // Pave the segment; returns newly paved cells, or
+  // nullopt with no mutation when quote_segment fails.
+  std::optional<int64_t> add_segment(
+      const PlacementGrid& buildings, int64_t district,
+      int64_t x0, int64_t z0, int64_t x1, int64_t z1) {
+    const auto fresh =
+        quote_segment(buildings, district, x0, z0, x1, z1);
+    if (!fresh) return std::nullopt;
+    for_each_segment_cell(district, x0, z0, x1, z1,
+                          [&](int64_t x, int64_t z) {
+                            const auto idx = index(district, x, z);
+                            uint64_t& word = words_[*idx / 64];
+                            const uint64_t bit = 1ULL << (*idx % 64);
+                            if (!(word & bit)) {
+                              word |= bit;
+                              ++total_;
+                            }
+                          });
+    return fresh;
+  }
+
+  // Unpave one road cell; false when not road/invalid.
+  bool remove_cell(int64_t district, int64_t x, int64_t z) {
+    const auto idx = index(district, x, z);
+    if (!idx || !is_road(district, x, z)) return false;
+    words_[*idx / 64] &= ~(1ULL << (*idx % 64));
+    --total_;
+    return true;
+  }
+
+  // Street frontage: any 4-neighbour of the footprint
+  // rect is road. Hostile rects simply have no frontage.
+  bool has_frontage(int64_t district, int64_t x, int64_t z,
+                    int64_t w, int64_t d) const {
+    if (w <= 0 || d <= 0 || w > 8 || d > 8) return false;
+    for (int64_t dz = -1; dz <= d; ++dz)
+      for (int64_t dx = -1; dx <= w; ++dx) {
+        const bool inside = dx >= 0 && dx < w && dz >= 0 && dz < d;
+        const bool corner =
+            (dx == -1 || dx == w) && (dz == -1 || dz == d);
+        if (inside || corner) continue;
+        if (is_road(district, x + dx, z + dz)) return true;
+      }
+    return false;
+  }
+
+  // Connected road components in one district (4-way).
+  // 0 when the district has no road or is invalid; a
+  // fragmented network reads > 1 for the HUD later.
+  int64_t component_count(int64_t district) const {
+    if (district < 0 || district >= districts_) return 0;
+    std::vector<uint64_t> seen(kWordsPerDistrict, 0);
+    int64_t components = 0;
+    for (int64_t z = 0; z < kPlacementCellsPerSide; ++z)
+      for (int64_t x = 0; x < kPlacementCellsPerSide; ++x) {
+        if (!is_road(district, x, z)) continue;
+        const int64_t cell = z * kPlacementCellsPerSide + x;
+        if ((seen[cell / 64] >> (cell % 64)) & 1ULL) continue;
+        ++components;
+        // Iterative flood fill, bounded by district cells.
+        std::vector<int64_t> stack{cell};
+        seen[cell / 64] |= 1ULL << (cell % 64);
+        while (!stack.empty()) {
+          const int64_t c = stack.back();
+          stack.pop_back();
+          const int64_t cx = c % kPlacementCellsPerSide;
+          const int64_t cz = c / kPlacementCellsPerSide;
+          const int64_t nx[4] = {cx - 1, cx + 1, cx, cx};
+          const int64_t nz[4] = {cz, cz, cz - 1, cz + 1};
+          for (int i = 0; i < 4; ++i) {
+            if (!is_road(district, nx[i], nz[i])) continue;
+            const int64_t n =
+                nz[i] * kPlacementCellsPerSide + nx[i];
+            if ((seen[n / 64] >> (n % 64)) & 1ULL) continue;
+            seen[n / 64] |= 1ULL << (n % 64);
+            stack.push_back(n);
+          }
+        }
+      }
+    return components;
+  }
+
+  const std::vector<uint64_t>& words() const { return words_; }
+
+  uint64_t hash() const {
+    uint64_t h = 1469598103934665603ULL;
+    for (uint64_t word : words_) {
+      h ^= word + 0x9e3779b97f4a7c15ULL;
+      h *= 1099511628211ULL;
+    }
+    return h;
+  }
+
+ private:
+  static constexpr int64_t kWordsPerDistrict =
+      kPlacementCellsPerDistrict / 64;  // 64
+
+  std::optional<int64_t> index(int64_t district, int64_t x,
+                               int64_t z) const {
+    if (district < 0 || district >= districts_ || x < 0 ||
+        z < 0 || x >= kPlacementCellsPerSide ||
+        z >= kPlacementCellsPerSide)
+      return std::nullopt;
+    return district * kPlacementCellsPerDistrict +
+           z * kPlacementCellsPerSide + x;
+  }
+
+  template <typename Fn>
+  static void for_each_segment_cell(int64_t /*district*/,
+                                    int64_t x0, int64_t z0,
+                                    int64_t x1, int64_t z1,
+                                    Fn&& fn) {
+    const int64_t step_x = x1 >= x0 ? 1 : -1;
+    for (int64_t x = x0;; x += step_x) {
+      fn(x, z0);
+      if (x == x1) break;
+    }
+    const int64_t step_z = z1 >= z0 ? 1 : -1;
+    for (int64_t z = z0 + step_z;; z += step_z) {
+      if (z1 == z0) break;
+      fn(x1, z);
+      if (z == z1) break;
+    }
+  }
+
+  int64_t districts_ = 0;
+  std::vector<uint64_t> words_;
+  int64_t total_ = 0;
+};
+
+}  // namespace astivale::sim
