@@ -479,13 +479,19 @@ struct DistrictSummary {
   int32_t district = 0;
   int64_t residents = 0;
   int64_t employed = 0;
+  // Eligible workers at the participation rate and the
+  // unemployed remainder (eligible - employed, floored at 0):
+  // the HUD unemployment figure, derived, never stored.
+  int64_t eligible_workers = 0;
+  int64_t unemployed = 0;
   int64_t homes = 0;
   int64_t jobs = 0;
   DistrictServices services;
   int64_t utility_milli = 500;
 };
 inline std::vector<DistrictSummary> district_summaries(
-    const CohortTable& cohorts, const DistrictTable& districts) {
+    const CohortTable& cohorts, const DistrictTable& districts,
+    int64_t participation_per_mille = 600) {
   std::vector<DistrictSummary> out;
   if (!cohorts.invariants_hold() || !districts.invariants_hold())
     return out;
@@ -513,7 +519,15 @@ inline std::vector<DistrictSummary> district_summaries(
   std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
     return a.district < b.district;
   });
+  const int64_t part = participation_per_mille < 0 ? 0
+      : (participation_per_mille > 1000 ? 1000
+                                        : participation_per_mille);
   for (auto& d : out) {
+    d.eligible_workers = static_cast<int64_t>(
+        static_cast<__int128>(d.residents) * part / 1000);
+    d.unemployed = d.eligible_workers > d.employed
+                       ? d.eligible_workers - d.employed
+                       : 0;
     const int64_t capacity = d.homes * 3;
     const int64_t vacant =
         capacity > d.residents ? capacity - d.residents : 0;
@@ -524,6 +538,112 @@ inline std::vector<DistrictSummary> district_summaries(
     d.utility_milli = district_utility_milli(
         needs_from_services(housing, d.services, d.residents));
   }
+  return out;
+}
+
+// Commuting-aware employment (plan Phase 4 precursor, ADR 0004
+// follow-up): jobs first hire locally in their own district up
+// to that district's participation cap; surplus jobs (a jobs
+// district with few residents, an industrial zone) then hire
+// commuters from other districts, distributed proportional to
+// each home district's remaining eligible workers via
+// largest-remainder. Exact conservation: assigned ==
+// min(total_jobs, sum_d floor(residents_d * part/1000)) and
+// assigned == local_assigned + commuters. Within a district,
+// employed splits across cohorts proportional to residents.
+// District iteration is sorted by id, so append order never
+// changes the result. No distance/travel-time cost yet: that
+// lands with mesoscopic traffic flow; until then a surplus job
+// anywhere can hire a commuter from anywhere. Hostile inputs
+// clamp; broken tables fail closed untouched.
+struct DistrictEmploymentResult {
+  int64_t assigned = 0;
+  int64_t local_assigned = 0;
+  int64_t commuters = 0;
+  bool applied = false;
+};
+inline DistrictEmploymentResult assign_employment_districts(
+    CohortTable* table, const DistrictTable& districts,
+    int64_t participation_per_mille) {
+  DistrictEmploymentResult out;
+  if (!table || !table->invariants_hold() ||
+      !districts.invariants_hold())
+    return out;
+  const int64_t part = participation_per_mille < 0 ? 0
+      : (participation_per_mille > 1000 ? 1000
+                                        : participation_per_mille);
+  // Sorted union of cohort districts and built-state rows.
+  std::vector<int32_t> ids;
+  for (int32_t d : table->district)
+    if (std::find(ids.begin(), ids.end(), d) == ids.end())
+      ids.push_back(d);
+  for (int32_t d : districts.district)
+    if (std::find(ids.begin(), ids.end(), d) == ids.end())
+      ids.push_back(d);
+  std::sort(ids.begin(), ids.end());
+  const size_t n = ids.size();
+  std::vector<int64_t> residents(n, 0), eligible(n, 0), jobs(n, 0),
+      employed_d(n, 0), remaining(n, 0);
+  for (size_t i = 0; i < table->size(); ++i) {
+    const size_t k = static_cast<size_t>(std::lower_bound(
+                         ids.begin(), ids.end(), table->district[i]) -
+                     ids.begin());
+    residents[k] += table->residents[i];
+  }
+  __int128 total_jobs = 0, total_eligible = 0;
+  for (size_t k = 0; k < n; ++k) {
+    eligible[k] = static_cast<int64_t>(
+        static_cast<__int128>(residents[k]) * part / 1000);
+    const size_t row = districts.find(ids[k]);
+    jobs[k] = row < districts.size() ? districts.jobs[row] : 0;
+    total_jobs += jobs[k];
+    total_eligible += eligible[k];
+    employed_d[k] = jobs[k] < eligible[k] ? jobs[k] : eligible[k];
+    remaining[k] = eligible[k] - employed_d[k];
+    out.local_assigned += employed_d[k];
+  }
+  __int128 target128 = total_jobs < total_eligible ? total_jobs
+                                                   : total_eligible;
+  if (target128 > INT64_MAX) return DistrictEmploymentResult{};
+  const int64_t target = static_cast<int64_t>(target128);
+  const int64_t commuter_total = target - out.local_assigned;
+  if (commuter_total > 0) {
+    std::vector<int64_t> shares;
+    if (!core::largest_remainder(commuter_total, remaining, &shares))
+      return out;
+    for (size_t k = 0; k < n; ++k) {
+      // Share never exceeds remaining: commuter_total <= sum of
+      // remaining, and largest-remainder adds at most 1 over the
+      // proportional floor, which is <= remaining when ratio <= 1
+      // (equal only at ratio 1, where the floor is exact).
+      employed_d[k] += shares[k];
+    }
+    out.commuters = commuter_total;
+  }
+  // Split each district's employed across its cohorts.
+  std::vector<int64_t> new_employed(table->size(), 0);
+  for (size_t k = 0; k < n; ++k) {
+    std::vector<size_t> rows;
+    std::vector<int64_t> weights;
+    for (size_t i = 0; i < table->size(); ++i)
+      if (table->district[i] == ids[k]) {
+        rows.push_back(i);
+        weights.push_back(table->residents[i]);
+      }
+    if (rows.empty()) continue;
+    std::vector<int64_t> shares;
+    if (!core::largest_remainder(employed_d[k], weights, &shares))
+      return out;
+    for (size_t j = 0; j < rows.size(); ++j)
+      new_employed[rows[j]] = shares[j];
+  }
+  for (size_t i = 0; i < table->size(); ++i) {
+    table->employed[i] = new_employed[i];
+    out.assigned += new_employed[i];
+  }
+  out.applied = table->invariants_hold() && out.assigned == target &&
+                out.assigned ==
+                    out.local_assigned + out.commuters;
   return out;
 }
 
@@ -610,22 +730,49 @@ inline MigrationResult external_migration(CohortTable* table,
                                static_cast<uint64_t>(district) * 4 + 8));
   if (arrive > vacant_homes) arrive = vacant_homes;
   if (arrive > 0) {
-    size_t dest = table->size();
+    // Immigrants split across the district's existing cohorts
+    // proportional to residents (largest-remainder, exact), so
+    // the cohort mix is preserved instead of piling everyone
+    // into the first cohort; age/income-band distribution
+    // replaces the weights when bands land (plan 11.4). A new
+    // or all-empty district appends/uses its first cohort.
+    std::vector<size_t> rows;
+    std::vector<int64_t> weights;
     for (size_t i = 0; i < table->size(); ++i)
-      if (table->district[i] == district) { dest = i; break; }
-    if (dest == table->size()) {
+      if (table->district[i] == district) {
+        rows.push_back(i);
+        weights.push_back(table->residents[i]);
+      }
+    if (rows.empty()) {
       table->district.push_back(district);
       table->residents.push_back(0);
       table->employed.push_back(0);
       table->income.push_back(0);
+      rows.push_back(table->size() - 1);
+      weights.push_back(0);
     }
-    __int128 after = static_cast<__int128>(table->residents[dest]) + arrive;
-    if (after > kMaxCohortResidents)
-      arrive = static_cast<int64_t>(kMaxCohortResidents -
-                                    table->residents[dest]);
-    if (arrive < 0) arrive = 0;
-    table->residents[dest] += arrive;
-    out.immigrants = arrive;
+    std::vector<int64_t> shares(rows.size(), 0);
+    __int128 wsum = 0;
+    for (int64_t w : weights) wsum += w;
+    if (wsum > 0) {
+      if (!core::largest_remainder(arrive, weights, &shares))
+        shares.assign(rows.size(), 0);
+    } else {
+      shares[0] = arrive;
+    }
+    int64_t placed = 0;
+    for (size_t j = 0; j < rows.size(); ++j) {
+      __int128 after =
+          static_cast<__int128>(table->residents[rows[j]]) + shares[j];
+      int64_t add = shares[j];
+      if (after > kMaxCohortResidents)
+        add = static_cast<int64_t>(kMaxCohortResidents -
+                                   table->residents[rows[j]]);
+      if (add < 0) add = 0;
+      table->residents[rows[j]] += add;
+      placed += add;
+    }
+    out.immigrants = placed;
   }
   out.applied = table->invariants_hold();
   return out;

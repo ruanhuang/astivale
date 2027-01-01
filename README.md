@@ -15,8 +15,10 @@ command log v2), save store on pinned SQLite 3.55.0
 fetched+hash-verified in CI, radix-heap traffic bench with
 identical flow checksum, per-district utility (needs s_k)
 external migration + wage income in the monthly step,
-docs/MIGRATION.md; instanced-city scene with avenue gaps and
-floor-quantised heights). First on-device run (v0.0.1, Galaxy
+docs/MIGRATION.md; commuting-aware employment, per-district
+summaries with unemployment; cohort age/income bands designed
+in docs/adr/0005-cohort-bands.md; instanced-city scene with
+avenue gaps, floor-quantised heights and skyline falloff). First on-device run (v0.0.1, Galaxy
 A32 SM-A325F/DS, Android 13) crashed on launch; v0.0.2 hardens
 the Vulkan/shell failure paths and shows any remaining error on
 screen instead of dying. Delivery is final-only: no intermediate

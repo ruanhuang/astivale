@@ -1,7 +1,11 @@
 # ADR 0004 — Per-district homes/jobs/services (design, 2027-01-01)
 
-Status: implemented locally 2027-01-01 (session 18:52),
-pending CI on the next push. Acceptance evidence (host):
+Status: implemented and CI-verified 2027-01-01: commit
+437ff65, run 53136326556 host+android+emulator-smoke all
+success (shell pop=714, save ok, renderer ready on
+SwiftShader; screenshot skyline framing fixed locally after,
+camera 2100/1250). Commuting-aware employment followed the
+same day (local hires first, surplus hires commuters). Acceptance evidence (host):
 two-district 6-month test, housed district 500 -> 2373,
 unhoused 500 -> 451, serviced district 1 -> 2898; snapshot
 v6 round-trip + v5/v4 migration fixtures (all eight needs

@@ -37,11 +37,17 @@ since ADR 0004; empty district = 1000, no capacity = 0), the
 green capacity is parks/green space for environment.
 Employment opportunity (district jobs vs 60% of district
 residents) maps to [-500, 500] milliunits and stands in for
-the income part of utility. Immigration is capped by each
+the income part of utility. Employment assignment is
+commuting-aware (`assign_employment_districts`): jobs hire
+locally first up to each district's participation cap, surplus
+jobs hire commuters from other districts proportional to their
+remaining eligible workers (largest-remainder, exact
+conservation assigned = min(jobs, eligible) = local +
+commuters). No distance/travel-time cost yet; that lands with
+mesoscopic traffic flow. Immigration is capped by each
 district's own vacant capacity (district homes * 3 - district
 residents); an empty district with homes gets +250 so settlers
-arrive. Employment assignment stays citywide until commuting
-exists (Phase 4). Monthly rates: base_out 20 per mille,
+arrive. Monthly rates: base_out 20 per mille,
 rho 100 per mille of vacant capacity.
 
 Observed host behaviour (seed 42): attractive district
@@ -60,5 +66,7 @@ months): no services pop 3249, full coverage pop 3961.
 - Per-group weights w_k(group); service quality tiers
   beyond raw capacity.
 - Immigrant cohort split by age/income distribution via
-  largest-remainder when cohort bands land (plan 11.4).
+  largest-remainder when cohort bands land (plan 11.4,
+  ADR 0005 slice 3; until then immigrants split across the
+  district's cohorts proportional to residents).
 - Tune rates against the Phase 3 vertical slice, not before.

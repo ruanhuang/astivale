@@ -344,6 +344,24 @@ int main() {
     bad.employed[0] = bad.residents[0] + 1;
     assert(!sim::external_migration(&bad, 7, 1, 0, 100, 0, 50, 500).applied);
     assert(bad.residents[0] == 100000);
+    // Immigrants split across the district's cohorts
+    // proportional to residents (3:1 here), exact total.
+    sim::CohortTable split;
+    split.district = {0, 0, 1};
+    split.residents = {30000, 10000, 5000};
+    split.employed = {0, 0, 0};
+    split.income = {0, 0, 0};
+    auto r_sp = sim::external_migration(&split, 7, 3600, 0, 20000,
+                                        1000, 0, 500);
+    assert(r_sp.applied && r_sp.emigrants == 0 &&
+           r_sp.immigrants > 8000);
+    const int64_t gain0 = split.residents[0] - 30000;
+    const int64_t gain1 = split.residents[1] - 10000;
+    assert(gain0 + gain1 == r_sp.immigrants);
+    assert(gain0 > 0 && gain1 > 0 && split.residents[2] == 5000);
+    int64_t ratio_err = 4 * gain0 - 3 * r_sp.immigrants;
+    if (ratio_err < 0) ratio_err = -ratio_err;
+    assert(ratio_err <= 4);  // largest-remainder exactness
     std::printf("migration hi in=%lld out=%lld lo in=%lld out=%lld\n",
                 (long long)r_hi.immigrants, (long long)r_hi.emigrants,
                 (long long)r_lo.immigrants, (long long)r_lo.emigrants);
@@ -569,6 +587,12 @@ int main() {
     assert(sums[0].district == 0 && sums[0].residents == 500 &&
            sums[0].homes == 0 &&
            sums[0].services.food_capacity == 500);
+    // Unemployment derived at 60% participation: 300 eligible,
+    // nobody employed before the monthly step.
+    assert(sums[0].eligible_workers == 300 &&
+           sums[0].unemployed == 300);
+    assert(sums[1].eligible_workers == 0 &&
+           sums[1].unemployed == 0);
     assert(sums[1].district == 2 && sums[1].residents == 0 &&
            sums[1].homes == 1000);
     // Empty serviced-by-vacancy district beats homeless one.
@@ -576,6 +600,101 @@ int main() {
     sim::DistrictTable broken;
     broken.district.push_back(-1);
     assert(sim::district_summaries(city.cohorts(), broken).empty());
+  }
+
+  // Commuting-aware employment: local hires first, surplus
+  // jobs hire commuters, exact conservation, fail closed.
+  {
+    sim::CohortTable t;
+    t.district = {0, 1, 2};
+    t.residents = {1000, 1000, 100};
+    t.employed = {0, 0, 0};
+    t.income = {0, 0, 0};
+    sim::DistrictTable d;
+    d.append_row(0); d.jobs[0] = 300;   // hires 300 of 600 local
+    d.append_row(1); d.jobs[1] = 0;     // pure residential
+    d.append_row(2); d.jobs[2] = 500;   // industrial: 60 local
+    // eligible 600+600+60=1260, jobs 800: local 360, commuters
+    // 440 split by remaining 300:600 -> 147:293 (largest rem).
+    auto r = sim::assign_employment_districts(&t, d, 600);
+    assert(r.applied && r.assigned == 800);
+    assert(r.local_assigned == 360 && r.commuters == 440);
+    assert(t.employed[0] == 447 && t.employed[1] == 293 &&
+           t.employed[2] == 60);
+    assert(t.invariants_hold());
+    // Jobs beyond eligible cap at eligible; no commuters left.
+    d.jobs[2] = INT64_MAX / 2;
+    auto r2 = sim::assign_employment_districts(&t, d, 600);
+    assert(r2.applied && r2.assigned == 1260 &&
+           r2.local_assigned == 360 && r2.commuters == 900);
+    // Zero participation / no jobs: employed falls to 0.
+    auto r3 = sim::assign_employment_districts(&t, d, 0);
+    assert(r3.applied && r3.assigned == 0 && t.employed[0] == 0);
+    // Append order does not change the result.
+    sim::CohortTable t2;
+    t2.district = {2, 0, 1};
+    t2.residents = {100, 1000, 1000};
+    t2.employed = {0, 0, 0};
+    t2.income = {0, 0, 0};
+    sim::DistrictTable d2;
+    d2.append_row(2); d2.jobs[0] = 500;
+    d2.append_row(1);
+    d2.append_row(0); d2.jobs[2] = 300;
+    auto r4 = sim::assign_employment_districts(&t2, d2, 600);
+    assert(r4.applied && r4.assigned == 800 &&
+           t2.employed[0] == 60 && t2.employed[1] == 447 &&
+           t2.employed[2] == 293);
+    // Broken tables fail closed untouched.
+    t.employed[0] = t.residents[0] + 1;
+    uint64_t bh = t.state_hash();
+    assert(!sim::assign_employment_districts(&t, d, 600).applied);
+    assert(t.state_hash() == bh);
+    sim::DistrictTable bad;
+    bad.district.push_back(0);  // inconsistent column lengths
+    sim::CohortTable ok;
+    ok.district = {0}; ok.residents = {10};
+    ok.employed = {0}; ok.income = {0};
+    assert(!sim::assign_employment_districts(&ok, bad, 600)
+                .applied);
+    assert(ok.employed[0] == 0);
+    // Property: 200 deterministic pseudo-random district sets
+    // conserve exactly: assigned == min(jobs, eligible) ==
+    // local + commuters, invariants hold, employed per
+    // district never exceeds its eligible cap.
+    uint64_t rng = 0x123456789abcdef0ull;
+    auto next = [&] {
+      rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
+      return rng;
+    };
+    for (int iter = 0; iter < 200; ++iter) {
+      const int nd = 1 + static_cast<int>(next() % 6);
+      sim::CohortTable pt;
+      sim::DistrictTable pd;
+      int64_t jobs_total = 0, eligible_total = 0;
+      const int64_t part = static_cast<int64_t>(next() % 1001);
+      for (int d = 0; d < nd; ++d) {
+        const int64_t res = static_cast<int64_t>(next() % 5000);
+        pt.district.push_back(d);
+        pt.residents.push_back(res);
+        pt.employed.push_back(0);
+        pt.income.push_back(0);
+        pd.append_row(d);
+        pd.jobs[d] = static_cast<int64_t>(next() % 4000);
+        jobs_total += pd.jobs[d];
+        eligible_total += res * part / 1000;
+      }
+      auto pr = sim::assign_employment_districts(&pt, pd, part);
+      const int64_t expect =
+          jobs_total < eligible_total ? jobs_total : eligible_total;
+      assert(pr.applied && pr.assigned == expect);
+      assert(pr.local_assigned + pr.commuters == expect);
+      assert(pt.invariants_hold());
+      for (int d = 0; d < nd; ++d)
+        assert(pt.employed[d] <= pt.residents[d] * part / 1000);
+    }
+    std::printf("commuting employment local=%lld commuters=%lld\n",
+                (long long)r.local_assigned,
+                (long long)r.commuters);
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

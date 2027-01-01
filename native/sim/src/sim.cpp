@@ -161,10 +161,11 @@ void Sim::tick() {
                          /*rho_per_mille=*/100);
     }
     // Employment follows workplaces (60% participation placeholder
-    // until age bands drive it): exact conservation, deterministic.
-    // No jobs => employed falls to 0 at the monthly step.
+    // until age bands drive it), commuting-aware per district:
+    // local hires first, surplus jobs hire commuters. Exact
+    // conservation, deterministic. No jobs => employed 0.
     if (population() > 0) {
-      assign_employment(&cohorts_, jobs(), 600);
+      assign_employment_districts(&cohorts_, districts_, 600);
       // Wage income follows employment (placeholder 1500
       // units/worker/month until sector wages land, plan 11.4).
       assign_income(&cohorts_, int64_t{1500} << core::Fixed::kFracBits);
