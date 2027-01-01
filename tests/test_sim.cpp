@@ -7,6 +7,7 @@
 #include "astivale/sim/budget.hpp"
 #include "astivale/sim/condition.hpp"
 #include "astivale/sim/construction.hpp"
+#include "astivale/sim/geography.hpp"
 #include "astivale/sim/land_value.hpp"
 #include "astivale/sim/pollution.hpp"
 #include "astivale/sim/utilities.hpp"
@@ -2333,6 +2334,32 @@ int main() {
                 (long long)summaries[0].land_value_milli,
                 (long long)summaries[1].land_value_milli,
                 (long long)queued[0], (long long)queued[1]);
+  }
+  {
+    // ADR 0013 slice 1: spiral placement + Manhattan
+    // distance. First 9 cells pinned; 100 cells distinct;
+    // duplicate cell breaks invariants (fail closed).
+    const int32_t want[9][2] = {{0,0},{1,0},{1,1},{0,1},{-1,1},
+                                {-1,0},{-1,-1},{0,-1},{1,-1}};
+    for (int i = 0; i < 9; ++i) {
+      auto c = sim::spiral_cell(i);
+      assert(c.x == want[i][0] && c.y == want[i][1]);
+    }
+    assert(sim::spiral_cell(-5).x == 0 &&
+           sim::spiral_cell(-5).y == 0);
+    sim::DistrictTable geo;
+    for (int d = 0; d < 100; ++d) geo.append_row(d);
+    assert(geo.invariants_hold());
+    assert(geo.grid_x[0] == 0 && geo.grid_y[0] == 0);
+    assert(geo.grid_x[1] == 1 && geo.grid_y[1] == 0);
+    assert(sim::grid_distance({0, 0}, {3, -4}) == 7);
+    assert(sim::grid_distance({-2, 5}, {-2, 5}) == 0);
+    geo.grid_x[1] = 0;
+    geo.grid_y[1] = 0;  // collide with district 0
+    assert(!geo.invariants_hold());
+    std::printf("geography slice1 cell99=%d,%d dist=%lld\n",
+                geo.grid_x[99], geo.grid_y[99],
+                (long long)sim::grid_distance({0,0},{3,-4}));
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

@@ -8,7 +8,7 @@ fixed-point, command log per tick) and platform-independent.
 
 Status: Phase 0 prototypes mostly written; Phase 1 foundations
 started (log ring, headless runner, command-log/snapshot/save
-codecs with corruption tests (snapshot v13: cohorts with age/income bands + per-district
+codecs with corruption tests (snapshot v14: cohorts with age/income bands + per-district
 homes/jobs/service capacity inside Sim, population and citywide
 totals derived, v1-v7 saves migrate; district commands,
 command log v2), save store on pinned SQLite 3.55.0
@@ -23,11 +23,11 @@ participation, immigrant distribution, aging and age-band
 demography (births into band 0, mortality concentrated in
 band 5, health/education coverage modulates birth/death
 rates per district, docs/DEMOGRAPHY.md; ADR 0005 slices 1-5,
-snapshot v13 with treasury + income/property-tax policy,
+snapshot v14 with treasury + income/property-tax policy,
 construction costs with founding treasury, ADR 0007;
 service condition + maintenance, ADR 0006;
 construction queue wired into Sim with milli-progress
-pacing, snapshot v13 AVCQ persistence and cancel command,
+pacing, snapshot v14 AVCQ persistence and cancel command,
 ADR 0008 slices 1-3; land-use zoning commands/ceilings/development,
 ADR 0009 slices 1-2, docs/ZONING.md); instanced-city
 scene with avenue gaps, skewed floor-quantised heights,

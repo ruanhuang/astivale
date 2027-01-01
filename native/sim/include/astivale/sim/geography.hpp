@@ -1,0 +1,68 @@
+#pragma once
+#include <cmath>
+#include <cstdint>
+
+namespace astivale::sim {
+
+// ADR 0013 slice 1: district geography pure core. Districts
+// sit on a square grid of district cells; new districts take
+// the next cell of a square spiral by creation order, so a
+// founding district is the centre (0,0) and growth rings
+// outward deterministically on every device. Positions are
+// saved state (snapshot v14); distance is Manhattan in cells.
+struct GridCell {
+  int32_t x = 0;
+  int32_t y = 0;
+};
+
+// Spiral index -> cell. Walk: R1 U1 L2 D2 R3 U3 ... so index
+// 0=(0,0), 1=(1,0), 2=(1,1), 3=(0,1), 4=(-1,1), 5=(-1,0),
+// 6=(-1,-1), 7=(0,-1), 8=(1,-1), 9=(2,-1). Ring r starts at
+// index (2r-1)^2 on cell (r, -(r-1)), climbs the right side,
+// then left, down, and right to (r,-r) at index (2r+1)^2-1.
+// Closed form (integer sqrt by correction), O(1) per call so
+// decoding a large table stays linear. Negative index fails
+// closed to the centre cell.
+inline GridCell spiral_cell(int64_t index) {
+  if (index <= 0) return {0, 0};
+  // r = ceil((sqrt(index+1)-1)/2); double sqrt is only an
+  // approximation, corrected exactly with integer checks.
+  int64_t root = static_cast<int64_t>(
+      std::sqrt(static_cast<double>(index + 1)));
+  while (static_cast<__int128>(root + 1) * (root + 1) <=
+         index + 1)
+    ++root;
+  while (static_cast<__int128>(root) * root > index + 1)
+    --root;
+  int64_t r = root / 2;
+  if ((2 * r + 1) * (2 * r + 1) <= index) ++r;
+  if (r < 1) r = 1;
+  const int64_t ring_start = (2 * r - 1) * (2 * r - 1);
+  int64_t step = index - ring_start;  // 0..8r-1
+  int64_t x = r;
+  int64_t y = -(r - 1);
+  const int64_t up = 2 * r - 1;
+  if (step <= up) {
+    y += step;
+  } else if (step <= up + 2 * r) {
+    y = r;
+    x = r - (step - up);
+  } else if (step <= up + 4 * r) {
+    x = -r;
+    y = r - (step - up - 2 * r);
+  } else {
+    y = -r;
+    x = -r + (step - up - 4 * r);
+  }
+  return {static_cast<int32_t>(x), static_cast<int32_t>(y)};
+}
+
+// Manhattan distance in district cells, exact; saturates
+// only for hostile coordinates near int32 extremes.
+inline int64_t grid_distance(GridCell a, GridCell b) {
+  const int64_t dx = static_cast<int64_t>(a.x) - b.x;
+  const int64_t dy = static_cast<int64_t>(a.y) - b.y;
+  return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+}
+
+}  // namespace astivale::sim

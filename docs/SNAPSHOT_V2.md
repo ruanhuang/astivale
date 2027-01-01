@@ -168,3 +168,18 @@ are not in the sums. v10 and older decode with an empty
 queue after verifying their own hash and re-hash under
 v11; corrupt queue payloads fail closed. Mid-build
 save/restore continues identically (snapshot test).
+
+## Addendum: snapshot v12-v14
+
+v12 appends AVZN v1 zoning ceilings (ADR 0009 slice 2);
+v11 and older migrate ceilings = built. v13 district rows
+grow to AVDT v4 (148 B) with power/water capacity (ADR
+0010 slice 2); v12 and older migrate power=water=
+homes+jobs. v14 rows grow to AVDT v5 (156 B) with i32
+grid_x/grid_y district cell (ADR 0013 slice 1); v13 and
+older migrate spiral cells by row order. Each version
+verifies its own hash before migrating and re-hashes
+under v14; corrupt old hashes and duplicate grid cells
+fail closed. AVDT version is pinned by snapshot version
+(v14 -> v5, v13 -> v4, v9-v12 -> v3, v6-v8 -> v2,
+v5 -> v1).

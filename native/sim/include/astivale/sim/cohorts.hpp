@@ -7,6 +7,7 @@
 #include "astivale/core/apportion.hpp"
 #include "astivale/core/fixed.hpp"
 #include "astivale/sim/condition.hpp"
+#include "astivale/sim/geography.hpp"
 #include "astivale/sim/construction.hpp"
 #include "astivale/sim/land_value.hpp"
 #include "astivale/sim/pollution.hpp"
@@ -876,6 +877,8 @@ struct DistrictTable {
   std::vector<DistrictCondition> condition;  // ADR 0006 slice 2
   std::vector<int64_t> power_capacity;  // ADR 0010 slice 2
   std::vector<int64_t> water_capacity;
+  std::vector<int32_t> grid_x;  // ADR 0013 slice 1: cell
+  std::vector<int32_t> grid_y;  // position, spiral-assigned
 
   size_t size() const { return district.size(); }
   bool invariants_hold() const {
@@ -889,7 +892,8 @@ struct DistrictTable {
         green_capacity.size() != size() ||
         condition.size() != size() ||
         power_capacity.size() != size() ||
-        water_capacity.size() != size())
+        water_capacity.size() != size() ||
+        grid_x.size() != size() || grid_y.size() != size())
       return false;
     for (size_t i = 0; i < size(); ++i) {
       if (district[i] < 0 || homes[i] < 0 || jobs[i] < 0 ||
@@ -901,8 +905,12 @@ struct DistrictTable {
         return false;
       for (int64_t c : condition[i].v)
         if (c < 0 || c > 1000) return false;
-      for (size_t j = i + 1; j < size(); ++j)
+      for (size_t j = i + 1; j < size(); ++j) {
         if (district[j] == district[i]) return false;
+        // ADR 0013: no two districts share a grid cell.
+        if (grid_x[j] == grid_x[i] && grid_y[j] == grid_y[i])
+          return false;
+      }
     }
     return true;
   }
@@ -913,6 +921,9 @@ struct DistrictTable {
     return size();
   }
   size_t append_row(int32_t d) {
+    // ADR 0013 slice 1: next spiral cell by creation order.
+    const GridCell cell =
+        spiral_cell(static_cast<int64_t>(size()));
     district.push_back(d);
     homes.push_back(0);
     jobs.push_back(0);
@@ -926,6 +937,8 @@ struct DistrictTable {
     condition.push_back(DistrictCondition{});
     power_capacity.push_back(0);
     water_capacity.push_back(0);
+    grid_x.push_back(cell.x);
+    grid_y.push_back(cell.y);
     return size() - 1;
   }
   int64_t total_homes() const {
@@ -964,7 +977,11 @@ struct DistrictTable {
   DistrictCondition condition_of(size_t i) const {
     return condition[i];
   }
-  uint64_t state_hash() const { return hash_impl(3); }
+  uint64_t state_hash() const { return hash_impl(4); }
+  // Pre-position table hash (snapshot v13 / AVDT v4).
+  uint64_t state_hash_pre_position() const {
+    return hash_impl(3);
+  }
   // Pre-utilities table hash (snapshot v9-v12 / AVDT v3).
   uint64_t state_hash_pre_utilities() const {
     return hash_impl(2);
@@ -979,7 +996,8 @@ struct DistrictTable {
   uint64_t state_hash_v5() const { return hash_impl(0); }
 
  private:
-  // mode 0=v5, 1=all capacities, 2=+condition, 3=+utilities.
+  // mode 0=v5, 1=all capacities, 2=+condition, 3=+utilities,
+  // 4=+grid position (ADR 0013).
   uint64_t hash_impl(int mode) const {
     std::vector<size_t> order(size());
     for (size_t i = 0; i < size(); ++i) order[i] = i;
@@ -1011,6 +1029,12 @@ struct DistrictTable {
             h, static_cast<uint64_t>(power_capacity[i]));
         h = core::hash_mix(
             h, static_cast<uint64_t>(water_capacity[i]));
+      }
+      if (mode >= 4) {
+        h = core::hash_mix(h, static_cast<uint64_t>(
+            static_cast<uint32_t>(grid_x[i])));
+        h = core::hash_mix(h, static_cast<uint64_t>(
+            static_cast<uint32_t>(grid_y[i])));
       }
     }
     return h;
@@ -1112,6 +1136,8 @@ struct DistrictSummary {
   int64_t environment_milli = 0;  // effective env after pollution
   int64_t employment_access_milli = 500;  // ADR 0012 slice 2
   int64_t land_value_milli = 0;   // ADR 0012 slice 2, derived
+  int32_t grid_x = 0;  // ADR 0013 slice 1: district cell
+  int32_t grid_y = 0;
 };
 inline std::vector<DistrictSummary> district_summaries(
     const CohortTable& cohorts, const DistrictTable& districts,
@@ -1144,6 +1170,8 @@ inline std::vector<DistrictSummary> district_summaries(
     it->condition = districts.condition_of(i);
     it->power_capacity = districts.power_capacity[i];
     it->water_capacity = districts.water_capacity[i];
+    it->grid_x = districts.grid_x[i];
+    it->grid_y = districts.grid_y[i];
   }
   if (queue)
     for (const ConstructionRow& r : queue->rows) {

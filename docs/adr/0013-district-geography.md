@@ -1,6 +1,9 @@
 # ADR 0013: District geography (design)
 
-Status: design only, written 2027-01-01 after ADR 0012
+Status: slice 1 implemented locally 2027-01-01 (spiral
+cells in DistrictTable + summary, snapshot v14 AVDT v5,
+v13 migration by row order, duplicate cell fails closed;
+pending CI). Design written 2027-01-01 after ADR 0012
 land value. Districts currently have no position: commuting
 is distance-free (a surplus job anywhere hires from
 anywhere), land value has no centrality term, and the
