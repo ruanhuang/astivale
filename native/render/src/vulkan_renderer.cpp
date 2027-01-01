@@ -98,11 +98,14 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   // filled the frame and the skyline never read (run
   // 53136326556); 2100/1250 over the old rectangular grid
   // still read as a slab (run 53137958956). The grid is
-  // square-ish now (~2.6 km at 12k); 1900/1100 frames it with
-  // the downtown towers. All instances still draw; only the
-  // viewpoint moves.
-  const float eye[3] = {std::sin(ang) * 1900.0f, 1100.0f,
-                        std::cos(ang) * 1900.0f};
+  // square-ish now (~2.6 km at 12k); 1900/1100 still filled
+  // the frame with foreground roofs (run 53139608507: city
+  // corner-to-corner, skyline unreadable). 3400/1600 pulls
+  // back past the half-diagonal (~1.85 km) with margin and
+  // lowers the angle so towers silhouette. All instances
+  // still draw; only the viewpoint moves.
+  const float eye[3] = {std::sin(ang) * 3400.0f, 1600.0f,
+                        std::cos(ang) * 3400.0f};
   float fwd[3] = {-eye[0], -eye[1], -eye[2]};
   float fl = std::sqrt(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
   for (float& v : fwd) v /= fl;

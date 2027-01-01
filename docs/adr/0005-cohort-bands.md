@@ -1,9 +1,20 @@
 # ADR 0005 — Cohort age/income bands (design, 2027-01-01)
 
-Status: slice 1 implemented locally 2027-01-01 (band columns,
-invariants, hash, AVCS v2 / snapshot v7, v6-and-older migration
-fixtures; host ctest green, CI pending next push). Slice 2 participation
-wired locally same day; slice 2b weights + slice 3 remain design; each needs its own tests + CI before the next.
+Status: slices 1-2 pushed 2027-01-01 (commit 6884289, CI run
+53139608507; host green at last check, emulator pending).
+Slice 2b utility weights w_k(income_band) implemented locally
+same day (each set sums to 1000, band 2 = original set;
+district utility resident-weighted over bands present, wired
+into migration + DistrictSummary). Slice 3 immigrant
+distribution also implemented locally same day (30-cell
+largest-remainder, rows created/reused, exact totals for
+0/1/7/1000/12345, no duplicate cells), as was slice 4 aging
+(monthly stochastic-round(residents/width), exact resident +
+employed conservation, band 5 absorbing, wired before
+migration/employment; headless re-baselined pop 2848 hash
+76dc5908412d13c1; host ctest 21/21 + ASan/UBSan test_sim
+green, CI pending next push). Remaining: births into band 0,
+deaths concentrated in band 5.
 
 ## Context
 
@@ -51,6 +62,22 @@ workers, so age-driven participation slots into it directly.
   transition moves a fixed share of each age band to the
   next (band width in months), exact conservation, births
   enter band 0, deaths concentrate in band 5.
+  Slice 3 detail (design, 2027-01-01): age bands are
+  0-4 / 5-17 / 18-34 / 35-54 / 55-69 / 70+ years (widths
+  60/156/204/240/180 months, last open). Immigrant age
+  shares per cent 10/15/35/25/10/5 and income shares
+  20/25/30/15/10 [GT]; joint cell weight is the outer
+  product, largest-remainder over the 30 cells so arrivals
+  sum exactly, creating/finding the (district, age, income)
+  cohort row per non-zero cell in fixed cell order.
+  Acceptance: arrivals conserved exactly for counts
+  0/1/7/1000, no duplicate cell rows after repeated months,
+  participation/utility mix shifts are measured and the
+  headless baseline re-recorded, snapshot round-trip at
+  30 cells/district. Aging is a separate slice 4: monthly
+  move = stochastic-round(residents / width_months) keyed
+  (seed, tick, cohort), employed moves proportionally,
+  exact conservation, band 5 absorbing.
 - Acceptance per slice: invariants + property tests
   (conservation, band ranges, fail-closed), snapshot
   round-trip + migration fixture, deterministic hash

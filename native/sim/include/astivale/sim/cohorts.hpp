@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <algorithm>
+#include <array>
 #include <vector>
 #include "astivale/core/apportion.hpp"
 #include "astivale/core/fixed.hpp"
@@ -200,6 +201,78 @@ inline CohortStepResult cohort_monthly_step(CohortTable* table,
   return out;
 }
 
+// Monthly aging transition (ADR 0005 slice 4): each cohort
+// moves stochastic-round(residents / band_width_months) to
+// the next age band in the same (district, income) cell;
+// band 5 is absorbing. Widths: 60/156/204/240/180 months for
+// bands 0-4 (ages 0-4/5-17/18-34/35-54/55-69, band 5 = 70+).
+// Moves are computed from the table as it stood at entry, so
+// nobody ages twice in one month; destination rows are
+// found or appended in source-row order, never duplicated.
+// Residents and employed are conserved exactly (employed
+// moves proportionally, floor, all when a cohort empties).
+// Stochastic rounding keyed (seed, tick, cohort, process 9):
+// deterministic and replayable. Broken table: untouched,
+// applied=false (fail closed). Returns total moved.
+struct AgingResult {
+  int64_t moved = 0;
+  bool applied = false;
+};
+inline AgingResult cohort_age_transition(CohortTable* table,
+                                         uint64_t seed,
+                                         uint64_t tick) {
+  AgingResult out;
+  if (!table || !table->invariants_hold()) return out;
+  const int64_t width[5] = {60, 156, 204, 240, 180};
+  const size_t initial_rows = table->size();
+  struct Move { size_t from; int64_t residents; int64_t employed; };
+  std::vector<Move> moves;
+  for (size_t i = 0; i < initial_rows; ++i) {
+    const int32_t band = table->age_band[i];
+    if (band >= 5 || table->residents[i] == 0) continue;
+    __int128 raw = static_cast<__int128>(table->residents[i]);
+    raw = (raw << core::Fixed::kFracBits) / width[band];
+    if (raw > INT64_MAX) raw = INT64_MAX;
+    int64_t move = core::stochastic_round(
+        core::Fixed::from_raw(static_cast<int64_t>(raw)),
+        core::rng_next(seed, tick * 0x100000001B3ull +
+                                 static_cast<uint64_t>(i) * 4 + 9));
+    if (move > table->residents[i]) move = table->residents[i];
+    if (move <= 0) continue;
+    const int64_t emp =
+        move == table->residents[i]
+            ? table->employed[i]
+            : static_cast<int64_t>(
+                  static_cast<__int128>(table->employed[i]) * move /
+                  table->residents[i]);
+    moves.push_back({i, move, emp});
+  }
+  for (const Move& m : moves) {
+    const int32_t district = table->district[m.from];
+    const int32_t next_band = table->age_band[m.from] + 1;
+    const int32_t income = table->income_band[m.from];
+    size_t idx = table->size();
+    for (size_t i = 0; i < table->size(); ++i)
+      if (table->district[i] == district &&
+          table->age_band[i] == next_band &&
+          table->income_band[i] == income) {
+        idx = i;
+        break;
+      }
+    if (idx == table->size()) {
+      table->append_row(district, next_band, income);
+      idx = table->size() - 1;
+    }
+    table->residents[m.from] -= m.residents;
+    table->employed[m.from] -= m.employed;
+    table->residents[idx] += m.residents;
+    table->employed[idx] += m.employed;
+    out.moved += m.residents;
+  }
+  out.applied = table->invariants_hold();
+  return out;
+}
+
 // Employment assignment (Phase 1): distribute available jobs over
 // cohorts proportional to residents (largest-remainder, exact
 // conservation), capped by labour participation. assigned ==
@@ -326,8 +399,9 @@ inline std::vector<DistrictTotals> district_totals(
 // and 500 is the neutral/outside reference. Inputs clamp, so a
 // hostile or corrupt coverage value can never push utility out
 // of range; the function is pure integer arithmetic, identical
-// on every device. Per-group weights w_k(group) land with the
-// socio-economic cohort bands; one weight set until then.
+// on every device. Per-income-band weights w_k(income_band)
+// are below (ADR 0005 slice 2b); district utility is the
+// resident-weighted average over bands present.
 struct DistrictNeeds {
   int64_t housing = 500;
   int64_t food = 500;
@@ -338,21 +412,73 @@ struct DistrictNeeds {
   int64_t transport = 500;
   int64_t environment = 500;
 };
-inline int64_t district_utility_milli(const DistrictNeeds& n) {
+// Per-income-band utility weights w_k(income_band) (ADR 0005
+// slice 2b, placeholder [GT]): order is housing, food, health,
+// education, leisure, safety, transport, environment. Low bands
+// weight housing/food/safety higher, high bands weight
+// education/leisure/environment higher. Every set sums to
+// exactly 1000 per mille, so U stays in [0, 1000]. Band 2
+// (middle, the founding/migrated default) is the original
+// single weight set, so default-band cities are unchanged.
+// Out-of-range band returns all zeros (fail closed; callers
+// treat its utility as neutral, never as a real preference).
+inline std::array<int64_t, 8> utility_weights_for_income_band(
+    int32_t band) {
+  switch (band) {
+    case 0: return {300, 200, 125, 75, 25, 125, 100, 50};
+    case 1: return {275, 175, 125, 100, 50, 100, 100, 75};
+    case 2: return {250, 150, 125, 125, 75, 100, 100, 75};
+    case 3: return {225, 125, 125, 150, 100, 100, 100, 75};
+    case 4: return {200, 100, 100, 175, 150, 100, 75, 100};
+    default: return {0, 0, 0, 0, 0, 0, 0, 0};
+  }
+}
+inline int64_t district_utility_milli_for_income_band(
+    const DistrictNeeds& n, int32_t band) {
+  if (band < 0 || band > 4) return 500;  // neutral, fail closed
   auto clamp = [](int64_t v) {
     return v < 0 ? int64_t{0} : (v > 1000 ? int64_t{1000} : v);
   };
-  // Weights per mille: housing dominates (a city people cannot
-  // live in attracts nobody), then food/health/education.
-  __int128 acc = static_cast<__int128>(clamp(n.housing)) * 250 +
-                 static_cast<__int128>(clamp(n.food)) * 150 +
-                 static_cast<__int128>(clamp(n.health)) * 125 +
-                 static_cast<__int128>(clamp(n.education)) * 125 +
-                 static_cast<__int128>(clamp(n.leisure)) * 75 +
-                 static_cast<__int128>(clamp(n.safety)) * 100 +
-                 static_cast<__int128>(clamp(n.transport)) * 100 +
-                 static_cast<__int128>(clamp(n.environment)) * 75;
+  const std::array<int64_t, 8> s = {
+      clamp(n.housing), clamp(n.food), clamp(n.health),
+      clamp(n.education), clamp(n.leisure), clamp(n.safety),
+      clamp(n.transport), clamp(n.environment)};
+  const std::array<int64_t, 8> w =
+      utility_weights_for_income_band(band);
+  __int128 acc = 0;
+  for (size_t k = 0; k < 8; ++k)
+    acc += static_cast<__int128>(s[k]) * w[k];
   return static_cast<int64_t>(acc / 1000);
+}
+inline int64_t district_utility_milli(const DistrictNeeds& n) {
+  // Middle-band (default) utility; kept for empty districts
+  // and callers without a cohort mix.
+  return district_utility_milli_for_income_band(n, 2);
+}
+// Resident-weighted district utility: U_d averaged over the
+// income bands actually living in the district, weighted by
+// residents per band (exact integer arithmetic, floor). A
+// single-band district returns that band's utility exactly; an
+// empty district returns the middle-band utility (settlers
+// have no mix yet). Broken table or negative district -> -1
+// (fail closed, distinct from a real utility in [0, 1000]).
+inline int64_t district_utility_milli_resident_weighted(
+    const DistrictNeeds& n, const CohortTable& cohorts,
+    int32_t district) {
+  if (district < 0 || !cohorts.invariants_hold()) return -1;
+  __int128 weighted = 0;
+  __int128 total = 0;
+  for (size_t i = 0; i < cohorts.size(); ++i) {
+    if (cohorts.district[i] != district ||
+        cohorts.residents[i] == 0)
+      continue;
+    weighted += static_cast<__int128>(cohorts.residents[i]) *
+                district_utility_milli_for_income_band(
+                    n, cohorts.income_band[i]);
+    total += cohorts.residents[i];
+  }
+  if (total == 0) return district_utility_milli(n);
+  return static_cast<int64_t>(weighted / total);
 }
 
 // Service coverage feeding needs s_k (plan 11.3): a district's
@@ -383,6 +509,66 @@ inline int64_t service_coverage_milli(int64_t capacity,
   if (capacity <= 0) return 0;
   __int128 milli = static_cast<__int128>(capacity) * 1000 / residents;
   return milli > 1000 ? 1000 : static_cast<int64_t>(milli);
+}
+
+// Service quality tier for HUD/presentation (queue: quality
+// tiers beyond raw capacity, step 1 = derived tier only; the
+// tier does not feed utility yet -- that needs quality inputs
+// such as staffing/condition, not just capacity). Tiers:
+// 0 none (no capacity), 1 strained (coverage < 500),
+// 2 basic (500..999), 3 full (coverage 1000, capacity below
+// 150% of residents), 4 surplus (capacity >= 150% of
+// residents, headroom for growth). Empty district: capacity
+// present reads full (3), absent reads none (0) -- surplus is
+// never claimed without residents to measure against.
+// Hostile inputs clamp exactly like coverage.
+inline int64_t service_quality_tier(int64_t capacity,
+                                    int64_t residents) {
+  if (capacity <= 0) return 0;
+  if (residents <= 0) return 3;
+  if (static_cast<__int128>(capacity) * 2 >=
+      static_cast<__int128>(residents) * 3)
+    return 4;
+  const int64_t coverage =
+      service_coverage_milli(capacity, residents);
+  if (coverage >= 1000) return 3;
+  if (coverage >= 500) return 2;
+  return 1;
+}
+struct DistrictServiceTiers {
+  int64_t food = 0;
+  int64_t health = 0;
+  int64_t education = 0;
+  int64_t leisure = 0;
+  int64_t safety = 0;
+  int64_t transport = 0;
+  int64_t environment = 0;
+  // Bottleneck tier (minimum): the HUD warning figure.
+  int64_t worst() const {
+    int64_t w = food;
+    w = health < w ? health : w;
+    w = education < w ? education : w;
+    w = leisure < w ? leisure : w;
+    w = safety < w ? safety : w;
+    w = transport < w ? transport : w;
+    w = environment < w ? environment : w;
+    return w;
+  }
+};
+inline DistrictServiceTiers service_tiers_of(
+    const DistrictServices& s, int64_t residents) {
+  DistrictServiceTiers t;
+  t.food = service_quality_tier(s.food_capacity, residents);
+  t.health = service_quality_tier(s.health_capacity, residents);
+  t.education =
+      service_quality_tier(s.education_capacity, residents);
+  t.leisure = service_quality_tier(s.leisure_capacity, residents);
+  t.safety = service_quality_tier(s.safety_capacity, residents);
+  t.transport =
+      service_quality_tier(s.transport_capacity, residents);
+  t.environment =
+      service_quality_tier(s.green_capacity, residents);
+  return t;
 }
 
 // Per-district built state (ADR 0004): homes, jobs and service
@@ -546,6 +732,7 @@ struct DistrictSummary {
   int64_t homes = 0;
   int64_t jobs = 0;
   DistrictServices services;
+  DistrictServiceTiers service_tiers;
   int64_t utility_milli = 500;
 };
 inline std::vector<DistrictSummary> district_summaries(
@@ -590,8 +777,10 @@ inline std::vector<DistrictSummary> district_summaries(
         ? static_cast<int64_t>(static_cast<__int128>(vacant) * 1000 /
                                capacity)
         : 0;
-    d.utility_milli = district_utility_milli(
-        needs_from_services(housing, d.services, d.residents));
+    d.service_tiers = service_tiers_of(d.services, d.residents);
+    d.utility_milli = district_utility_milli_resident_weighted(
+        needs_from_services(housing, d.services, d.residents),
+        cohorts, d.district);
   }
   return out;
 }
@@ -721,6 +910,29 @@ struct MigrationResult {
   int64_t emigrants = 0;
   bool applied = false;
 };
+// Immigrant (age, income) distribution (ADR 0005 slice 3,
+// placeholder [GT]): age shares per cent 10/15/35/25/10/5,
+// income shares 20/25/30/15/10; joint weight is the outer
+// product. Shares for `arrive` arrivals via largest-remainder
+// over the 30 cells (index age*5+income) sum exactly to
+// arrive; arrive <= 0 yields all zeros. Pure integer math.
+inline std::array<int64_t, 30> immigrant_distribution_shares(
+    int64_t arrive) {
+  std::array<int64_t, 30> shares{};
+  shares.fill(0);
+  if (arrive <= 0) return shares;
+  const int64_t age_share[6] = {10, 15, 35, 25, 10, 5};
+  const int64_t income_share[5] = {20, 25, 30, 15, 10};
+  std::vector<int64_t> weights;
+  for (int a = 0; a < 6; ++a)
+    for (int i = 0; i < 5; ++i)
+      weights.push_back(age_share[a] * income_share[i]);
+  std::vector<int64_t> split;
+  if (!core::largest_remainder(arrive, weights, &split))
+    return shares;
+  for (size_t k = 0; k < 30; ++k) shares[k] = split[k];
+  return shares;
+}
 inline MigrationResult external_migration(CohortTable* table,
                                           uint64_t seed, uint64_t tick,
                                           int32_t district,
@@ -780,44 +992,41 @@ inline MigrationResult external_migration(CohortTable* table,
                                static_cast<uint64_t>(district) * 4 + 8));
   if (arrive > vacant_homes) arrive = vacant_homes;
   if (arrive > 0) {
-    // Immigrants split across the district's existing cohorts
-    // proportional to residents (largest-remainder, exact), so
-    // the cohort mix is preserved instead of piling everyone
-    // into the first cohort; age/income-band distribution
-    // replaces the weights when bands land (plan 11.4). A new
-    // or all-empty district appends/uses its first cohort.
-    std::vector<size_t> rows;
-    std::vector<int64_t> weights;
-    for (size_t i = 0; i < table->size(); ++i)
-      if (table->district[i] == district) {
-        rows.push_back(i);
-        weights.push_back(table->residents[i]);
-      }
-    if (rows.empty()) {
-      table->append_row(district);
-      rows.push_back(table->size() - 1);
-      weights.push_back(0);
-    }
-    std::vector<int64_t> shares(rows.size(), 0);
-    __int128 wsum = 0;
-    for (int64_t w : weights) wsum += w;
-    if (wsum > 0) {
-      if (!core::largest_remainder(arrive, weights, &shares))
-        shares.assign(rows.size(), 0);
-    } else {
-      shares[0] = arrive;
-    }
+    // Immigrants arrive distributed over (age, income) cells
+    // (ADR 0005 slice 3), not proportional to current mix:
+    // each non-zero cell finds its existing cohort row or
+    // appends one in fixed cell order, so repeated months
+    // never duplicate a cell row. Exact total (subject to
+    // the per-cohort cap, as before).
+    const std::array<int64_t, 30> shares =
+        immigrant_distribution_shares(arrive);
     int64_t placed = 0;
-    for (size_t j = 0; j < rows.size(); ++j) {
-      __int128 after =
-          static_cast<__int128>(table->residents[rows[j]]) + shares[j];
-      int64_t add = shares[j];
-      if (after > kMaxCohortResidents)
-        add = static_cast<int64_t>(kMaxCohortResidents -
-                                   table->residents[rows[j]]);
-      if (add < 0) add = 0;
-      table->residents[rows[j]] += add;
-      placed += add;
+    for (int32_t age = 0; age < 6; ++age) {
+      for (int32_t inc = 0; inc < 5; ++inc) {
+        const int64_t share = shares[age * 5 + inc];
+        if (share <= 0) continue;
+        size_t idx = table->size();
+        for (size_t i = 0; i < table->size(); ++i)
+          if (table->district[i] == district &&
+              table->age_band[i] == age &&
+              table->income_band[i] == inc) {
+            idx = i;
+            break;
+          }
+        if (idx == table->size()) {
+          table->append_row(district, age, inc);
+          idx = table->size() - 1;
+        }
+        __int128 after =
+            static_cast<__int128>(table->residents[idx]) + share;
+        int64_t add = share;
+        if (after > kMaxCohortResidents)
+          add = static_cast<int64_t>(kMaxCohortResidents -
+                                     table->residents[idx]);
+        if (add < 0) add = 0;
+        table->residents[idx] += add;
+        placed += add;
+      }
     }
     out.immigrants = placed;
   }

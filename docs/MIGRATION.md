@@ -23,10 +23,15 @@ linear interpolation, never exactly 0 or 1); no libm in the sim.
 ## Sim wiring (per-district utility, placeholder inputs)
 
 Migration runs per district. Utility delta =
-(U_d - 500) + employment-opportunity term, where
-U_d = sum_k w_k * s_k over the eight plan 11.3 needs
-(housing 250, food 150, health/education 125, safety/transport
-100, leisure/environment 75 per mille). Housing s_k is live
+(U_d - 500) + employment-opportunity term, where U_d is the
+resident-weighted average over income bands present of
+sum_k w_k(band) * s_k over the eight plan 11.3 needs
+(ADR 0005 slice 2b; middle band 2 weights housing 250, food
+150, health/education 125, safety/transport 100,
+leisure/environment 75 per mille, low bands weight
+housing/food/safety higher, high bands education/leisure/
+environment higher, every set sums to 1000; empty district
+uses band 2). DistrictSummary utility uses the same average. Housing s_k is live
 (vacant share of capacity, 0 with no homes); the other seven
 needs: all seven service needs are live from capacity
 coverage (capacity in residents served at full coverage,
@@ -55,18 +60,26 @@ Observed host behaviour (seed 42): attractive district
 (delta -1000) +180 / -4,910. Headless scenario (1000 homes,
 1500 jobs) equilibrates at pop ~2,500 of 3,000 capacity instead
 of pinning at the housing cap. With placeholder service
-capacity 3000 each seeded, seed 42: 100k ticks pop 2844 hash
-17319640c4d4afbf (snapshot v7, bands in hash). Two-district host test
-(6 months): housed district 500 -> 2373, unhoused 500 -> 451;
-with homes/jobs/services in district 1 it reaches 2898. A/B host test (2000 homes, 3000 jobs, 12
-months): no services pop 3249, full coverage pop 3961.
+capacity 3000 each seeded, seed 42: 100k ticks pop 2848 hash
+76dc5908412d13c1 (snapshot v7, bands in hash; re-baselined
+2027-01-01 when immigrant distribution + aging landed
+locally, ADR 0005 slices 3-4). Two-district host test
+(6 months): housed district 500 -> 2380, unhoused 500 -> 452;
+with homes/jobs/services in district 1 it reaches 2895. A/B host test (2000 homes, 3000 jobs, 12
+months): no services pop 3252, full coverage pop 3973.
 
 ## Next
 
-- Per-group weights w_k(group); service quality tiers
-  beyond raw capacity.
-- Immigrant cohort split by age/income distribution via
-  largest-remainder when cohort bands land (plan 11.4,
-  ADR 0005 slice 3; until then immigrants split across the
-  district's cohorts proportional to residents).
+- Service quality effect on utility: derived quality tiers
+  landed locally 2027-01-01 (0 none / 1 strained <500 /
+  2 basic / 3 full / 4 surplus >=150% capacity, per service
+  in DistrictSummary with worst-tier bottleneck, shell log
+  worst tier); tier does not feed utility until quality
+  inputs (staffing/condition) exist.
+- Births entering age band 0 / deaths concentrated in band 5
+  (demographic step still per-cohort); aging transitions and
+  immigrant age/income distribution landed locally
+  2027-01-01 (slice 3: age shares 10/15/35/25/10/5, income
+  20/25/30/15/10 per cent [GT], largest-remainder over 30
+  cells, rows created/reused per cell, exact total).
 - Tune rates against the Phase 3 vertical slice, not before.

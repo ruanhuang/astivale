@@ -92,12 +92,19 @@ void Sim::tick() {
   if (tick_ % 3600 == 0) {
     const int64_t total_homes = homes();
     const int64_t capacity = total_homes > 0 ? total_homes * 3 : -1;
-    if (population() > 0)
+    if (population() > 0) {
       cohort_monthly_step(&cohorts_, seed_, tick_, kBirthPerMille,
                           kDeathPerMille, capacity);
+      // Aging between age bands (ADR 0005 slice 4), exact
+      // conservation; runs before migration/employment so
+      // participation sees the aged mix.
+      cohort_age_transition(&cohorts_, seed_, tick_);
+    }
     // External migration (plan 11.4), per district with real
     // per-district state (ADR 0004): utility delta = (U_d - 500)
-    // + employment-opportunity term, where U_d comes from
+    // + employment-opportunity term, where U_d is the
+    // resident-weighted average over income bands present
+    // (ADR 0005 slice 2b) of sum_k w_k(band) * s_k, s_k from
     // district needs s_k (plan 11.3): housing from the district
     // vacant share, food/health/education from district service
     // coverage vs district residents, other four needs neutral
@@ -147,11 +154,14 @@ void Sim::tick() {
                            : (delta > 500 ? 500
                                           : static_cast<int64_t>(delta));
       }
+      int64_t utility_milli =
+          district_utility_milli_resident_weighted(needs, cohorts_,
+                                                  d);
+      if (utility_milli < 0) utility_milli = 500;  // fail neutral
       const int64_t utility_delta =
           residents == 0 && d_homes > 0
               ? 250  // new district with homes attracts settlers
-              : (district_utility_milli(needs) - 500) +
-                    employment_milli;
+              : (utility_milli - 500) + employment_milli;
       external_migration(&cohorts_, seed_, tick_, d, vacant,
                          utility_delta,
                          /*base_out_per_mille=*/20,

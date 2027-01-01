@@ -70,3 +70,13 @@ local emulator.
   city still reads as a dense slab at orbit 1500/1050;
   skyline height exaggeration + lower camera (1150/620)
   written locally after this run, pending CI.
+- Run 53139608507 (6884289): ALL SUCCESS (ADR 0005 slices 1-2
+  cohort bands/snapshot v7/participation + square scene grid).
+  Logcat shell up pop=714 homes=1000 jobs=300 employed=300
+  income=450000 services=1000/1000/1000, districts
+  0:571/240/245/940 1:143/60/61/940 (unemployed now from
+  age-band participation), save self-check ok, renderer
+  ready (SwiftShader, not device evidence). Screenshot:
+  square grid fills frame at camera 1900/1100, foreground
+  roofs dominate, skyline unreadable; camera pulled to
+  3400/1600 locally after this run, pending CI screenshot.

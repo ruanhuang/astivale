@@ -13,7 +13,8 @@ homes/jobs/service capacity inside Sim, population and citywide
 totals derived, v1-v6 saves migrate; district commands,
 command log v2), save store on pinned SQLite 3.55.0
 fetched+hash-verified in CI, radix-heap traffic bench with
-identical flow checksum, per-district utility (needs s_k)
+identical flow checksum, per-district utility (needs s_k,
+resident-weighted per-income-band weights ADR 0005 slice 2b)
 external migration + wage income in the monthly step,
 docs/MIGRATION.md; commuting-aware employment, per-district
 summaries with unemployment; cohort age/income band columns

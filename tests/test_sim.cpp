@@ -344,28 +344,99 @@ int main() {
     bad.employed[0] = bad.residents[0] + 1;
     assert(!sim::external_migration(&bad, 7, 1, 0, 100, 0, 50, 500).applied);
     assert(bad.residents[0] == 100000);
-    // Immigrants split across the district's cohorts
-    // proportional to residents (3:1 here), exact total.
+    // Immigrants distribute over (age, income) cells (ADR
+    // 0005 slice 3): exact total, working-age heavy, no
+    // duplicate cell rows, other district untouched, repeated
+    // month reuses rows.
+    {
+      for (int64_t n : {0, 1, 7, 1000, 12345}) {
+        int64_t sum = 0;
+        for (int64_t v : sim::immigrant_distribution_shares(n))
+          sum += v;
+        assert(sum == (n > 0 ? n : 0));
+      }
+      auto sh = sim::immigrant_distribution_shares(10000);
+      int64_t age_tot[6] = {};
+      for (int a = 0; a < 6; ++a)
+        for (int i = 0; i < 5; ++i) age_tot[a] += sh[a * 5 + i];
+      assert(age_tot[0] == 1000 && age_tot[2] == 3500 &&
+             age_tot[5] == 500);
+    }
     sim::CohortTable split;
-    split.resize(3);
-    split.district = {0, 0, 1};
-    split.residents = {30000, 10000, 5000};
-    split.employed = {0, 0, 0};
-    split.income = {0, 0, 0};
+    split.resize(2);
+    split.district = {0, 1};
+    split.residents = {40000, 5000};
     auto r_sp = sim::external_migration(&split, 7, 3600, 0, 20000,
                                         1000, 0, 500);
     assert(r_sp.applied && r_sp.emigrants == 0 &&
            r_sp.immigrants > 8000);
-    const int64_t gain0 = split.residents[0] - 30000;
-    const int64_t gain1 = split.residents[1] - 10000;
-    assert(gain0 + gain1 == r_sp.immigrants);
-    assert(gain0 > 0 && gain1 > 0 && split.residents[2] == 5000);
-    int64_t ratio_err = 4 * gain0 - 3 * r_sp.immigrants;
-    if (ratio_err < 0) ratio_err = -ratio_err;
-    assert(ratio_err <= 4);  // largest-remainder exactness
+    assert(split.total_residents() == 45000 + r_sp.immigrants);
+    // District 1 row untouched (still index 1; new rows append).
+    assert(split.residents[1] == 5000);
+    // No duplicate (district, age, income) cell in district 0.
+    for (size_t i = 0; i < split.size(); ++i)
+      for (size_t j = i + 1; j < split.size(); ++j)
+        assert(!(split.district[i] == 0 && split.district[j] == 0 &&
+                 split.age_band[i] == split.age_band[j] &&
+                 split.income_band[i] == split.income_band[j]));
+    const size_t rows_after_first = split.size();
+    auto r_sp2 = sim::external_migration(&split, 7, 7200, 0, 20000,
+                                         1000, 0, 500);
+    assert(r_sp2.applied && r_sp2.immigrants > 0);
+    assert(split.size() == rows_after_first);  // rows reused
+    std::printf("immigrant cells rows=%zu in=%lld\n",
+                rows_after_first, (long long)r_sp.immigrants);
     std::printf("migration hi in=%lld out=%lld lo in=%lld out=%lld\n",
                 (long long)r_hi.immigrants, (long long)r_hi.emigrants,
                 (long long)r_lo.immigrants, (long long)r_lo.emigrants);
+  }
+  // Aging transition (ADR 0005 slice 4): exact conservation,
+  // band 5 absorbing, destination rows reused, deterministic,
+  // broken table fails closed.
+  {
+    sim::CohortTable t;
+    t.append_row(0, 0, 2);
+    t.append_row(0, 2, 2);
+    t.append_row(0, 5, 2);
+    t.append_row(1, 2, 4);
+    t.residents = {6000, 20400, 1000, 2040};
+    t.employed = {0, 10200, 50, 1020};
+    const int64_t before = t.total_residents();
+    auto r = sim::cohort_age_transition(&t, 42, 3600);
+    assert(r.applied && r.moved > 0 && t.invariants_hold());
+    assert(t.total_residents() == before);
+    int64_t employed_total = 0;
+    for (int64_t e : t.employed) employed_total += e;
+    assert(employed_total == 11270);
+    // Band 0 (width 60): ~100 of 6000 moved to a new band-1 row.
+    assert(t.residents[0] < 6000 && t.residents[0] > 5800);
+    bool found_band1 = false, found_band3 = false;
+    for (size_t i = 0; i < t.size(); ++i) {
+      if (t.district[i] == 0 && t.age_band[i] == 1 &&
+          t.income_band[i] == 2)
+        found_band1 = t.residents[i] > 0;
+      if (t.district[i] == 0 && t.age_band[i] == 3 &&
+          t.income_band[i] == 2)
+        found_band3 = t.residents[i] > 0;
+    }
+    assert(found_band1 && found_band3);
+    // Determinism + row reuse on a second month.
+    sim::CohortTable t2;
+    t2.append_row(0, 0, 2); t2.append_row(0, 2, 2);
+    t2.append_row(0, 5, 2); t2.append_row(1, 2, 4);
+    t2.residents = {6000, 20400, 1000, 2040};
+    t2.employed = {0, 10200, 50, 1020};
+    sim::cohort_age_transition(&t2, 42, 3600);
+    assert(t2.state_hash() == t.state_hash());
+    const size_t rows = t.size();
+    sim::cohort_age_transition(&t, 42, 7200);
+    assert(t.size() == rows && t.total_residents() == before);
+    t.age_band[0] = 9;
+    const int64_t snap = t.residents[0];
+    assert(!sim::cohort_age_transition(&t, 42, 10800).applied);
+    assert(t.residents[0] == snap);
+    std::printf("aging moved=%lld rows=%zu\n",
+                (long long)r.moved, rows);
   }
 
   // Sim monthly migration wiring: homes seed an empty city;
@@ -436,6 +507,62 @@ int main() {
     hi.health = 1000;
     assert(sim::district_utility_milli(hi) >
            sim::district_utility_milli(lo));
+  }
+  // Per-income-band utility weights (ADR 0005 slice 2b): every
+  // set sums to 1000, band 2 is the original set, low bands
+  // value housing/food over leisure/education vs high bands,
+  // invalid band neutral, resident-weighted average exact.
+  {
+    for (int32_t band = 0; band <= 4; ++band) {
+      int64_t sum = 0;
+      for (int64_t w : sim::utility_weights_for_income_band(band))
+        sum += w;
+      assert(sum == 1000);
+      sim::DistrictNeeds full{1000, 1000, 1000, 1000,
+                              1000, 1000, 1000, 1000};
+      assert(sim::district_utility_milli_for_income_band(
+                 full, band) == 1000);
+      sim::DistrictNeeds zero{0, 0, 0, 0, 0, 0, 0, 0};
+      assert(sim::district_utility_milli_for_income_band(
+                 zero, band) == 0);
+    }
+    sim::DistrictNeeds n;
+    assert(sim::district_utility_milli_for_income_band(n, 2) ==
+           sim::district_utility_milli(n));
+    assert(sim::district_utility_milli_for_income_band(n, 5) ==
+           500);
+    assert(sim::district_utility_milli_for_income_band(n, -1) ==
+           500);
+    // Housing-only district: low band happier than high band.
+    sim::DistrictNeeds housing_only{1000, 0, 0, 0, 0, 0, 0, 0};
+    assert(sim::district_utility_milli_for_income_band(
+               housing_only, 0) == 300);
+    assert(sim::district_utility_milli_for_income_band(
+               housing_only, 4) == 200);
+    // Leisure/education-only: high band happier.
+    sim::DistrictNeeds amenity{0, 0, 0, 1000, 1000, 0, 0, 1000};
+    assert(sim::district_utility_milli_for_income_band(
+               amenity, 4) >
+           sim::district_utility_milli_for_income_band(amenity, 0));
+    // Resident-weighted: 300 low + 100 high in district 0,
+    // other district ignored, empty district = middle band.
+    sim::CohortTable t;
+    t.append_row(0, 2, 0);
+    t.append_row(0, 2, 4);
+    t.append_row(1, 2, 4);
+    t.residents = {300, 100, 9999};
+    // (300*300 + 100*200) / 400 = 275 exactly.
+    assert(sim::district_utility_milli_resident_weighted(
+               housing_only, t, 0) == 275);
+    assert(sim::district_utility_milli_resident_weighted(
+               housing_only, t, 7) == 250);
+    assert(sim::district_utility_milli_resident_weighted(
+               housing_only, t, -1) == -1);
+    t.income_band[0] = 9;  // broken table fails closed
+    assert(sim::district_utility_milli_resident_weighted(
+               housing_only, t, 0) == -1);
+    std::printf("utility weights band0 housing=300 band4=200 "
+                "weighted=275\n");
   }
   // Per-district built state (ADR 0004): homes/jobs/services
   // honour the command district; only the district with homes
@@ -523,6 +650,32 @@ int main() {
     assert(u_half >= sim::district_utility_milli(bare) &&
            u_half <= sim::district_utility_milli(served));
   }
+  // Service quality tiers (derived HUD tier, utility unchanged):
+  // exact boundaries, surplus at 150%, empty/hostile clamps,
+  // worst-tier bottleneck in summaries.
+  {
+    assert(sim::service_quality_tier(0, 4000) == 0);
+    assert(sim::service_quality_tier(-5, 4000) == 0);
+    assert(sim::service_quality_tier(1999, 4000) == 1);
+    assert(sim::service_quality_tier(2000, 4000) == 2);
+    assert(sim::service_quality_tier(3999, 4000) == 2);
+    assert(sim::service_quality_tier(4000, 4000) == 3);
+    assert(sim::service_quality_tier(5999, 4000) == 3);
+    assert(sim::service_quality_tier(6000, 4000) == 4);
+    assert(sim::service_quality_tier(INT64_MAX, 4000) == 4);
+    assert(sim::service_quality_tier(100, 0) == 3);
+    assert(sim::service_quality_tier(0, 0) == 0);
+    sim::DistrictServices mixed{6000, 4000, 2000, 1000, 0, 4000,
+                                6000};
+    sim::DistrictServiceTiers tiers =
+        sim::service_tiers_of(mixed, 4000);
+    assert(tiers.food == 4 && tiers.health == 3 &&
+           tiers.education == 2 && tiers.leisure == 1 &&
+           tiers.safety == 0 && tiers.transport == 3 &&
+           tiers.environment == 4 && tiers.worst() == 0);
+    std::printf("service tiers worst=%lld food=%lld\n",
+                (long long)tiers.worst(), (long long)tiers.food);
+  }
   // Services wired into migration utility: identical cities,
   // the one with full food/health/education coverage attracts
   // strictly more residents over a year; deterministic.
@@ -598,6 +751,11 @@ int main() {
            sums[1].homes == 1000);
     // Empty serviced-by-vacancy district beats homeless one.
     assert(sums[1].utility_milli > sums[0].utility_milli);
+    // Service tiers in summary: 500 cap / 500 residents = full
+    // (3) for seeded services, none (0) for the rest.
+    assert(sums[0].service_tiers.food == 3 &&
+           sums[0].service_tiers.leisure == 0 &&
+           sums[0].service_tiers.worst() == 0);
     sim::DistrictTable broken;
     broken.district.push_back(-1);
     assert(sim::district_summaries(city.cohorts(), broken).empty());
