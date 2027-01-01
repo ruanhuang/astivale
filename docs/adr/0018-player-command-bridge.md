@@ -14,7 +14,12 @@ instead of the latest generation. Pending CI/emulator
 verification on next push. Slice 3 core also written
 locally: tool_palette.hpp (18 entries VI/EN labels,
 amount steps, district bounds, apply counters; host +
-ASan tests pass); Kotlin palette rendering still to do.
+ASan tests pass); Kotlin palette rendering written locally 2027-01-02
+(bottom bar: prev/next tool, district cycle, amount step,
+Apply with OK/REJECTED feedback, speed pause/1x/2x/4x;
+entries mirror tool_palette.hpp ids/defaults, verified by
+script; VI/EN by locale) plus treasury in the live HUD
+overlay. Pending CI/emulator verification on next push.
 The sim has 26 command types but no player-facing path to
 them: the shell only shows stats. A playable vertical
 slice needs touch tools -> commands without UI code ever

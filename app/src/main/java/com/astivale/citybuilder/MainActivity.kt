@@ -8,8 +8,11 @@ import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import android.view.Gravity
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.Locale
 import com.google.androidgamesdk.GameActivity
 
 /**
@@ -48,6 +51,52 @@ class MainActivity : GameActivity() {
     private var instanceChoice: Int = 12000
     private val handler = Handler(Looper.getMainLooper())
     private var statsView: TextView? = null
+    // ADR 0018 slice 3: touch palette mirroring the native
+    // tool_palette.hpp entries (tool ids = PlayerTool enum).
+    // Kotlin only renders + forwards; native validates.
+    private data class PaletteEntry(val tool: Int, val en: String,
+        val vi: String, val defaultAmount: Long)
+    private val palette = listOf(
+        PaletteEntry(1, "Homes", "Nhà ở", 100),
+        PaletteEntry(2, "Jobs", "Việc làm", 50),
+        PaletteEntry(3, "Food", "Thực phẩm", 100),
+        PaletteEntry(4, "Health", "Y tế", 50),
+        PaletteEntry(5, "Education", "Giáo dục", 50),
+        PaletteEntry(6, "Leisure", "Giải trí", 50),
+        PaletteEntry(7, "Safety", "An toàn", 50),
+        PaletteEntry(8, "Transport", "Giao thông", 50),
+        PaletteEntry(9, "Green", "Cây xanh", 50),
+        PaletteEntry(10, "Power", "Điện", 100),
+        PaletteEntry(11, "Water", "Nước", 100),
+        PaletteEntry(12, "Transit", "Xe buýt", 50),
+        PaletteEntry(13, "Demolish homes", "Phá nhà ở", 10),
+        PaletteEntry(14, "Demolish jobs", "Phá việc làm", 10),
+        PaletteEntry(15, "Zone homes", "Quy hoạch nhà ở", 1000),
+        PaletteEntry(16, "Zone jobs", "Quy hoạch việc làm", 500),
+        PaletteEntry(17, "Zone civic", "Quy hoạch công ích", 2000),
+        PaletteEntry(20, "Maintain services", "Bảo trì dịch vụ", 700)
+    )
+    private val amountSteps = longArrayOf(10, 50, 100, 500, 1000)
+    private var paletteIndex = 0
+    private var paletteDistrict = 0
+    private var paletteStep = 2
+    private var speedChoice = 1
+    // Policy panel (ADR 0018 slice 3 follow-up): tax tools
+    // 18/19 stay off the build palette; rates cycle fixed
+    // steps, native validates ranges fail-closed.
+    private val incomeTaxSteps = longArrayOf(0, 50, 100, 150, 200, 300)
+    private val propertyTaxSteps = longArrayOf(0, 500, 1000, 2000, 5000)
+    private var incomeTaxStep = 2
+    private var propertyTaxStep = 2
+    private var paletteFeedback = ""
+    private fun paletteAmount(): Long =
+        maxOf(1L, palette[paletteIndex].defaultAmount *
+            amountSteps[paletteStep] / 100)
+    private fun paletteLabel(): String {
+        val e = palette[paletteIndex]
+        val name = if (Locale.getDefault().language == "vi") e.vi else e.en
+        return "$name x${paletteAmount()} @D$paletteDistrict"
+    }
     private val statsTick = object : Runnable {
         override fun run() {
             // On-screen stats: the device gate evidence is Nam's
@@ -55,7 +104,8 @@ class MainActivity : GameActivity() {
             val severe = if (thermalStatus >= 3) " (SEVERE+)" else ""
             statsView?.text = safeGetStats() +
                 "\nthermal=" + thermalStatus + severe +
-                "\ntap overlay: 12k/16k/20k"
+                "\ntap overlay: 12k/16k/20k" +
+                if (paletteFeedback.isEmpty()) "" else "\n" + paletteFeedback
             handler.postDelayed(this, 1000)
         }
     }
@@ -147,12 +197,124 @@ class MainActivity : GameActivity() {
                 Gravity.TOP or Gravity.START
             )
         )
+        paletteIndex = savedInstanceState?.getInt("palette", 0)
+            ?.coerceIn(0, palette.size - 1) ?: 0
+        paletteDistrict = savedInstanceState?.getInt("district", 0)
+            ?.coerceIn(0, 3) ?: 0
+        paletteStep = savedInstanceState?.getInt("step", 2)
+            ?.coerceIn(0, amountSteps.size - 1) ?: 2
+        buildPaletteBar()
         handler.post(statsTick)
+    }
+
+    private fun buildPaletteBar() {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(0xB0000000.toInt())
+        }
+        fun btn(label: () -> String, action: () -> Unit): Button {
+            val b = Button(this).apply {
+                textSize = 13f
+                setOnClickListener { action(); (parent as? LinearLayout)?.let { refreshPalette(it) } }
+            }
+            b.tag = label
+            return b
+        }
+        bar.addView(btn({ "<" }) {
+            paletteIndex = (paletteIndex + palette.size - 1) % palette.size
+        })
+        bar.addView(btn({ paletteLabel() }) {
+            paletteIndex = (paletteIndex + 1) % palette.size
+        })
+        bar.addView(btn({ "D$paletteDistrict" }) {
+            paletteDistrict = (paletteDistrict + 1) % 4
+        })
+        bar.addView(btn({ "x${amountSteps[paletteStep]}" }) {
+            paletteStep = (paletteStep + 1) % amountSteps.size
+        })
+        bar.addView(btn({
+            if (Locale.getDefault().language == "vi") "Áp dụng" else "Apply"
+        }) { applyPalette() })
+        bar.addView(btn({ if (speedChoice == 0) "||" else "${speedChoice}x" }) {
+            speedChoice = when (speedChoice) { 1 -> 2; 2 -> 4; 4 -> 0; else -> 1 }
+            if (loadError == null) try {
+                nativeSetSpeed(speedChoice)
+            } catch (t: Throwable) { Log.e(TAG, "native speed failed", t) }
+        })
+        val policy = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        policy.addView(btn({
+            val v = incomeTaxSteps[incomeTaxStep]
+            if (Locale.getDefault().language == "vi")
+                "Thuế TN ${v / 10}%" else "Income tax ${v / 10}%"
+        }) {
+            incomeTaxStep = (incomeTaxStep + 1) % incomeTaxSteps.size
+            applyPolicy(18, incomeTaxSteps[incomeTaxStep])
+        })
+        policy.addView(btn({
+            val v = propertyTaxSteps[propertyTaxStep]
+            if (Locale.getDefault().language == "vi")
+                "Thuế nhà ${v / 1000.0}" else "Property tax ${v / 1000.0}"
+        }) {
+            propertyTaxStep = (propertyTaxStep + 1) % propertyTaxSteps.size
+            applyPolicy(19, propertyTaxSteps[propertyTaxStep])
+        })
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        column.addView(policy)
+        column.addView(bar)
+        refreshPalette(bar)
+        refreshPalette(policy)
+        addContentView(column, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.START))
+    }
+
+    private fun refreshPalette(bar: LinearLayout) {
+        for (i in 0 until bar.childCount) {
+            val b = bar.getChildAt(i) as? Button ?: continue
+            @Suppress("UNCHECKED_CAST")
+            b.text = (b.tag as? () -> String)?.invoke() ?: b.text
+        }
+    }
+
+    private fun applyPalette() {
+        val e = palette[paletteIndex]
+        val amount = paletteAmount()
+        var accepted = false
+        if (loadError == null) try {
+            accepted = nativePlayerTool(e.tool, paletteDistrict, amount)
+        } catch (t: Throwable) {
+            Log.e(TAG, "native palette tool failed", t)
+        }
+        paletteFeedback = if (accepted) "OK ${paletteLabel()}"
+            else "REJECTED ${paletteLabel()}"
+        Log.i(TAG, "astivale palette apply tool=${e.tool} " +
+            "district=$paletteDistrict amount=$amount accepted=$accepted")
+    }
+
+    private fun applyPolicy(tool: Int, amount: Long) {
+        var accepted = false
+        if (loadError == null) try {
+            accepted = nativePlayerTool(tool, 0, amount)
+        } catch (t: Throwable) {
+            Log.e(TAG, "native policy tool failed", t)
+        }
+        paletteFeedback = if (accepted) "OK policy tool=$tool amount=$amount"
+            else "REJECTED policy tool=$tool amount=$amount"
+        Log.i(TAG, "astivale palette policy tool=$tool " +
+            "amount=$amount accepted=$accepted")
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("instances", instanceChoice)
+        outState.putInt("palette", paletteIndex)
+        outState.putInt("district", paletteDistrict)
+        outState.putInt("step", paletteStep)
     }
 
     override fun onDestroy() {

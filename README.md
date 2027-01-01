@@ -31,8 +31,10 @@ production at workplace district, consumption at home,
 snapshot v16, shortage drags food need/utility, surplus trade
 nearest-first, ADR 0017 slices 1-4), player tool -> command
 bridge with fail-closed validation + bounded staging queue
-+ game clock (ADR 0018 slices 1-2/4 core; live-loop/JNI
-shell wiring written locally, pending CI),
++ game clock + live sim loop with monthly saves (ADR 0018
+slices 1-2/4, emulator-verified: scripted tool accepted,
+applied at tick 7201, live ticks advance; Kotlin touch
+palette + treasury HUD written locally, pending CI),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with

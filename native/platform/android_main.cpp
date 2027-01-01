@@ -42,6 +42,7 @@ std::atomic<uint32_t> g_speed{1};
 std::atomic<bool> g_thermal_severe{false};
 std::atomic<int64_t> g_live_tick{0};
 std::atomic<int64_t> g_live_population{0};
+std::atomic<int64_t> g_live_treasury{0};
 std::atomic<int64_t> g_applied_tools{0};
 
 // Defensive startup probe of the real save path (SQLite WAL store
@@ -319,6 +320,7 @@ extern "C" void android_main(struct android_app* app) {
   int64_t live_generation = next_generation;
   g_live_tick.store(static_cast<int64_t>(sim.tick_count()));
   g_live_population.store(sim.population());
+  g_live_treasury.store(sim.treasury());
 
   Shell shell;
   g_renderer.store(&shell.renderer);
@@ -363,6 +365,7 @@ extern "C" void android_main(struct android_app* app) {
         g_live_tick.store(
             static_cast<int64_t>(sim.tick_count()));
         g_live_population.store(sim.population());
+        g_live_treasury.store(sim.treasury());
         if (ticks_since_log >= 300) {
           ticks_since_log = 0;
           LOGI("astivale live tick=%lld pop=%lld treasury=%lld "
@@ -446,7 +449,7 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
     std::snprintf(buf, sizeof(buf),
                   "Astivale P3 v0.0.3 instances=%u frames=%llu\n"
                   "frame ms p50=%.1f p95=%.1f p99=%.1f save=%s\n"
-                  "tick=%lld pop=%lld speed=%u tools=%lld\n%s",
+                  "tick=%lld pop=%lld treasury=%lld speed=%u tools=%lld\n%s",
                   f.instances,
                   static_cast<unsigned long long>(f.total_frames),
                   static_cast<double>(f.p50_ms),
@@ -458,6 +461,8 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
                   static_cast<long long>(g_live_tick.load()),
                   static_cast<long long>(
                       g_live_population.load()),
+                  static_cast<long long>(
+                      g_live_treasury.load()),
                   g_speed.load(),
                   static_cast<long long>(
                       g_applied_tools.load()),
