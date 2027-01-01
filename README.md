@@ -8,7 +8,7 @@ fixed-point, command log per tick) and platform-independent.
 
 Status: Phase 0 prototypes mostly written; Phase 1 foundations
 started (log ring, headless runner, command-log/snapshot/save
-codecs with corruption tests (snapshot v15: cohorts with age/income bands + per-district
+codecs with corruption tests (snapshot v16: cohorts with age/income bands + per-district
 homes/jobs/service capacity inside Sim, population and citywide
 totals derived, v1-v7 saves migrate; district commands,
 command log v2), save store on pinned SQLite 3.55.0
@@ -17,16 +17,18 @@ identical flow checksum, per-district utility (needs s_k,
 resident-weighted per-income-band weights ADR 0005 slice 2b)
 external migration + wage income in the monthly step,
 docs/MIGRATION.md; district geography (spiral cells,
-snapshot v15, ADR 0013 slices 1-3 distance-ordered
+snapshot v16, ADR 0013 slices 1-3 distance-ordered
 commuting + centrality land value), shell city
 persistence (city.db load-or-found + generation write +
 bounded generations, ADR 0014 slices 1-3), traffic
 congestion (commuter matrix, per-district congestion vs
 transport capacity, commute penalty in utility/migration,
 ADR 0015 slices 1-3), transit capacity state (mode split, crowding,
-command 26, snapshot v15, road congestion after split +
-crowding penalty in utility/migration, ADR 0016 slices
-1-3),
+command 26, snapshot v16, road congestion after split +
+crowding penalty in utility/migration + fare revenue,
+ADR 0016 slices 1-4), goods supply (per-district stock,
+production at workplace district, consumption at home,
+snapshot v16, shortage drags food need/utility, ADR 0017 slices 1-3),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with
@@ -34,11 +36,11 @@ participation, immigrant distribution, aging and age-band
 demography (births into band 0, mortality concentrated in
 band 5, health/education coverage modulates birth/death
 rates per district, docs/DEMOGRAPHY.md; ADR 0005 slices 1-5,
-snapshot v15 with treasury + income/property-tax policy,
+snapshot v16 with treasury + income/property-tax policy,
 construction costs with founding treasury, ADR 0007;
 service condition + maintenance, ADR 0006;
 construction queue wired into Sim with milli-progress
-pacing, snapshot v15 AVCQ persistence and cancel command,
+pacing, snapshot v16 AVCQ persistence and cancel command,
 ADR 0008 slices 1-3; land-use zoning commands/ceilings/development,
 ADR 0009 slices 1-2, docs/ZONING.md); instanced-city
 scene with avenue gaps, skewed floor-quantised heights,

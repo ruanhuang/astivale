@@ -444,7 +444,9 @@ void Sim::tick() {
           housing_serviced, d_services, residents, employed_d,
           row < districts_.size() ? districts_.condition_of(row)
                                   : DistrictCondition{},
-          austerity, d_homes, d_jobs);
+          austerity, d_homes, d_jobs,
+          row < districts_.size() ? districts_.goods_stock[row]
+                                  : -1);
       int64_t employment_milli = -500;
       if (residents > 0) {
         __int128 ratio = static_cast<__int128>(d_jobs) * 1000 /
@@ -691,6 +693,34 @@ void Sim::tick() {
       // Wage income follows employment (placeholder 1500
       // units/worker/month until sector wages land, plan 11.4).
       assign_income(&cohorts_, int64_t{1500} << core::Fixed::kFracBits);
+    }
+    // Goods (ADR 0017 slice 2): production at the workplace
+    // district (local hires + commuters in), consumption by
+    // residents at home; stock is district-local, no trade
+    // yet, no utility effect until slice 3. Runs after
+    // employment so filled jobs are this month's.
+    {
+      const auto flows = commuter_flows(cohorts_, districts_);
+      const auto totals = district_totals(cohorts_);
+      for (size_t i = 0; i < districts_.size(); ++i) {
+        const int32_t d = districts_.district[i];
+        int64_t residents = 0, commuters_in = 0;
+        for (const auto& t : totals)
+          if (t.district == d) residents = t.residents;
+        for (const auto& f : flows)
+          if (f.district == d) commuters_in = f.commuters_in;
+        const int64_t eligible =
+            cohort_eligible_workers(cohorts_, d);
+        const int64_t local_hires =
+            districts_.jobs[i] < eligible ? districts_.jobs[i]
+                                          : eligible;
+        districts_.goods_stock[i] =
+            goods_month(districts_.goods_stock[i],
+                        goods_produced_milli(local_hires +
+                                             commuters_in),
+                        goods_demand_milli(residents))
+                .stock_after;
+      }
     }
     // City budget (ADR 0007 slice 2): tax on this month's wage
     // income minus upkeep of built capacity, after income

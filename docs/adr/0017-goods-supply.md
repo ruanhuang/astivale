@@ -1,10 +1,13 @@
 # ADR 0017: Goods supply (design)
 
-Status: slice 1 pure core implemented locally
-2027-01-02 (goods.hpp: produced 2000 milli/worker,
-demand 1000 milli/resident [GT], exact inventory
-accounting + shortage_milli, stock cap; property grid
-in test_sim; pending CI with ADR 0016 slices 3-4).
+Status: slices 1-2 implemented; slice 1 CI-green
+2027-01-02 with ADR 0016 slices 3-4 (host + emulator;
+android job red only on Maven 429), slices 2-3 local
+(goods_stock column, monthly workplace production /
+home consumption, snapshot v16 AVDT v7, summary cover
+shortage + shell log field; slice 3 shortage halves
+delivered food need in summary + migration utility,
+A/B util 576/538 pop12 1815/1746; pending CI).
 Master plan 13.2-13.3 wants production/consumption with
 ~16 goods, Leontief output, damped prices and inter-
 district trade. That is too much for one slice; the
@@ -25,7 +28,7 @@ Design (slices, each with acceptance tests):
   employed_in_district * output_per_worker [GT],
   demand = residents * goods_per_resident [GT], both
   integer per-mille rates so small districts still move.
-- Slice 2 (state): goods_stock column in DistrictTable,
+- Slice 2 (state, done locally): goods_stock column in DistrictTable,
   monthly step after employment (production from local
   employed, consumption from residents), snapshot v16
   (AVDT row grows; v15-and-older migrate stock = 0
@@ -35,7 +38,7 @@ Design (slices, each with acceptance tests):
   Decide here: stock is district-local (no trade yet),
   founding stock 0 (first month shortage is real and
   visible in the log, not hidden by a grant).
-- Slice 3 (utility wiring): shortage lowers the food
+- Slice 3 (utility wiring, done locally): shortage lowers the food
   need (or a goods term in utility) resident-weighted
   like ADR 0015/0016 penalties; A/B twin (same homes/
   jobs, jobs local vs remote with no local production)

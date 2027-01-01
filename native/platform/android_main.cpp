@@ -247,7 +247,7 @@ extern "C" void android_main(struct android_app* app) {
        static_cast<long long>(sim.water_capacity()),
        static_cast<unsigned long long>(sim.state_hash()));
   // Per-district evidence line for the emulator smoke logcat:
-  // id:residents/employed/unemployed/utility_milli/worst_tier/dependency_per_mille/worst_staffing/worst_effective_tier/worst_condition/queued_units/pollution_milli/land_value_milli@grid_x,grid_y/congestion_milli/transit_crowding_milli.
+  // id:residents/employed/unemployed/utility_milli/worst_tier/dependency_per_mille/worst_staffing/worst_effective_tier/worst_condition/queued_units/pollution_milli/land_value_milli@grid_x,grid_y/congestion_milli/transit_crowding_milli/goods_shortage_milli.
   {
     std::string line = "astivale districts:";
     char buf[128];
@@ -257,7 +257,7 @@ extern "C" void android_main(struct android_app* app) {
                  sim.treasury()),
              &sim.construction_queue())) {
       std::snprintf(buf, sizeof(buf),
-                    " %d:%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld@%d,%d/%lld/%lld",
+                    " %d:%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld@%d,%d/%lld/%lld/%lld",
                     d.district,
                     static_cast<long long>(d.residents),
                     static_cast<long long>(d.employed),
@@ -275,7 +275,9 @@ extern "C" void android_main(struct android_app* app) {
                     d.grid_x, d.grid_y,
                     static_cast<long long>(d.congestion_milli),
                     static_cast<long long>(
-                        d.transit_crowding_milli));
+                        d.transit_crowding_milli),
+                    static_cast<long long>(
+                        d.goods_shortage_milli));
       line += buf;
     }
     LOGI("%s", line.c_str());

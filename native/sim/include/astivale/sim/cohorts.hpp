@@ -10,6 +10,7 @@
 #include "astivale/sim/geography.hpp"
 #include "astivale/sim/congestion.hpp"
 #include "astivale/sim/transit.hpp"
+#include "astivale/sim/goods.hpp"
 #include "astivale/sim/construction.hpp"
 #include "astivale/sim/land_value.hpp"
 #include "astivale/sim/pollution.hpp"
@@ -880,6 +881,7 @@ struct DistrictTable {
   std::vector<int64_t> power_capacity;  // ADR 0010 slice 2
   std::vector<int64_t> water_capacity;
   std::vector<int64_t> transit_capacity;  // ADR 0016 slice 2
+  std::vector<int64_t> goods_stock;  // ADR 0017 slice 2, milli
   std::vector<int32_t> grid_x;  // ADR 0013 slice 1: cell
   std::vector<int32_t> grid_y;  // position, spiral-assigned
 
@@ -897,6 +899,7 @@ struct DistrictTable {
         power_capacity.size() != size() ||
         water_capacity.size() != size() ||
         transit_capacity.size() != size() ||
+        goods_stock.size() != size() ||
         grid_x.size() != size() || grid_y.size() != size())
       return false;
     for (size_t i = 0; i < size(); ++i) {
@@ -905,7 +908,8 @@ struct DistrictTable {
           education_capacity[i] < 0 || leisure_capacity[i] < 0 ||
           safety_capacity[i] < 0 || transport_capacity[i] < 0 ||
           green_capacity[i] < 0 || power_capacity[i] < 0 ||
-          water_capacity[i] < 0 || transit_capacity[i] < 0)
+          water_capacity[i] < 0 || transit_capacity[i] < 0 ||
+          goods_stock[i] < 0 || goods_stock[i] > kGoodsStockCap)
         return false;
       for (int64_t c : condition[i].v)
         if (c < 0 || c > 1000) return false;
@@ -942,6 +946,7 @@ struct DistrictTable {
     power_capacity.push_back(0);
     water_capacity.push_back(0);
     transit_capacity.push_back(0);
+    goods_stock.push_back(0);
     grid_x.push_back(cell.x);
     grid_y.push_back(cell.y);
     return size() - 1;
@@ -982,7 +987,11 @@ struct DistrictTable {
   DistrictCondition condition_of(size_t i) const {
     return condition[i];
   }
-  uint64_t state_hash() const { return hash_impl(5); }
+  uint64_t state_hash() const { return hash_impl(6); }
+  // Pre-goods table hash (snapshot v15 / AVDT v6).
+  uint64_t state_hash_pre_goods() const {
+    return hash_impl(5);
+  }
   // Pre-transit table hash (snapshot v14 / AVDT v5).
   uint64_t state_hash_pre_transit() const {
     return hash_impl(4);
@@ -1006,7 +1015,8 @@ struct DistrictTable {
 
  private:
   // mode 0=v5, 1=all capacities, 2=+condition, 3=+utilities,
-  // 4=+grid position (ADR 0013), 5=+transit (ADR 0016).
+  // 4=+grid position (ADR 0013), 5=+transit (ADR 0016),
+  // 6=+goods stock (ADR 0017).
   uint64_t hash_impl(int mode) const {
     std::vector<size_t> order(size());
     for (size_t i = 0; i < size(); ++i) order[i] = i;
@@ -1048,6 +1058,9 @@ struct DistrictTable {
       if (mode >= 5)
         h = core::hash_mix(
             h, static_cast<uint64_t>(transit_capacity[i]));
+      if (mode >= 6)
+        h = core::hash_mix(
+            h, static_cast<uint64_t>(goods_stock[i]));
     }
     return h;
   }
@@ -1078,11 +1091,17 @@ inline DistrictNeeds needs_from_services_staffed(
     int64_t residents, int64_t employed_pool,
     const DistrictCondition& condition = {},
     int64_t austerity_milli = 1000, int64_t homes = 0,
-    int64_t jobs = 0) {
+    int64_t jobs = 0, int64_t goods_stock = -1) {
   const DistrictStaffing st = service_staffing_of(s, employed_pool);
   DistrictNeeds n;
   n.housing = housing_milli;
   n.food = effective_coverage_milli(s.food_capacity, residents, st.food, condition.v[0], austerity_milli);
+  // ADR 0017 slice 3: goods shortage drags delivered food.
+  // goods_stock < 0 means "not modelled" (legacy callers).
+  if (goods_stock >= 0)
+    n.food = food_need_with_goods_milli(
+        n.food, goods_cover_shortage_milli(goods_stock,
+                                           residents));
   n.health =
       effective_coverage_milli(s.health_capacity, residents, st.health, condition.v[1], austerity_milli);
   n.education = effective_coverage_milli(s.education_capacity,
@@ -1165,6 +1184,12 @@ struct DistrictSummary {
   int64_t transit_capacity = 0;
   int64_t transit_riders = 0;
   int64_t transit_crowding_milli = 0;
+  // ADR 0017 slice 2: goods stock (milli) + derived cover
+  // shortage: share of one month's demand the current stock
+  // cannot cover [0,1000]; 0 when no residents. No utility
+  // effect yet (slice 3).
+  int64_t goods_stock = 0;
+  int64_t goods_shortage_milli = 0;
 };
 // ADR 0013 slice 2: employment access from a home cell:
 // every district's jobs discounted by commute distance
@@ -1357,6 +1382,7 @@ inline std::vector<DistrictSummary> district_summaries(
     it->power_capacity = districts.power_capacity[i];
     it->water_capacity = districts.water_capacity[i];
     it->transit_capacity = districts.transit_capacity[i];
+    it->goods_stock = districts.goods_stock[i];
     it->grid_x = districts.grid_x[i];
     it->grid_y = districts.grid_y[i];
   }
@@ -1383,6 +1409,8 @@ inline std::vector<DistrictSummary> district_summaries(
     d.unemployed = d.eligible_workers > d.employed
                        ? d.eligible_workers - d.employed
                        : 0;
+    d.goods_shortage_milli =
+        goods_cover_shortage_milli(d.goods_stock, d.residents);
     const int64_t capacity = d.homes * 3;
     const int64_t vacant =
         capacity > d.residents ? capacity - d.residents : 0;
@@ -1429,7 +1457,8 @@ inline std::vector<DistrictSummary> district_summaries(
     }
     const DistrictNeeds needs = needs_from_services_staffed(
         housing_serviced, d.services, d.residents, d.employed,
-        d.condition, austerity_milli, d.homes, d.jobs);
+        d.condition, austerity_milli, d.homes, d.jobs,
+        d.goods_stock);
     d.environment_milli = needs.environment;
     d.pollution_milli =
         pollution_reading(d.homes, d.jobs,

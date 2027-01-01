@@ -35,6 +35,30 @@ inline int64_t goods_demand_milli(int64_t residents) {
                             : static_cast<int64_t>(v);
 }
 
+// Cover shortage: share of one month's demand the current
+// stock cannot cover [0,1000]; 0 with no demand. Derived
+// reading for summary/utility (ADR 0017 slices 2-3).
+inline int64_t goods_cover_shortage_milli(int64_t stock,
+                                          int64_t residents) {
+  const int64_t demand = goods_demand_milli(residents);
+  if (demand <= 0 || stock >= demand) return 0;
+  const int64_t s = stock < 0 ? 0 : stock;
+  return static_cast<int64_t>(
+      static_cast<__int128>(demand - s) * 1000 / demand);
+}
+// Food need after goods shortage (ADR 0017 slice 3): full
+// shortage halves the delivered food need [GT], no shortage
+// leaves it; hostile inputs clamp.
+inline int64_t food_need_with_goods_milli(int64_t food_milli,
+                                          int64_t shortage_milli) {
+  const int64_t f = food_milli < 0 ? 0
+                    : (food_milli > 1000 ? 1000 : food_milli);
+  const int64_t sh = shortage_milli < 0 ? 0
+                     : (shortage_milli > 1000 ? 1000
+                                              : shortage_milli);
+  return f * (1000 - sh / 2) / 1000;
+}
+
 struct GoodsMonth {
   int64_t stock_after = 0;
   int64_t consumed = 0;

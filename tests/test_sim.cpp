@@ -2633,25 +2633,27 @@ int main() {
 
   // ADR 0016 slice 2: transit state, command, snapshot.
   {
-    // District payload v6 round-trips transit; legacy v5
-    // payload decodes with transit 0 (migration), corrupt
-    // v6 fails closed.
+    // District payload v7 round-trips transit+goods; legacy
+    // v5 payload decodes with transit 0 (migration), corrupt
+    // v7 fails closed.
     sim::DistrictTable dt;
     dt.append_row(0);
     dt.homes[0] = 100;
     dt.transit_capacity[0] = 777;
+    dt.goods_stock[0] = 424242;
     auto enc6 = sim::encode_district_snapshot(dt);
-    assert(!enc6.empty() && enc6[4] == 6);
+    assert(!enc6.empty() && enc6[4] == 7);
     sim::DistrictTable back;
     assert(sim::decode_district_snapshot(
         enc6.data(), enc6.size(), &back));
-    assert(back.transit_capacity[0] == 777);
+    assert(back.transit_capacity[0] == 777 &&
+           back.goods_stock[0] == 424242);
     auto enc5 = sim::encode_district_snapshot_v5(dt);
     assert(!enc5.empty() && enc5[4] == 5);
     assert(sim::decode_district_snapshot(
         enc5.data(), enc5.size(), &back));
     assert(back.transit_capacity[0] == 0 &&
-           back.homes[0] == 100);
+           back.goods_stock[0] == 0 && back.homes[0] == 100);
     enc6[20] ^= 0xFF;
     assert(!sim::decode_district_snapshot(
         enc6.data(), enc6.size(), &back));
@@ -2860,6 +2862,117 @@ int main() {
       }
     }
     std::printf("goods core ok surplus=1200/1000 shortage=500\n");
+  }
+
+  // ADR 0017 slice 2: goods stock state. Production at the
+  // workplace district, consumption at home; remote-jobs
+  // twin starves at home while stock piles at the jobs
+  // district. No utility effect yet.
+  {
+    auto city = [](bool local_jobs) {
+      sim::CohortTable cohorts;
+      cohorts.append_row(0);
+      cohorts.residents[0] = 500;
+      sim::DistrictTable dt;
+      dt.append_row(0);
+      dt.homes[0] = 1000;
+      dt.food_capacity[0] = 3000;
+      dt.health_capacity[0] = 3000;
+      dt.education_capacity[0] = 3000;
+      dt.leisure_capacity[0] = 3000;
+      dt.safety_capacity[0] = 3000;
+      dt.transport_capacity[0] = 3000;
+      dt.green_capacity[0] = 3000;
+      dt.power_capacity[0] = 3000;
+      dt.water_capacity[0] = 3000;
+      if (local_jobs) dt.jobs[0] = 600;
+      dt.append_row(1);
+      if (!local_jobs) dt.jobs[1] = 600;
+      dt.power_capacity[1] = 3000;
+      dt.water_capacity[1] = 3000;
+      return sim::Sim::restore(11, 0, cohorts, dt, 0, 100,
+                               1000, sim::ConstructionQueue{},
+                               sim::ZoningTable{});
+    };
+    sim::Sim local = city(true);
+    sim::Sim remote = city(false);
+    for (int i = 0; i < 3600; ++i) {
+      local.tick();
+      remote.tick();
+    }
+    const auto ls = sim::district_summaries(local.cohorts(),
+                                            local.districts());
+    const auto rs = sim::district_summaries(remote.cohorts(),
+                                            remote.districts());
+    std::printf("goods slice2 local stock=%lld short=%lld "
+                "remote home stock=%lld short=%lld jobs "
+                "stock=%lld\n",
+                (long long)ls[0].goods_stock,
+                (long long)ls[0].goods_shortage_milli,
+                (long long)rs[0].goods_stock,
+                (long long)rs[0].goods_shortage_milli,
+                (long long)rs[1].goods_stock);
+    assert(ls[0].goods_stock > 0);
+    assert(rs[0].goods_stock == 0 &&
+           rs[0].goods_shortage_milli == 1000);
+    assert(rs[1].goods_stock > 0);
+    assert(local.districts().invariants_hold() &&
+           remote.districts().invariants_hold());
+  }
+
+  // ADR 0017 slice 3: goods shortage drags food need /
+  // utility / migration. Exact: food 1000 at full shortage
+  // -> 500, at half shortage -> 750. A/B twin identical
+  // except preset stock: supplied utility higher at once
+  // and population higher after 12 months.
+  {
+    assert(sim::food_need_with_goods_milli(1000, 1000) == 500);
+    assert(sim::food_need_with_goods_milli(1000, 500) == 750);
+    assert(sim::food_need_with_goods_milli(1000, 0) == 1000);
+    assert(sim::goods_cover_shortage_milli(0, 500) == 1000);
+    assert(sim::goods_cover_shortage_milli(250000, 500) == 500);
+    assert(sim::goods_cover_shortage_milli(0, 0) == 0);
+    auto city = [](int64_t stock) {
+      sim::CohortTable cohorts;
+      cohorts.append_row(0);
+      cohorts.residents[0] = 500;
+      sim::DistrictTable dt;
+      dt.append_row(0);
+      dt.homes[0] = 1000;
+      dt.jobs[0] = 600;
+      dt.food_capacity[0] = 3000;
+      dt.health_capacity[0] = 3000;
+      dt.education_capacity[0] = 3000;
+      dt.leisure_capacity[0] = 3000;
+      dt.safety_capacity[0] = 3000;
+      dt.transport_capacity[0] = 3000;
+      dt.green_capacity[0] = 3000;
+      dt.power_capacity[0] = 3000;
+      dt.water_capacity[0] = 3000;
+      dt.goods_stock[0] = stock;
+      return sim::Sim::restore(11, 0, cohorts, dt, 0, 100,
+                               1000, sim::ConstructionQueue{},
+                               sim::ZoningTable{});
+    };
+    sim::Sim supplied = city(20000000);
+    sim::Sim starved = city(0);
+    const auto ss = sim::district_summaries(supplied.cohorts(),
+                                            supplied.districts());
+    const auto ts = sim::district_summaries(starved.cohorts(),
+                                            starved.districts());
+    assert(ss[0].goods_shortage_milli == 0 &&
+           ts[0].goods_shortage_milli == 1000);
+    assert(ss[0].utility_milli > ts[0].utility_milli);
+    for (int i = 0; i < 3600 * 12; ++i) {
+      supplied.tick();
+      starved.tick();
+    }
+    std::printf("goods slice3 util=%lld/%lld pop12=%lld/%lld\n",
+                (long long)ss[0].utility_milli,
+                (long long)ts[0].utility_milli,
+                (long long)supplied.population(),
+                (long long)starved.population());
+    assert(supplied.population() > starved.population());
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

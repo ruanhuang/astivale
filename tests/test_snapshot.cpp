@@ -13,7 +13,7 @@ int main() {
   for (int i = 0; i < 10000; ++i) sim.tick();
   Snapshot snap = snapshot_of(sim, 42);
   auto bytes = encode_snapshot(snap);
-  assert(bytes.size() > 136 && bytes[4] == 15);  // v15 + payloads
+  assert(bytes.size() > 136 && bytes[4] == 16);  // v16 + payloads
   assert(snap.treasury == sim.treasury() &&
          snap.income_tax_per_mille == 100 &&
          snap.property_tax_milli_per_home == 1000);
@@ -168,6 +168,38 @@ int main() {
     v13[128] ^= 0xFF;
     assert(!decode_snapshot(v13.data(), v13.size(), &mig13));
   }
+  // v15/v14 migration fixtures: AVDT v6 (no goods stock,
+  // migrates 0) / AVDT v5 (no transit, migrates 0); corrupt
+  // old hash fails closed.
+  for (int ver = 15; ver >= 14; --ver) {
+    uint32_t cc = 0;
+    for (int i = 3; i >= 0; --i)
+      cc = (cc << 8) | bytes[136 + 8 + i];
+    const size_t clen = 16 + static_cast<size_t>(cc) * 36 + 8;
+    std::vector<uint8_t> old(bytes.begin(), bytes.begin() + 136);
+    old.insert(old.end(), bytes.begin() + 136,
+               bytes.begin() + 136 + clen);
+    auto dt = ver == 15
+                  ? encode_district_snapshot_v6(snap.districts)
+                  : encode_district_snapshot_v5(snap.districts);
+    old.insert(old.end(), dt.begin(), dt.end());
+    auto q = encode_construction_snapshot(snap.construction);
+    old.insert(old.end(), q.begin(), q.end());
+    auto z = encode_zoning_snapshot(snap.zoning);
+    old.insert(old.end(), z.begin(), z.end());
+    const uint64_t h = ver == 15 ? snapshot_hash_v15(snap)
+                                 : snapshot_hash_v14(snap);
+    for (int i = 0; i < 8; ++i)
+      old[128 + i] = static_cast<uint8_t>(h >> (8 * i));
+    old[4] = static_cast<uint8_t>(ver);
+    Snapshot mig;
+    assert(decode_snapshot(old.data(), old.size(), &mig));
+    assert(mig.districts.goods_stock[0] == 0);
+    if (ver == 14) assert(mig.districts.transit_capacity[0] == 0);
+    assert(mig.state_hash == snapshot_hash(mig));
+    old[128] ^= 0xFF;
+    assert(!decode_snapshot(old.data(), old.size(), &mig));
+  }
   // v9/v8/v7 migration fixtures: AVCS payload from the v11 bytes
   // plus a legacy AVDT v2 district payload; condition migrates
   // to 1000, v7 also treasury 0 / tax 100. Corrupt old hash
@@ -259,7 +291,7 @@ int main() {
     assert(migv2.jobs == 0 && migv2.state_hash == mig.state_hash);
     auto v3 = encode_snapshot(migv2);
     Snapshot migv3;
-    assert(!v3.empty() && v3[4] == 15);
+    assert(!v3.empty() && v3[4] == 16);
     assert(decode_snapshot(v3.data(), v3.size(), &migv3));
     assert(migv3.state_hash == mig.state_hash);
     // v3 migration: hand-built v3 bytes (jobs, no services, v3
@@ -303,7 +335,7 @@ int main() {
            migv4.districts.education_capacity[0] == 150);
     auto v6 = encode_snapshot(migv4);
     Snapshot migv6;
-    assert(!v6.empty() && v6[4] == 15);
+    assert(!v6.empty() && v6[4] == 16);
     assert(decode_snapshot(v6.data(), v6.size(), &migv6));
     assert(migv6.state_hash == migv4.state_hash);
     // v5 migration: hand-built v5 bytes (80-byte header, AVDT

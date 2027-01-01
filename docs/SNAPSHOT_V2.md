@@ -192,3 +192,13 @@ transit = 0 after verifying their own hash, then re-hash
 under v15. AVDT version is pinned by snapshot version
 (v15 -> v6, v14 -> v5, v13 -> v4, v9-v12 -> v3,
 v6-v8 -> v2, v5 -> v1). Corrupt old hashes fail closed.
+
+## Addendum: snapshot v16
+
+v16 district rows grow to AVDT v7 (172 B) with i64
+goods_stock milli (ADR 0017 slice 2); v15 and older
+migrate stock = 0 after verifying their own hash, then
+re-hash under v16. AVDT version is pinned by snapshot
+version (v16 -> v7, v15 -> v6, v14 -> v5, v13 -> v4,
+v9-v12 -> v3, v6-v8 -> v2, v5 -> v1). Corrupt old
+hashes fail closed.
