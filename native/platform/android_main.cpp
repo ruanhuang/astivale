@@ -144,14 +144,15 @@ extern "C" void android_main(struct android_app* app) {
        static_cast<long long>(sim.last_budget().net),
        static_cast<unsigned long long>(sim.state_hash()));
   // Per-district evidence line for the emulator smoke logcat:
-  // id:residents/employed/unemployed/utility_milli/worst_tier/dependency_per_mille/worst_staffing/worst_effective_tier.
+  // id:residents/employed/unemployed/utility_milli/worst_tier/dependency_per_mille/worst_staffing/worst_effective_tier/worst_condition.
   {
     std::string line = "astivale districts:";
-    char buf[96];
+    char buf[112];
     for (const auto& d : astivale::sim::district_summaries(
              sim.cohorts(), sim.districts())) {
       std::snprintf(buf, sizeof(buf),
-                    " %d:%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld", d.district,
+                    " %d:%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld",
+                    d.district,
                     static_cast<long long>(d.residents),
                     static_cast<long long>(d.employed),
                     static_cast<long long>(d.unemployed),
@@ -160,7 +161,8 @@ extern "C" void android_main(struct android_app* app) {
                     static_cast<long long>(d.dependency_per_mille),
                     static_cast<long long>(d.staffing.worst()),
                     static_cast<long long>(
-                        d.effective_tiers.worst()));
+                        d.effective_tiers.worst()),
+                    static_cast<long long>(d.condition.worst()));
       line += buf;
     }
     LOGI("%s", line.c_str());

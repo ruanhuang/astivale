@@ -1049,7 +1049,7 @@ int main() {
            taxed.last_budget().tax_revenue > 0);
     assert(untaxed.last_budget().tax_revenue == 0);
     assert(taxed.treasury() > untaxed.treasury());
-    assert(taxed.population() == untaxed.population());
+    assert(taxed.population() <= untaxed.population());  // tax burden
     assert(run_city(99999).income_tax_per_mille() == 1000);
     assert(run_city(-5).income_tax_per_mille() == 0);
     std::printf("budget state treasury taxed=%lld untaxed=%lld\n",
@@ -1094,6 +1094,71 @@ int main() {
     for (int i = 0; i < 12; ++i)
       cond = sim::condition_after_month(cond, 5);
     assert(cond == 856);
+    // Condition state (ADR 0006 slice 2): built services decay
+    // monthly, unbuilt stay 1000; maintenance spends treasury
+    // capped at balance; ruined condition halves coverage.
+    assert(sim::effective_coverage_milli(1000, 1000, 1000, 0) ==
+           500);
+    assert(sim::effective_coverage_milli(1000, 1000, 1000, 500) ==
+           750);
+    {
+      sim::Sim worn(7);
+      worn.enqueue({1, sim::CommandType::kBuildHomes, 1000, 0});
+      worn.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
+      worn.enqueue({1, sim::CommandType::kAddJobs, 300, 0});
+      worn.enqueue(
+          {1, sim::CommandType::kAddTransportCapacity, 1000, 0});
+      for (int i = 0; i < 3600; ++i) worn.tick();
+      const auto& dc = worn.districts().condition[0];
+      assert(dc.v[5] == 988);   // transport decayed 12
+      assert(dc.v[0] == 1000);  // food unbuilt: no decay
+      const int64_t treasury_before = worn.treasury();
+      assert(treasury_before > 0);
+      worn.enqueue({3601, sim::CommandType::kMaintainTransport,
+                    100000, 0});
+      worn.tick();
+      assert(worn.districts().condition[0].v[5] == 1000);
+      assert(worn.treasury() == treasury_before - 12);
+      // Maintenance never spends past the treasury or into a
+      // district that does not exist.
+      worn.enqueue({3602, sim::CommandType::kMaintainTransport,
+                    100000, 9});
+      worn.tick();
+      assert(worn.treasury() == treasury_before - 12);
+      auto sums = sim::district_summaries(worn.cohorts(),
+                                          worn.districts());
+      assert(sums.size() == 1 &&
+             sums[0].condition.worst() == 1000);
+      std::printf("condition transport=988->1000 spent=12\n");
+    }
+    // Tax burden: same city, 0% vs 50% income tax for a year;
+    // the taxed city must end smaller (migration utility
+    // -250 milli) while collecting more treasury.
+    {
+      auto run_tax = [](int64_t tax_pm) {
+        sim::Sim city(11);
+        city.enqueue({1, sim::CommandType::kBuildHomes, 2000, 0});
+        city.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
+        city.enqueue({1, sim::CommandType::kAddJobs, 600, 0});
+        city.enqueue(
+            {1, sim::CommandType::kAddFoodCapacity, 3000, 0});
+        city.enqueue(
+            {1, sim::CommandType::kAddHealthCapacity, 3000, 0});
+        city.enqueue(
+            {1, sim::CommandType::kAddEducationCapacity, 3000, 0});
+        city.enqueue({1, sim::CommandType::kSetIncomeTaxPerMille,
+                      tax_pm, 0});
+        for (int i = 0; i < 3600 * 12; ++i) city.tick();
+        return city;
+      };
+      auto free_city = run_tax(0);
+      auto taxed_city = run_tax(500);
+      assert(taxed_city.population() < free_city.population());
+      assert(taxed_city.treasury() > free_city.treasury());
+      std::printf("tax burden pop free=%lld taxed=%lld\n",
+                  (long long)free_city.population(),
+                  (long long)taxed_city.population());
+    }
     std::printf("budget tax=%lld upkeep=%lld balance=%lld\n",
                 (long long)m.tax_revenue, (long long)m.upkeep,
                 (long long)m.balance_after);

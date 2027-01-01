@@ -12,16 +12,23 @@ Monthly step, after wage income assignment:
   deficit, reported openly, never hidden. Upkeep is due
   even with no residents (it is charged on what is built).
 - State: treasury + tax policy live in Sim, are covered by
-  the state hash, and persist in snapshot v8 (v7 and older
+  the state hash, and persist in snapshot v9 (v7 and older
   migrate treasury 0, tax 100). The shell log line carries
   `treasury= tax_pm= budget_net=`; headless prints
   `treasury= tax_pm=`.
-- Not yet: tax burden in utility (disposable income),
-  property/business/consumption taxes, loans/interest,
-  construction costs, maintenance spending (ADR 0006
-  slice 2, pure condition core in `sim/condition.hpp`).
+- Tax burden: migration utility drops by
+  `income_tax_per_mille / 2` milliunits [GT] (disposable
+  income); the empty-district settler bonus is exempt.
+  Host A/B, same city 12 months: 0% tax pop 2452 vs 50%
+  tax pop 1836, taxed treasury higher.
+- Maintenance spending: commands 12-18 restore service
+  condition from the treasury, capped at max(treasury, 0)
+  (ADR 0006 slice 2).
+- Not yet: property/business/consumption taxes,
+  loans/interest, construction costs.
 
 Host evidence (placeholder rates, not balance tuning):
 taxed city (100 per mille) treasury 131100 after 3 months
-vs untaxed -3900 at identical population; headless seed 42
-/ 100k ticks treasury 4973250, pop 2929.
+vs untaxed -3900; headless seed 42 / 100k ticks treasury
+4972950, pop 2854, hash a71b82253d62a809 (condition decay +
+tax burden re-baseline, local, CI pending).

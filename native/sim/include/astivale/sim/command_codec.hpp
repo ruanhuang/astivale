@@ -84,7 +84,8 @@ inline bool decode_command_log(const uint8_t* data, size_t size,
         type != static_cast<uint32_t>(CommandType::kAddTransportCapacity) &&
         type != static_cast<uint32_t>(CommandType::kAddGreenCapacity) &&
         type != static_cast<uint32_t>(
-                    CommandType::kSetIncomeTaxPerMille))
+                    CommandType::kSetIncomeTaxPerMille) &&
+        !(type >= 12 && type <= 18))  // maintenance commands
       return false;
     Command c;
     c.tick = get_u64(off);

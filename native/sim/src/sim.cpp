@@ -31,6 +31,41 @@ void Sim::tick() {
             c.amount < 0 ? 0 : (c.amount > 1000 ? 1000 : c.amount);
         break;
       }
+      case CommandType::kMaintainFood:
+      case CommandType::kMaintainHealth:
+      case CommandType::kMaintainEducation:
+      case CommandType::kMaintainLeisure:
+      case CommandType::kMaintainSafety:
+      case CommandType::kMaintainTransport:
+      case CommandType::kMaintainGreen: {
+        // Maintenance spends from the treasury, capped at
+        // max(treasury, 0): upkeep alone may drive a deficit
+        // (ADR 0006 slice 2). Unknown district / non-positive
+        // budget creates and spends nothing.
+        if (c.district < 0 || c.amount <= 0) break;
+        const size_t idx = districts_.find(c.district);
+        if (idx == districts_.size()) break;
+        const int svc =
+            static_cast<int>(c.type) -
+            static_cast<int>(CommandType::kMaintainFood);
+        const DistrictServices built = districts_.services_of(idx);
+        const int64_t caps[7] = {
+            built.food_capacity, built.health_capacity,
+            built.education_capacity, built.leisure_capacity,
+            built.safety_capacity, built.transport_capacity,
+            built.green_capacity};
+        const int64_t budget =
+            c.amount < (treasury_ > 0 ? treasury_ : 0)
+                ? c.amount
+                : (treasury_ > 0 ? treasury_ : 0);
+        const MaintenanceResult r = apply_maintenance(
+            districts_.condition[idx].v[svc], caps[svc], budget);
+        if (r.applied) {
+          districts_.condition[idx].v[svc] = r.condition_after;
+          treasury_ -= r.spent;
+        }
+        break;
+      }
       case CommandType::kAddResidents: {
         // Residents join the first cohort of the target district;
         // a new district appends one cohort (append order is
@@ -96,6 +131,21 @@ void Sim::tick() {
   // Monthly demographic step over cohorts, housing-capped. Integer
   // only; seed/tick-keyed stochastic rounding (cohorts.hpp).
   if (tick_ % 3600 == 0) {
+    // Service condition decay (ADR 0006 slice 2): built
+    // services wear monthly before needs/demography read
+    // effective coverage; unbuilt services stay as-built.
+    for (size_t i = 0; i < districts_.size(); ++i) {
+      const DistrictServices built = districts_.services_of(i);
+      const int64_t caps[7] = {
+          built.food_capacity, built.health_capacity,
+          built.education_capacity, built.leisure_capacity,
+          built.safety_capacity, built.transport_capacity,
+          built.green_capacity};
+      for (int svc = 0; svc < 7; ++svc)
+        if (caps[svc] > 0)
+          districts_.condition[i].v[svc] = condition_after_month(
+              districts_.condition[i].v[svc], svc);
+    }
     const int64_t total_homes = homes();
     const int64_t capacity = total_homes > 0 ? total_homes * 3 : -1;
     if (population() > 0) {
@@ -111,15 +161,19 @@ void Sim::tick() {
                                     : DistrictServices{};
         const DistrictStaffing staffing =
             service_staffing_of(svc, t.employed);
+        const DistrictCondition cond =
+            row < districts_.size() ? districts_.condition_of(row)
+                                    : DistrictCondition{};
         rates.push_back(
             {t.district,
              demographic_multipliers_for(
                  effective_coverage_milli(svc.health_capacity,
                                           t.residents,
-                                          staffing.health),
+                                          staffing.health, cond.v[1]),
                  effective_coverage_milli(svc.education_capacity,
                                           t.residents,
-                                          staffing.education))});
+                                          staffing.education,
+                                          cond.v[2]))});
       }
       cohort_monthly_step(&cohorts_, seed_, tick_, kBirthPerMille,
                           kDeathPerMille, capacity, &rates);
@@ -179,7 +233,9 @@ void Sim::tick() {
       // month's assignment; ADR 0006 slice 1), never feeds
       // back into this month's employment step.
       const DistrictNeeds needs = needs_from_services_staffed(
-          housing_milli, d_services, residents, employed_d);
+          housing_milli, d_services, residents, employed_d,
+          row < districts_.size() ? districts_.condition_of(row)
+                                  : DistrictCondition{});
       int64_t employment_milli = -500;
       if (residents > 0) {
         __int128 ratio = static_cast<__int128>(d_jobs) * 1000 /
@@ -193,10 +249,17 @@ void Sim::tick() {
           district_utility_milli_resident_weighted(needs, cohorts_,
                                                   d);
       if (utility_milli < 0) utility_milli = 500;  // fail neutral
+      // Tax burden (ADR 0007 follow-up): disposable income
+      // falls with the income-tax rate, so migration utility
+      // drops by tax_per_mille / 2 milliunits [GT] (10% tax
+      // = -50, 100% = -500). Settler bonus for an empty
+      // district is exempt: nobody there pays tax yet.
+      const int64_t tax_burden_milli = income_tax_per_mille_ / 2;
       const int64_t utility_delta =
           residents == 0 && d_homes > 0
               ? 250  // new district with homes attracts settlers
-              : (utility_milli - 500) + employment_milli;
+              : (utility_milli - 500) + employment_milli -
+                    tax_burden_milli;
       external_migration(&cohorts_, seed_, tick_, d, vacant,
                          utility_delta,
                          /*base_out_per_mille=*/20,

@@ -134,3 +134,15 @@ which now covers both. v7 and older decode with treasury 0
 and tax 100 per mille after verifying their own hash, then
 re-hash under v8; corrupt old hashes fail closed. Treasury
 outside +/-4e12 or tax outside [0, 1000] fails closed.
+
+## Addendum: snapshot v9 (service condition, ADR 0006 slice 2)
+
+Snapshot v9 keeps the 128-byte v8 header and appends an AVDT
+v3 district payload: rows grow from 76 to 132 bytes with 7 x
+i64 condition milliunits (food/health/education/leisure/
+safety/transport/green, each 0..1000, covered by the district
+table hash and the state hash). v8 and older decode with
+condition=1000 after verifying their pre-condition hashes and
+re-hash under v9; corrupt old hashes fail closed. AVDT
+version is pinned by snapshot version (v9 -> v3, v6-v8 -> v2,
+v5 -> v1).

@@ -13,7 +13,7 @@ int main() {
   for (int i = 0; i < 10000; ++i) sim.tick();
   Snapshot snap = snapshot_of(sim, 42);
   auto bytes = encode_snapshot(snap);
-  assert(bytes.size() > 128 && bytes[4] == 8);  // v8 + payloads
+  assert(bytes.size() > 128 && bytes[4] == 9);  // v9 + payloads
   assert(snap.treasury == sim.treasury() &&
          snap.income_tax_per_mille == 100);
   Snapshot back;
@@ -50,15 +50,37 @@ int main() {
   assert(restored.state_hash() == sim.state_hash());
   assert(restored.population() == sim.population());
   assert(restored.treasury() == sim.treasury());
-  // v7 migration fixture: strip treasury+tax from the v8
-  // header, pin the v7 hash; decodes with treasury 0, tax 100
-  // and re-hashes under v8. Corrupt v7 hash fails closed.
+  // v8/v7 migration fixtures: AVCS payload from the v9 bytes
+  // plus a legacy AVDT v2 district payload; condition migrates
+  // to 1000, v7 also treasury 0 / tax 100. Corrupt old hash
+  // fails closed.
   {
+    uint32_t ccount = 0;
+    for (int i = 3; i >= 0; --i)
+      ccount = (ccount << 8) | bytes[128 + 8 + i];
+    const size_t clen = 16 + static_cast<size_t>(ccount) * 36 + 8;
+    auto dt2 = encode_district_snapshot_v2(snap.districts);
+    std::vector<uint8_t> v8(bytes.begin(), bytes.begin() + 120);
+    const uint64_t h8 = snapshot_hash_v8(snap);
+    for (int i = 0; i < 8; ++i)
+      v8.push_back(static_cast<uint8_t>(h8 >> (8 * i)));
+    v8.insert(v8.end(), bytes.begin() + 128,
+              bytes.begin() + 128 + clen);
+    v8.insert(v8.end(), dt2.begin(), dt2.end());
+    v8[4] = 8;
+    Snapshot mig8;
+    assert(decode_snapshot(v8.data(), v8.size(), &mig8));
+    assert(mig8.districts.condition[0].worst() == 1000);
+    assert(mig8.state_hash == snapshot_hash(mig8));
+    v8[120] ^= 0xFF;
+    assert(!decode_snapshot(v8.data(), v8.size(), &mig8));
     std::vector<uint8_t> v7(bytes.begin(), bytes.begin() + 104);
     const uint64_t h7 = snapshot_hash_v7(snap);
     for (int i = 0; i < 8; ++i)
       v7.push_back(static_cast<uint8_t>(h7 >> (8 * i)));
-    v7.insert(v7.end(), bytes.begin() + 128, bytes.end());
+    v7.insert(v7.end(), bytes.begin() + 128,
+              bytes.begin() + 128 + clen);
+    v7.insert(v7.end(), dt2.begin(), dt2.end());
     v7[4] = 7;
     Snapshot mig7;
     assert(decode_snapshot(v7.data(), v7.size(), &mig7));
@@ -102,7 +124,7 @@ int main() {
     assert(migv2.jobs == 0 && migv2.state_hash == mig.state_hash);
     auto v3 = encode_snapshot(migv2);
     Snapshot migv3;
-    assert(!v3.empty() && v3[4] == 8);
+    assert(!v3.empty() && v3[4] == 9);
     assert(decode_snapshot(v3.data(), v3.size(), &migv3));
     assert(migv3.state_hash == mig.state_hash);
     // v3 migration: hand-built v3 bytes (jobs, no services, v3
@@ -146,7 +168,7 @@ int main() {
            migv4.districts.education_capacity[0] == 150);
     auto v6 = encode_snapshot(migv4);
     Snapshot migv6;
-    assert(!v6.empty() && v6[4] == 8);
+    assert(!v6.empty() && v6[4] == 9);
     assert(decode_snapshot(v6.data(), v6.size(), &migv6));
     assert(migv6.state_hash == migv4.state_hash);
     // v5 migration: hand-built v5 bytes (80-byte header, AVDT
@@ -204,7 +226,7 @@ int main() {
       put64f(0); put64f(0); put64f(0); put64f(0);
       put64f(snapshot_hash_v6(v6snap));
       v6b.insert(v6b.end(), payload.begin(), payload.end());
-      auto dt2 = encode_district_snapshot(v6snap.districts);
+      auto dt2 = encode_district_snapshot_v2(v6snap.districts);
       v6b.insert(v6b.end(), dt2.begin(), dt2.end());
       Snapshot migv6b;
       assert(decode_snapshot(v6b.data(), v6b.size(), &migv6b));

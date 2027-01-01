@@ -17,15 +17,21 @@ int main() {
       {8100, CommandType::kAddJobs, 400, 5},
       {8100, CommandType::kAddFoodCapacity, 700, 5},
       {8200, CommandType::kSetIncomeTaxPerMille, 150, 0},
+      {8300, CommandType::kMaintainTransport, 5000, 5},
+      {8400, CommandType::kMaintainGreen, 250, 0},
   };
   auto bytes = encode_command_log(42, cmds);
-  assert(bytes.size() == 24 + 12 * 24);  // v2 records
+  assert(bytes.size() == 24 + 14 * 24);  // v2 records
   uint64_t seed = 0;
   std::vector<Command> back;
   assert(decode_command_log(bytes.data(), bytes.size(), &seed, &back));
-  assert(seed == 42 && back.size() == 12);
+  assert(seed == 42 && back.size() == 14);
   assert(back[11].type == CommandType::kSetIncomeTaxPerMille &&
          back[11].amount == 150);
+  assert(back[12].type == CommandType::kMaintainTransport &&
+         back[12].amount == 5000 && back[12].district == 5);
+  assert(back[13].type == CommandType::kMaintainGreen &&
+         back[13].amount == 250);
   assert(back[3].type == CommandType::kAddJobs && back[3].amount == 300);
   assert(back[4].district == 5 && back[4].amount == 250);
   assert(back[5].type == CommandType::kAddFoodCapacity &&

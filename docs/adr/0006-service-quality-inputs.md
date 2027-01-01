@@ -5,7 +5,11 @@ staffing wired into utility/migration + DistrictSummary +
 shell log; host ctest 21/21, A/B utility unstaffed 366 vs
 staffed 566 at equal capacity, headless seed 42 pop 2931
 hash 39f46392c9b54f83; CI/emulator pending next push).
-Slice 2 still design only. Service quality tiers
+Slice 2 condition state implemented locally 2027-01-01
+(per-district condition, monthly decay of built services,
+maintenance commands 12-18 capped at treasury, effective
+coverage x condition factor, snapshot v9 / AVDT v3 with
+v8-and-older migration; CI/emulator pending next push). Service quality tiers
 (0 none / 1 strained / 2 basic / 3 full / 4 surplus) are
 derived from capacity vs residents and shown in
 DistrictSummary + shell log, but deliberately do not feed
@@ -45,9 +49,8 @@ deterministic and integer-only like the rest of the sim.
   state), decaying monthly by a per-service rate [GT] and
   restored by maintenance commands (types 12-18, one per
   service, amount = money budget, district honoured)
-  spending from the city treasury (ADR 0007 slice 2) --
-  slice 2 waits until the budget state is CI-verified.
-  Pure decay/factor/maintenance math already lives in
+  spending from the city treasury (ADR 0007 slice 2).
+  Pure decay/factor/maintenance math lives in
   `sim/condition.hpp` with exact tests. Monthly order:
   decay first, then maintenance commands already applied
   at their tick, effective coverage multiplies by

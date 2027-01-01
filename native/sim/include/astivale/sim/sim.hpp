@@ -24,6 +24,15 @@ enum class CommandType : uint32_t {
   // Citywide income-tax policy (ADR 0007 slice 2): amount is
   // the new rate in per mille, clamped to [0, 1000].
   kSetIncomeTaxPerMille = 11,
+  // Maintenance (ADR 0006 slice 2): amount = money budget,
+  // district honoured, spend capped at max(treasury, 0).
+  kMaintainFood = 12,
+  kMaintainHealth = 13,
+  kMaintainEducation = 14,
+  kMaintainLeisure = 15,
+  kMaintainSafety = 16,
+  kMaintainTransport = 17,
+  kMaintainGreen = 18,
 };
 
 struct Command {
