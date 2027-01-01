@@ -50,6 +50,44 @@ int main() {
   cohorts.residents[1] += 1;
   assert(cohorts.state_hash() != ch);
 
+  // Cohort monthly step: deterministic, exact accounting, I1-I3.
+  auto make_cohorts = [] {
+    sim::CohortTable t;
+    t.resize(4);
+    t.district = {0, 0, 1, 1};
+    t.residents = {10000, 333, 0, 77777};
+    t.employed = {4500, 100, 0, 30000};
+    return t;
+  };
+  {
+    auto t1 = make_cohorts();
+    auto t2 = make_cohorts();
+    int64_t before = t1.total_residents();
+    auto r1 = sim::cohort_monthly_step(&t1, 42, 3600, 12, 8);
+    auto r2 = sim::cohort_monthly_step(&t2, 42, 3600, 12, 8);
+    assert(r1.applied && r2.applied);
+    assert(r1.births == r2.births && r1.deaths == r2.deaths);
+    assert(t1.state_hash() == t2.state_hash());
+    assert(t1.total_residents() == before + r1.births - r1.deaths);
+    assert(t1.invariants_hold());
+    assert(r1.births > 0 && r1.deaths > 0);
+    // A year of steps stays invariant-clean and accounted.
+    for (uint64_t m = 1; m <= 12; ++m) {
+      int64_t b = t1.total_residents();
+      auto r = sim::cohort_monthly_step(&t1, 42, 3600 * (m + 1), 12, 8);
+      assert(r.applied && t1.invariants_hold());
+      assert(t1.total_residents() == b + r.births - r.deaths);
+    }
+    // Hostile rates clamp; broken table fails closed untouched.
+    auto t3 = make_cohorts();
+    auto r3 = sim::cohort_monthly_step(&t3, 1, 1, INT64_MAX, -5);
+    assert(r3.applied && t3.invariants_hold() && r3.deaths == 0);
+    t3.employed[0] = t3.residents[0] + 1;
+    uint64_t broken_hash = t3.state_hash();
+    auto r4 = sim::cohort_monthly_step(&t3, 1, 2, 12, 8);
+    assert(!r4.applied && t3.state_hash() == broken_hash);
+  }
+
   // Hostile amounts clamp, never negative/overflow (deterministic).
   sim::Sim hostile(1);
   hostile.enqueue({1, sim::CommandType::kAddResidents, -500});

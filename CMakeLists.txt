@@ -145,7 +145,9 @@ else()
     target_include_directories(astivale_sqlite PUBLIC third_party/sqlite)
     target_compile_definitions(astivale_sqlite PRIVATE
       SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION
-      SQLITE_DEFAULT_WAL_SYNCHRONOUS=FULL)
+      # Numeric: 2 == FULL (the FULL token is pragma syntax only;
+      # as a compile macro it is an undeclared identifier).
+      SQLITE_DEFAULT_WAL_SYNCHRONOUS=2)
     add_executable(astivale_save_sqlite_tests tests/test_save_sqlite.cpp)
     target_include_directories(astivale_save_sqlite_tests PRIVATE
       native/save/include)

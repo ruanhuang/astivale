@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include "astivale/core/apportion.hpp"
 #include "astivale/core/fixed.hpp"
 
 namespace astivale::sim {
@@ -57,5 +58,69 @@ struct CohortTable {
     return h;
   }
 };
+
+// Monthly demographic step (Phase 1): births and deaths per cohort
+// from per-mille rates via stochastic rounding keyed by
+// (seed, tick, cohort, process), so the result is identical on
+// every device/thread count and replayable from the command log.
+// Accounting is exact: total_after == total_before + births -
+// deaths. Employed scales down proportionally when a cohort
+// shrinks (never above residents, invariant I3); newborns are not
+// employed. Rates clamp to [0, 1000] per mille; counts clamp to
+// [0, kMaxCohortResidents]. A table failing invariants is left
+// untouched and reports zero (fail closed, never "repair" silently).
+struct CohortStepResult {
+  int64_t births = 0;
+  int64_t deaths = 0;
+  bool applied = false;
+};
+inline constexpr int64_t kMaxCohortResidents = int64_t{4'000'000'000'000LL};
+
+inline CohortStepResult cohort_monthly_step(CohortTable* table,
+                                            uint64_t seed, uint64_t tick,
+                                            int64_t birth_per_mille,
+                                            int64_t death_per_mille) {
+  CohortStepResult out;
+  if (!table || !table->invariants_hold()) return out;
+  auto clamp_rate = [](int64_t r) {
+    return r < 0 ? int64_t{0} : (r > 1000 ? int64_t{1000} : r);
+  };
+  const int64_t birth_rate = clamp_rate(birth_per_mille);
+  const int64_t death_rate = clamp_rate(death_per_mille);
+  for (size_t i = 0; i < table->size(); ++i) {
+    const int64_t before = table->residents[i];
+    if (before == 0) continue;
+    auto expected = [&](int64_t rate) {
+      __int128 raw = static_cast<__int128>(before) * rate;
+      raw = (raw << core::Fixed::kFracBits) / 1000;
+      if (raw > INT64_MAX) raw = INT64_MAX;
+      return core::Fixed::from_raw(static_cast<int64_t>(raw));
+    };
+    const uint64_t key_base = tick * 0x100000001B3ull +
+                              static_cast<uint64_t>(i) * 2;
+    int64_t births = core::stochastic_round(
+        expected(birth_rate), core::rng_next(seed, key_base));
+    int64_t deaths = core::stochastic_round(
+        expected(death_rate), core::rng_next(seed, key_base + 1));
+    if (deaths > before + births) deaths = before + births;
+    __int128 after128 = static_cast<__int128>(before) + births - deaths;
+    int64_t after = after128 > kMaxCohortResidents
+                        ? kMaxCohortResidents
+                        : static_cast<int64_t>(after128);
+    // Keep exact accounting even when the cap bites: excess births
+    // are not counted as born.
+    births = after - before + deaths;
+    if (after < before && before > 0) {
+      __int128 emp = static_cast<__int128>(table->employed[i]) * after;
+      table->employed[i] = static_cast<int64_t>(emp / before);
+    }
+    if (table->employed[i] > after) table->employed[i] = after;
+    table->residents[i] = after;
+    out.births += births;
+    out.deaths += deaths;
+  }
+  out.applied = table->invariants_hold();
+  return out;
+}
 
 }  // namespace astivale::sim
