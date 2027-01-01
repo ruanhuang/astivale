@@ -37,6 +37,7 @@ class MainActivity : GameActivity() {
     private external fun nativePickDistrict(ndcX: Float, ndcY: Float, aspect: Float): Int
     private external fun nativePickCell(ndcX: Float, ndcY: Float, aspect: Float): Long
     private external fun nativeCanPlace(tool: Int, district: Int, cellX: Int, cellZ: Int): Boolean
+    private external fun nativeSetPreview(tool: Int, district: Int, cellX: Int, cellZ: Int)
     private external fun nativeDistrictInfo(district: Int): String
     private external fun nativeObjectiveLine(): String
     private external fun nativeObjectiveToast(): Int
@@ -276,6 +277,16 @@ class MainActivity : GameActivity() {
         handler.post(statsTick)
     }
 
+    // Preview ghost clear, safe when the native lib failed
+    // to load (palette buttons are not in a try/catch).
+    private fun clearPreview() {
+        if (loadError == null) try {
+            nativeSetPreview(0, 0, 0, 0)
+        } catch (t: Throwable) {
+            Log.e(TAG, "native preview clear failed", t)
+        }
+    }
+
     private fun buildPaletteBar() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -291,9 +302,11 @@ class MainActivity : GameActivity() {
         }
         bar.addView(btn({ "<" }) {
             paletteIndex = (paletteIndex + palette.size - 1) % palette.size
+            clearPreview()
         })
         bar.addView(btn({ paletteLabel() }) {
             paletteIndex = (paletteIndex + 1) % palette.size
+            clearPreview()
         })
         bar.addView(btn({ "D$paletteDistrict" }) {
             paletteDistrict = (paletteDistrict + 1) % 4
@@ -482,6 +495,9 @@ class MainActivity : GameActivity() {
                                 // authority if the snapshot
                                 // lagged. Demolish tools
                                 // 13/14 skip preview.
+                                if (entry.tool in 1..12)
+                                    nativeSetPreview(
+                                        entry.tool, d, cx, cz)
                                 if (entry.tool in 1..12 &&
                                     !nativeCanPlace(
                                         entry.tool, d, cx, cz)) {
@@ -491,6 +507,11 @@ class MainActivity : GameActivity() {
                                 } else {
                                 val ok = nativePlayerTool(
                                     entry.tool, d, amount, cx, cz)
+                                // Commit accepted: reserved
+                                // ghost replaces preview.
+                                // Blocked/rejected keeps the
+                                // preview ghost visible.
+                                if (ok) nativeSetPreview(0, 0, 0, 0)
                                 paletteFeedback = if (ok)
                                     "OK ${paletteLabel()} @$cx,$cz"
                                 else "REJECTED ${paletteLabel()} @$cx,$cz"

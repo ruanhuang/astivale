@@ -92,8 +92,11 @@ CI): render::make_preview_scene projects the tapped
 footprint rect as 2-floor instances (above 1-floor queued
 ghosts), amber seed when can_place_tool, red seed
 0xfffffffe when blocked, clipped at the district edge,
-empty for unknown tool/district. Shell wiring queued:
-JNI tap state -> sim loop rebuilds preview on change ->
-renderer merges preview after placement instances ->
-Kotlin sets it on tap pick and clears on commit/tool
-change. Advisory only, Sim stays the authority.
+empty for unknown tool/district. Shell wiring (local
+2027-01-02, unverified until CI): JNI nativeSetPreview
+tap state with a change counter -> sim/render loop
+rebuilds merged placement+preview instances on grid-hash
+or preview change (also while paused) -> Kotlin sets it
+on tap pick, keeps it on BLOCKED/REJECTED, clears on
+accepted commit and on tool change. Advisory only, Sim
+stays the authority.

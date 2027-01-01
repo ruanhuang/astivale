@@ -788,7 +788,8 @@ bool VulkanRenderer::draw_frame(float time_sec,
     Camera steep;  // pitch 0.62, distance 2600 defaults
     steep.yaw = time_sec * 0.05f;
     camera_view_proj(steep, aspect, 150.0f, u.view_proj);
-  } else if (debug_draw_mode_ == 4) {
+  } else if (debug_draw_mode_ == 4 ||
+             debug_draw_mode_ == 5) {
     Camera fixed;  // reproducible attract framing
     fixed.yaw = 0.6f;
     fixed.pitch = Camera::kAttractPitch;
@@ -827,7 +828,9 @@ bool VulkanRenderer::draw_frame(float time_sec,
   VkDeviceSize offs[2] = {0, 0};
   vkCmdBindVertexBuffers(cmd, 0, 2, bufs, offs);
   vkCmdBindIndexBuffer(cmd, m.index_buf, 0, VK_INDEX_TYPE_UINT16);
-  if (debug_draw_mode_ != 2)
+  // Mode 5: fixed-yaw instances only (streak isolation:
+  // same framing as mode 4, ground slab skipped).
+  if (debug_draw_mode_ != 2 && debug_draw_mode_ != 5)
     vkCmdDrawIndexed(cmd, 36, 1, 0, 0, m.instance_count);
   if (debug_draw_mode_ != 1)
     vkCmdDrawIndexed(cmd, 36, m.instance_count, 0, 0, 0);

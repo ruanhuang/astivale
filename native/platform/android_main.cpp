@@ -83,6 +83,19 @@ std::atomic<int64_t> g_district_count{2};
 // authority and fails closed on a stale preview.
 std::mutex g_placement_mu;
 astivale::sim::PlacementGrid g_placement_snapshot{0};
+// ADR 0021 preview ghost shell wiring: JNI tap state, read
+// by the sim/render loop each frame; seq bumps on change so
+// the loop rebuilds only then. Advisory presentation only.
+std::mutex g_preview_mu;
+struct PreviewState {
+  bool active = false;
+  int32_t tool = 0;
+  int32_t district = 0;
+  int32_t cell_x = 0;
+  int32_t cell_z = 0;
+  uint64_t seq = 0;
+};
+PreviewState g_preview;
 
 // Defensive startup probe of the real save path (SQLite WAL store
 // in internal storage): write one generation holding the sim
@@ -458,15 +471,33 @@ extern "C" void android_main(struct android_app* app) {
   // the grid hash changes (reserve/complete/cancel), capped
   // at 1024 [GT] inside the decorative instance budget.
   uint64_t placement_hash_seen = ~0ull;
+  uint64_t preview_seq_seen = ~0ull;
   auto publish_placement = [&]() {
+    PreviewState preview;
+    {
+      std::lock_guard<std::mutex> lock(g_preview_mu);
+      preview = g_preview;
+    }
     const uint64_t h = sim.placement().hash();
-    if (h == placement_hash_seen) return;
+    if (h == placement_hash_seen &&
+        preview.seq == preview_seq_seen)
+      return;
     placement_hash_seen = h;
+    preview_seq_seen = preview.seq;
     auto inst = astivale::render::make_placement_scene(
         sim.placement(), 1024);
+    size_t preview_count = 0;
+    if (preview.active) {
+      auto ghost = astivale::render::make_preview_scene(
+          sim.placement(), preview.district, preview.cell_x,
+          preview.cell_z,
+          static_cast<uint32_t>(preview.tool));
+      preview_count = ghost.size();
+      inst.insert(inst.end(), ghost.begin(), ghost.end());
+    }
     LOGI("astivale placement scene instances=%zu "
-         "occupied=%lld reserved=%lld",
-         inst.size(),
+         "preview=%zu occupied=%lld reserved=%lld",
+         inst.size(), preview_count,
          static_cast<long long>(
              sim.placement().total_occupied()),
          static_cast<long long>(
@@ -511,7 +542,6 @@ extern "C" void android_main(struct android_app* app) {
                static_cast<long long>(sim.tick_count() + 1));
         }
         for (int64_t i = 0; i < ticks; ++i) sim.tick();
-        publish_placement();
         ticks_since_save += ticks;
         ticks_since_log += ticks;
         g_live_tick.store(
@@ -568,6 +598,8 @@ extern "C" void android_main(struct android_app* app) {
           }
         }
       }
+      // Preview ghost must appear even while paused.
+      publish_placement();
       shell.renderer.set_debug_draw_mode(
           g_debug_draw_mode.load());
       float t = std::chrono::duration<float>(
@@ -671,7 +703,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_astivale_citybuilder_MainActivity_nativeSetDebugDraw(
     JNIEnv* /*env*/, jobject /*thiz*/, jint mode) {
   const int snapped =
-      mode >= 1 && mode <= 4 ? mode : 0;
+      mode >= 1 && mode <= 5 ? mode : 0;
   g_debug_draw_mode.store(snapped);
   LOGI("astivale debug draw mode=%d", snapped);
 }
@@ -784,6 +816,26 @@ Java_com_astivale_citybuilder_MainActivity_nativeCanPlace(
        "ok=%d",
        tool, district, cell_x, cell_z, ok ? 1 : 0);
   return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+// ADR 0021 preview ghost: tool 1..12 shows the footprint
+// ghost at the cell (amber valid / red blocked, decided in
+// make_preview_scene); tool <= 0 clears. Advisory only.
+extern "C" JNIEXPORT void JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeSetPreview(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint tool,
+    jint district, jint cell_x, jint cell_z) {
+  {
+    std::lock_guard<std::mutex> lock(g_preview_mu);
+    g_preview.active = tool >= 1 && tool <= 12;
+    g_preview.tool = tool;
+    g_preview.district = district;
+    g_preview.cell_x = cell_x;
+    g_preview.cell_z = cell_z;
+    ++g_preview.seq;
+  }
+  LOGI("astivale preview tool=%d district=%d cell=%d,%d",
+       tool, district, cell_x, cell_z);
 }
 
 extern "C" JNIEXPORT jstring JNICALL

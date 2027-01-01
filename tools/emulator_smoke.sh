@@ -112,6 +112,16 @@ sleep 2
 sleep 10
 "$ADB" exec-out screencap -p > "$OUT/screenshot-fixed.png" || true
 "$ADB" logcat -d > "$OUT/logcat-fixed.txt" || true
+# Fifth launch: fixed-yaw instances only (debug_draw 5).
+# Mode 4 streaked at the left silhouette (53210687611);
+# if mode 5 is clean the ground slab interaction is the
+# cause, if it streaks the instance draw alone is.
+"$ADB" shell am force-stop "$PKG" || true
+sleep 2
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 5 | tee "$OUT/launch5.log"
+sleep 10
+"$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-instances.png" || true
+"$ADB" logcat -d > "$OUT/logcat-fixed-instances.txt" || true
 ls -l "$OUT"
 
 FAIL=0
@@ -154,6 +164,10 @@ grep -q "astivale debug draw mode=4" "$OUT/logcat-fixed.txt" \
   || { echo "FAIL fixed-camera debug launch not logged"; FAIL=1; }
 [ -s "$OUT/screenshot-fixed.png" ] \
   || { echo "FAIL fixed screenshot empty"; FAIL=1; }
+grep -q "astivale debug draw mode=5" "$OUT/logcat-fixed-instances.txt" \
+  || { echo "FAIL fixed-instances debug launch not logged"; FAIL=1; }
+[ -s "$OUT/screenshot-fixed-instances.png" ] \
+  || { echo "FAIL fixed-instances screenshot empty"; FAIL=1; }
 # Third launch must load the generation-2 save (regression:
 # read_generation chunk-count bug made it fall back).
 grep -q "astivale city=loaded generation=3 saved=1" "$OUT/logcat-steep.txt" \
