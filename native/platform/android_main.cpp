@@ -143,13 +143,82 @@ extern "C" void android_main(struct android_app* app) {
   astivale::sim::ZoningTable zoning;
   zoning.rows.push_back({0, {1200, 400, 7000}});
   zoning.rows.push_back({1, {200, 60, 1400}});
-  astivale::sim::Sim sim = astivale::sim::Sim::restore(
+  astivale::sim::Sim founding = astivale::sim::Sim::restore(
       42, 0, cohorts, districts,
       astivale::sim::kFoundingTreasury - 51800, 100, 1000,
       astivale::sim::ConstructionQueue{}, zoning);
+  // ADR 0014 slice 2: persistent city in city.db (separate
+  // from save_probe.db). Load-or-found on launch, advance one
+  // month as before, write the next generation atomically.
+  // Any failure falls back to the founding city / logs and
+  // play continues; the shell never crashes on save state.
+  const char* internal_path =
+      app->activity != nullptr ? app->activity->internalDataPath
+                               : nullptr;
+  astivale::save::SqliteStore city_store;
+  bool city_store_open = false;
+  int64_t previous_generation = -1;
+  const std::vector<uint8_t>* saved_blob = nullptr;
+  std::vector<uint8_t> saved_bytes;
+  std::vector<uint8_t> corrupt_marker;  // empty -> fallback
+  if (internal_path != nullptr && internal_path[0] != '\0') {
+    city_store_open = city_store.open(
+        std::string(internal_path) + "/city.db");
+  }
+  if (city_store_open) {
+    previous_generation = city_store.latest_generation();
+    if (previous_generation >= 0) {
+      astivale::save::GenerationInfo info;
+      std::vector<astivale::save::ChunkRow> rows;
+      if (city_store.read_generation(1, &info, &rows) &&
+          rows.size() == 1) {
+        saved_bytes = rows[0].blob;
+        saved_blob = &saved_bytes;
+      } else {
+        saved_blob = &corrupt_marker;  // exists but unreadable
+      }
+    }
+  }
+  astivale::sim::CityLoadResult city =
+      astivale::sim::load_or_found(saved_blob, founding);
+  astivale::sim::Sim& sim = city.sim;
+  const char* city_outcome =
+      city.outcome == astivale::sim::CityLoadOutcome::kLoaded
+          ? "loaded"
+          : city.outcome ==
+                    astivale::sim::CityLoadOutcome::kFallbackCorrupt
+                ? "fallback"
+                : "founded";
   // One game month so the monthly step assigns employment; the
   // log line is the emulator smoke's sim evidence.
   for (int i = 0; i < 3600; ++i) sim.tick();
+  const int64_t next_generation =
+      previous_generation >= 0 ? previous_generation + 1 : 1;
+  bool city_saved = false;
+  if (city_store_open) {
+    const std::vector<uint8_t> blob =
+        astivale::sim::encode_snapshot(
+            astivale::sim::snapshot_of(sim, sim.seed()));
+    if (!blob.empty()) {
+      astivale::save::ChunkRow row;
+      row.morton = 0;
+      row.blob = blob;
+      city_saved = city_store.write_generation(
+          next_generation,
+          static_cast<int64_t>(sim.tick_count()), {row});
+      // Bounded generations (ADR 0014 slice 3): keep newest 3
+      // so city.db cannot grow without bound; prune failure
+      // only logs, the saved city stays valid.
+      if (city_saved && !city_store.prune_generations(3))
+        LOGE("astivale city prune FAILED; shell stays alive");
+    }
+  }
+  LOGI("astivale city=%s generation=%lld saved=%d hash=%016llx",
+       city_outcome, static_cast<long long>(next_generation),
+       city_saved ? 1 : 0,
+       static_cast<unsigned long long>(sim.state_hash()));
+  if (!city_saved)
+    LOGE("astivale city save FAILED; shell stays alive");
   LOGI("astivale shell up: pop=%lld homes=%lld jobs=%lld "
        "employed=%lld income=%lld services=%lld/%lld/%lld "
        "treasury=%lld tax_pm=%lld prop_milli=%lld "
@@ -208,9 +277,6 @@ extern "C" void android_main(struct android_app* app) {
     LOGI("%s", line.c_str());
   }
 
-  const char* internal_path =
-      app->activity != nullptr ? app->activity->internalDataPath
-                               : nullptr;
   const bool save_ok = save_self_check(internal_path, sim);
   g_save_state.store(save_ok ? 1 : 2);
   if (save_ok) {

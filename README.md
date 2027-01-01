@@ -17,8 +17,10 @@ identical flow checksum, per-district utility (needs s_k,
 resident-weighted per-income-band weights ADR 0005 slice 2b)
 external migration + wage income in the monthly step,
 docs/MIGRATION.md; district geography (spiral cells,
-snapshot v14, ADR 0013; distance-ordered commuting +
-centrality land value local, pending CI), per-district
+snapshot v14, ADR 0013 slices 1-3 distance-ordered
+commuting + centrality land value), shell city
+persistence (city.db load-or-found + generation write,
+ADR 0014 slices 1-2, slice 2 local pending CI), per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with
 participation, immigrant distribution, aging and age-band

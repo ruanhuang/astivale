@@ -89,6 +89,41 @@ class SqliteStore {
     return exec(ok ? "COMMIT;" : "ROLLBACK;") && ok;
   }
 
+  // Latest committed generation, or -1 when no meta row exists
+  // (fresh slot) or the DB is closed/unreadable. Lets the shell
+  // tell "no save yet" apart from "save exists but corrupt"
+  // (ADR 0014 slice 2) without reading chunk blobs.
+  int64_t latest_generation() {
+    if (!db_) return -1;
+    sqlite3_stmt* stmt = nullptr;
+    if (!prepare("SELECT generation FROM meta WHERE id=1;", &stmt))
+      return -1;
+    int64_t gen = -1;
+    if (sqlite3_step(stmt) == SQLITE_ROW)
+      gen = sqlite3_column_int64(stmt, 0);
+    sqlite3_finalize(stmt);
+    return gen;
+  }
+
+  // ADR 0014 slice 3 (bounded generations): delete chunk rows
+  // older than the newest `keep` generations so a long-lived
+  // city.db cannot grow without bound. Meta (latest) is never
+  // touched; keep < 1 fails closed and deletes nothing. The
+  // previous generation survives keep >= 2 for fallback.
+  bool prune_generations(int64_t keep) {
+    if (!db_ || keep < 1) return false;
+    const int64_t latest = latest_generation();
+    if (latest < 0) return true;  // nothing saved yet
+    sqlite3_stmt* stmt = nullptr;
+    if (!prepare("DELETE FROM chunks WHERE generation <= ?;",
+                 &stmt))
+      return false;
+    sqlite3_bind_int64(stmt, 1, latest - keep);
+    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok;
+  }
+
   // Fail closed: returns false unless meta + every expected chunk
   // row of that generation verifies (generation_readable).
   bool read_generation(int64_t expected_chunks,

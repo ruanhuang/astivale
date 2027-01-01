@@ -1,7 +1,11 @@
 # ADR 0014: Shell city persistence (design)
 
-Status: design + slice 1 implemented locally 2027-01-02
-(load_or_found in snapshot.hpp, pending CI). The Android shell still
+Status: slice 1 CI-verified (commit 096922e, CI 53172775882
+pending at writing); slice 2 implemented locally 2027-01-02
+(city.db load-or-found + generation write in android_main,
+SqliteStore::latest_generation, smoke requires city= line
+with saved=1; smoke force-stops and relaunches, requiring
+city=founded generation=1 then city=loaded generation=2). The Android shell still
 builds the same founding demo town on every launch and only
 probes the save path (save_probe.db self-check, ADR 0003);
 no player city persists. Snapshot v14 + SQLite store are
@@ -25,6 +29,10 @@ Design (slices, each with acceptance tests):
 - Slice 3 (autosave cadence): when the shell sim ticks
   live, save at month boundaries only, bounded generations
   kept (store prune), save failure logs and play continues.
+  Bounded-generations part implemented locally 2027-01-02:
+  SqliteStore::prune_generations(keep) + shell keeps newest
+  3 after each write; month-boundary autosave waits for
+  live shell ticking.
 
 Not in scope: multiple save slots, cloud save, save UI,
 migration beyond snapshot versioning already in place.

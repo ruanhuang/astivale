@@ -69,6 +69,15 @@ grep -q Success "$OUT/install.log" || { echo "FAIL adb install"; exit 1; }
 "$ADB" shell am start -W -n "$PKG/.MainActivity" | tee "$OUT/launch.log"
 grep -q "^Error" "$OUT/launch.log" && { echo "FAIL am start error"; exit 1; }
 sleep 15
+# ADR 0014 slice 2 persistence proof: first launch on a fresh
+# install founds + saves generation 1; force-stop (process
+# death) and relaunch must load it and save generation 2.
+"$ADB" logcat -d > "$OUT/logcat-first.txt" || true
+"$ADB" shell am force-stop "$PKG" || true
+sleep 2
+"$ADB" shell am start -W -n "$PKG/.MainActivity" | tee "$OUT/launch2.log"
+grep -q "^Error" "$OUT/launch2.log" && { echo "FAIL am start (relaunch) error"; exit 1; }
+sleep 15
 
 PID="$("$ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r')"
 "$ADB" exec-out screencap -p > "$OUT/screenshot.png" || true
@@ -83,6 +92,10 @@ echo "== astivale/AndroidRuntime/DEBUG tag logcat =="
 cat "$OUT/logcat-tags.txt"
 grep -q "astivale shell up" "$OUT/logcat.txt" \
   || { echo "FAIL native shell never came up"; FAIL=1; }
+grep -q "astivale city=founded generation=1 saved=1" "$OUT/logcat-first.txt" \
+  || { echo "FAIL first launch did not found+save city generation 1"; FAIL=1; }
+grep -q "astivale city=loaded generation=2 saved=1" "$OUT/logcat.txt" \
+  || { echo "FAIL relaunch did not load persisted city generation 2"; FAIL=1; }
 grep -q "astivale save self-check ok" "$OUT/logcat.txt" \
   || { echo "FAIL SQLite save self-check not ok on device"; FAIL=1; }
 if grep -E "FATAL EXCEPTION|ANR in $PKG|Process: $PKG, PID" \

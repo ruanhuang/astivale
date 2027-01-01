@@ -6,6 +6,7 @@
 #include "astivale/sim/cohorts.hpp"
 #include "astivale/sim/budget.hpp"
 #include "astivale/sim/condition.hpp"
+#include "astivale/sim/congestion.hpp"
 #include "astivale/sim/construction.hpp"
 #include "astivale/sim/geography.hpp"
 #include "astivale/sim/land_value.hpp"
@@ -2471,6 +2472,26 @@ int main() {
     std::printf("geography slice1 cell99=%d,%d dist=%lld\n",
                 geo.grid_x[99], geo.grid_y[99],
                 (long long)sim::grid_distance({0,0},{3,-4}));
+  }
+  // ADR 0015 slice 1: congestion core exact values.
+  {
+    assert(sim::congestion_milli(0, 0) == 0);
+    assert(sim::congestion_milli(10, 0) == 2000);
+    assert(sim::congestion_milli(500, 1000) == 500);
+    assert(sim::congestion_milli(1000, 1000) == 1000);
+    assert(sim::congestion_milli(999999, 1) == 2000);
+    assert(sim::congestion_milli(-5, 100) == 0);
+    assert(sim::travel_time_factor_milli(0) == 1000);
+    assert(sim::travel_time_factor_milli(500) == 1250);
+    assert(sim::travel_time_factor_milli(1000) == 2000);
+    assert(sim::travel_time_factor_milli(2000) == 5000);
+    assert(sim::travel_time_factor_milli(99999) == 5000);
+    assert(sim::commute_utility_penalty_milli(0, 0) == 0);
+    assert(sim::commute_utility_penalty_milli(1000, 0) == 100);
+    assert(sim::commute_utility_penalty_milli(0, 3) == 60);
+    assert(sim::commute_utility_penalty_milli(2000, 99) == 300);
+    assert(sim::commute_utility_penalty_milli(-1, -1) == 0);
+    std::printf("congestion core ok\n");
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

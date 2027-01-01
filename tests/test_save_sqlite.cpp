@@ -33,6 +33,7 @@ int main() {
   GenerationInfo info;
   std::vector<ChunkRow> out;
   assert(!store.read_generation(0, &info, &out));
+  assert(store.latest_generation() == -1);  // fresh slot
 
   assert(store.write_generation(1, 1000, make_chunks(12, 3)));
   assert(store.read_generation(12, &info, &out));
@@ -43,7 +44,33 @@ int main() {
   assert(store.write_generation(2, 2000, make_chunks(12, 9)));
   assert(store.read_generation(12, &info, &out));
   assert(info.generation == 2 && out[0].blob[0] == 9);
+  assert(store.latest_generation() == 2);
+  // Bounded generations (ADR 0014 slice 3): keep newest 2 of
+  // generations 1..4, older chunk rows deleted, latest still
+  // readable; keep < 1 fails closed.
+  assert(store.write_generation(3, 3000, make_chunks(12, 21)));
+  assert(store.write_generation(4, 4000, make_chunks(12, 33)));
+  assert(!store.prune_generations(0));
+  assert(store.prune_generations(2));
+  assert(store.read_generation(12, &info, &out));
+  assert(info.generation == 4 && out[0].blob[0] == 33);
   store.close();
+  {
+    sqlite3* raw2 = nullptr;
+    assert(sqlite3_open(path.c_str(), &raw2) == SQLITE_OK);
+    sqlite3_stmt* stmt = nullptr;
+    assert(sqlite3_prepare_v2(
+               raw2,
+               "SELECT COUNT(DISTINCT generation), MIN(generation)"
+               " FROM chunks;",
+               -1, &stmt, nullptr) == SQLITE_OK);
+    assert(sqlite3_step(stmt) == SQLITE_ROW);
+    assert(sqlite3_column_int64(stmt, 0) == 2);
+    assert(sqlite3_column_int64(stmt, 1) == 3);
+    sqlite3_finalize(stmt);
+    sqlite3_close(raw2);
+  }
+  assert(store.open(path));
 
   // Corrupt one chunk blob behind the store's back: checksum must
   // catch it and read must fail closed.
@@ -52,13 +79,16 @@ int main() {
   char* err = nullptr;
   assert(sqlite3_exec(raw,
                       "UPDATE chunks SET blob=zeroblob(64)"
-                      " WHERE generation=2 AND morton=0;",
+                      " WHERE generation=4 AND morton=0;",
                       nullptr, nullptr, &err) == SQLITE_OK);
   sqlite3_close(raw);
 
   assert(store.open(path));
   assert(!store.read_generation(12, &info, &out));
   assert(info.chunk_rows == 12 && info.chunk_rows_checksum_ok == 11);
+  // Meta survives chunk corruption: shell can tell corrupt
+  // save (generation 4) from no save (ADR 0014 slice 2).
+  assert(store.latest_generation() == 4);
   store.close();
   std::printf("save sqlite OK (sqlite %s)\n", sqlite3_libversion());
   return 0;
