@@ -1836,6 +1836,97 @@ int main() {
     hostile.tick();
     assert(hostile.zoning().rows.empty());
   }
+
+  {
+    // ADR 0009 slice 3: dezone abandonment pure core.
+    // Excess 600/300/630 at 50 permille -> 30/15/31 gone,
+    // never below ceiling, at least 1 while excess remains.
+    auto ab = sim::zoning_abandon_month({400, 200, 70},
+                                        {1000, 500, 700});
+    assert(ab.applied);
+    assert(ab.abandoned[0] == 30 && ab.abandoned[1] == 15 &&
+           ab.abandoned[2] == 31);
+    assert(ab.excess_after[0] == 570 &&
+           ab.excess_after[2] == 599);
+    auto ab1 = sim::zoning_abandon_month({999, 0, 0},
+                                         {1000, 0, 0});
+    assert(ab1.abandoned[0] == 1 &&
+           ab1.excess_after[0] == 0);  // min 1, lands on cap
+    auto ab0 = sim::zoning_abandon_month({1000, 500, 700},
+                                         {1000, 500, 700});
+    assert(ab0.applied && ab0.abandoned[0] == 0 &&
+           ab0.abandoned[1] == 0 && ab0.abandoned[2] == 0);
+    auto ab_bad = sim::zoning_abandon_month({-1, 0, 0},
+                                            {100, 0, 0});
+    assert(!ab_bad.applied);
+    // Property: 200 random tables, 60 months each: exact
+    // accounting, monotone toward ceiling, never below it,
+    // reaches ceiling exactly (min-1 rule cannot stall).
+    uint64_t rng = 0xA57A1E5ULL;
+    auto rnd = [&rng](int64_t n) {
+      rng = rng * 6364136223846793005ULL +
+            1442695040888963407ULL;
+      return static_cast<int64_t>((rng >> 33) %
+                                  static_cast<uint64_t>(n));
+    };
+    for (int trial = 0; trial < 200; ++trial) {
+      std::array<int64_t, 3> ceil{}, built{};
+      for (int u = 0; u < 3; ++u) {
+        ceil[u] = rnd(5000);
+        built[u] = ceil[u] + rnd(5000);
+      }
+      for (int m = 0; m < 60; ++m) {
+        auto step = sim::zoning_abandon_month(ceil, built);
+        assert(step.applied);
+        for (int u = 0; u < 3; ++u) {
+          assert(step.abandoned[u] >= 0 &&
+                 step.abandoned[u] <= built[u] - ceil[u]);
+          assert(step.excess_after[u] ==
+                 built[u] - ceil[u] - step.abandoned[u]);
+          built[u] -= step.abandoned[u];
+          assert(built[u] >= ceil[u]);
+        }
+      }
+      for (int u = 0; u < 3; ++u) {
+        // 50 permille/month for 60 months removes >95% of
+        // any excess up to 5000; remainder is small.
+        assert(built[u] - ceil[u] <= 250);
+      }
+    }
+    // Sim wiring: zoned district sheds excess gradually
+    // with salvage; unzoned district untouched.
+    sim::DistrictTable dt;
+    dt.append_row(0);
+    dt.homes[0] = 1000;
+    dt.jobs[0] = 500;
+    dt.food_capacity[0] = 700;
+    dt.append_row(1);
+    dt.homes[1] = 1000;  // no zoning row: never abandoned
+    sim::ZoningTable zt;
+    zt.rows.push_back({0, {400, 200, 70}});
+    sim::Sim dz = sim::Sim::restore(
+        7, 0, sim::CohortTable{}, dt, /*treasury=*/0, 100,
+        1000, sim::ConstructionQueue{}, zt);
+    for (int i = 0; i < 3600; ++i) dz.tick();  // month 1
+    assert(dz.districts().homes[0] == 970);   // -30, gradual
+    assert(dz.districts().jobs[0] == 485);    // -15
+    assert(dz.districts().food_capacity[0] == 669);  // -31
+    assert(dz.districts().homes[1] == 1000);  // unzoned safe
+    assert(dz.last_abandonment().units == 76);
+    // Salvage: 30*4/4 + 15*6/4 + 31*3/4 = 30+22+23 = 75,
+    // minus month upkeep/property tax in treasury; refund
+    // itself is reported exact.
+    assert(dz.last_abandonment().refund == 75);
+    for (int i = 0; i < 3600 * 11; ++i) dz.tick();
+    assert(dz.districts().homes[0] > 400 &&
+           dz.districts().homes[0] < 970);
+    assert(dz.districts().homes[1] == 1000);
+    std::printf("zoning slice3 homes12=%lld jobs12=%lld "
+                "food12=%lld\n",
+                (long long)dz.districts().homes[0],
+                (long long)dz.districts().jobs[0],
+                (long long)dz.districts().food_capacity[0]);
+  }
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }

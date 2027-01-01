@@ -16,8 +16,9 @@ namespace astivale::sim {
 // rows (ADR 0008) for the developed units instead of
 // instant capacity; that is why already-queued units are
 // an input here: gap = ceiling - built - queued.
-// Built above the ceiling never shrinks here (dezone
-// abandonment is ADR 0009 slice 3). Hostile input fails
+// Built above the ceiling never shrinks here; gradual
+// dezone abandonment is zoning_abandon_month below.
+// Hostile input fails
 // closed: applied=false and outputs echo the inputs.
 // All rates are hypotheses [GT] until playtest/benchmark.
 inline constexpr int kZoneUses = 3;
@@ -86,6 +87,46 @@ inline ZoningMonth zoning_develop_month(
     if (dev > gap) dev = gap;
     out.developed[u] = dev;
     out.gap_after[u] = gap - dev;
+  }
+  return out;
+}
+
+// Dezone abandonment pure core (ADR 0009 slice 3): when a
+// ceiling sits below built capacity, the excess is removed
+// gradually -- 50 permille of the excess per month [GT],
+// at least 1 unit while any excess remains -- never an
+// instant eviction and never below the ceiling. The caller
+// only applies this to districts with a zoning row (an
+// unzoned district's direct builds are not abandonment
+// candidates) and pays salvage per removed unit. Exact
+// accounting: abandoned[u] <= excess[u], excess_after =
+// excess - abandoned. Hostile input fails closed.
+inline constexpr int64_t kZoneAbandonPermille = 50;
+struct ZoningAbandonMonth {
+  bool applied = false;
+  std::array<int64_t, kZoneUses> abandoned{};
+  std::array<int64_t, kZoneUses> excess_after{};
+};
+inline ZoningAbandonMonth zoning_abandon_month(
+    const std::array<int64_t, kZoneUses>& ceilings,
+    const std::array<int64_t, kZoneUses>& built) {
+  ZoningAbandonMonth out;
+  for (int u = 0; u < kZoneUses; ++u) {
+    const int64_t excess = built[u] - ceilings[u];
+    out.excess_after[u] = excess > 0 ? excess : 0;
+  }
+  if (!zoning_inputs_valid(ceilings, built, {0, 0, 0}, 0))
+    return out;
+  out.applied = true;
+  for (int u = 0; u < kZoneUses; ++u) {
+    const int64_t excess = out.excess_after[u];
+    if (excess <= 0) continue;
+    // excess <= 4e9, product <= 2e11: int64-safe.
+    int64_t gone = excess * kZoneAbandonPermille / 1000;
+    if (gone < 1) gone = 1;
+    if (gone > excess) gone = excess;
+    out.abandoned[u] = gone;
+    out.excess_after[u] = excess - gone;
   }
   return out;
 }

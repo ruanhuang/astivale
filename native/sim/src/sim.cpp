@@ -251,6 +251,7 @@ void Sim::tick() {
   // Monthly demographic step over cohorts, housing-capped. Integer
   // only; seed/tick-keyed stochastic rounding (cohorts.hpp).
   if (tick_ % 3600 == 0) {
+    last_abandonment_ = AbandonmentReport{};
     // Deficit austerity (ADR 0007 slice 5) reads the treasury
     // at month entry, before this month's budget step.
     const int64_t austerity = deficit_austerity_milli(treasury_);
@@ -442,8 +443,12 @@ void Sim::tick() {
       {
         const std::array<int64_t, kZoneUses> ceilings =
             zoning_.ceilings_of(d);
-        if (ceilings[0] > 0 || ceilings[1] > 0 ||
-            ceilings[2] > 0) {
+        // Only districts the player actually zoned take part:
+        // development toward ceilings (slice 2) and gradual
+        // abandonment of built excess above a lowered ceiling
+        // (slice 3). Unzoned direct builds are untouched.
+        if (zoning_.find(d) < zoning_.rows.size() &&
+            row < districts_.size()) {
           const DistrictServices built_svc = d_services;
           const int64_t civic_built =
               built_svc.food_capacity +
@@ -483,6 +488,71 @@ void Sim::tick() {
           if (residents == 0 && demand < 500) demand = 500;
           if (demand < 0) demand = 0;
           if (demand > 1000) demand = 1000;
+          // Abandonment first (slice 3): remove this month's
+          // share of built excess, salvage into treasury.
+          // Civic removal splits proportional to each
+          // service's capacity (largest remainder, exact
+          // total); residents are never evicted directly --
+          // shrinking homes feed migration next month.
+          const ZoningAbandonMonth ab =
+              zoning_abandon_month(ceilings, built);
+          if (ab.applied) {
+            int64_t refund = 0;
+            if (ab.abandoned[0] > 0) {
+              districts_.homes[row] -= ab.abandoned[0];
+              refund += salvage_refund(0, ab.abandoned[0]);
+              built[0] -= ab.abandoned[0];
+            }
+            if (ab.abandoned[1] > 0) {
+              districts_.jobs[row] -= ab.abandoned[1];
+              refund += salvage_refund(1, ab.abandoned[1]);
+              built[1] -= ab.abandoned[1];
+            }
+            if (ab.abandoned[2] > 0 && civic_built > 0) {
+              int64_t* caps[7] = {
+                  &districts_.food_capacity[row],
+                  &districts_.health_capacity[row],
+                  &districts_.education_capacity[row],
+                  &districts_.leisure_capacity[row],
+                  &districts_.safety_capacity[row],
+                  &districts_.transport_capacity[row],
+                  &districts_.green_capacity[row]};
+              int64_t remove[7] = {};
+              int64_t assigned = 0;
+              for (int svc = 0; svc < 7; ++svc) {
+                remove[svc] = static_cast<int64_t>(
+                    static_cast<__int128>(ab.abandoned[2]) *
+                    *caps[svc] / civic_built);
+                assigned += remove[svc];
+              }
+              for (int svc = 0;
+                   assigned < ab.abandoned[2] && svc < 7;
+                   ++svc)
+                if (remove[svc] < *caps[svc]) {
+                  ++remove[svc];
+                  ++assigned;
+                }
+              for (int svc = 0; svc < 7; ++svc)
+                if (remove[svc] > 0) {
+                  *caps[svc] -= remove[svc];
+                  refund += salvage_refund(2 + svc,
+                                            remove[svc]);
+                }
+              built[2] -= ab.abandoned[2];
+            }
+            const int64_t units = ab.abandoned[0] +
+                                  ab.abandoned[1] +
+                                  ab.abandoned[2];
+            if (units > 0) {
+              __int128 bal =
+                  static_cast<__int128>(treasury_) + refund;
+              treasury_ = bal > kMaxBalance
+                              ? kMaxBalance
+                              : static_cast<int64_t>(bal);
+              last_abandonment_.units += units;
+              last_abandonment_.refund += refund;
+            }
+          }
           const ZoningMonth dev = zoning_develop_month(
               ceilings, built, queued, demand);
           if (dev.applied) {

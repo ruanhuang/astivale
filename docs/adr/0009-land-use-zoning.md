@@ -1,6 +1,10 @@
 # ADR 0009: Land-use zoning (design)
 
-Status: slices 1-2 implemented 2027-01-01 (slice 2: zone
+Status: slices 1-3 implemented 2027-01-01 (slice 3:
+dezone abandonment 50 permille of excess/month [GT],
+min 1, salvage 1/4 unit cost, zoned districts only;
+built 1000/500/700 vs ceilings 400/200/70 removes
+30/15/31 in month 1, salvage 75 exact) (slice 2: zone
 commands 21-23, ceilings in Sim + snapshot v12 AVZN,
 monthly development enqueues construction; demand
 600+utility_delta/2 [GT], civic split across services;

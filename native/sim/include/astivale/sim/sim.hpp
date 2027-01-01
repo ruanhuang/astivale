@@ -45,7 +45,8 @@ enum class CommandType : uint32_t {
   // ceiling for that use in the district, clamped to
   // [0, kMaxZonedUnits]; raising a ceiling costs treasury
   // per added unit (partial when unaffordable), lowering
-  // is free and never evicts built capacity (slice 3).
+  // is free; built excess then abandons gradually with
+  // salvage (slice 3), never instant eviction.
   kZoneResidential = 21,
   kZoneCommercial = 22,
   kZoneCivic = 23,
@@ -199,6 +200,16 @@ class Sim {
   const ConstructionReport& last_construction() const {
     return last_construction_;
   }
+  // Most recent month's dezone abandonment (ADR 0009 slice
+  // 3, reporting only, not hashed): units removed across
+  // districts and salvage refunded to the treasury.
+  struct AbandonmentReport {
+    int64_t units = 0;
+    int64_t refund = 0;
+  };
+  const AbandonmentReport& last_abandonment() const {
+    return last_abandonment_;
+  }
   uint64_t state_hash() const;
 
  private:
@@ -213,6 +224,7 @@ class Sim {
   int64_t property_tax_milli_per_home_ = 1000;
   BudgetMonth last_budget_;
   ConstructionReport last_construction_;
+  AbandonmentReport last_abandonment_;
   std::vector<Command> pending_;
 };
 

@@ -37,6 +37,17 @@ demand. Aggregate per district, no per-parcel state.
   10000/5000/7000 with 500 residents -> 88 queued after
   month 1, homes 2313 / jobs 1154 after 12 months, never
   above ceiling. Direct builds remain.
-- Slice 3 (not started): lowering a ceiling below built
-  capacity marks excess for gradual abandonment, never
-  instant eviction.
+- Slice 3 (implemented): lowering a ceiling below built
+  capacity abandons the excess gradually -- 50 permille
+  of the excess per month [GT], at least 1 unit while
+  excess remains, never below the ceiling, never instant
+  eviction. Only districts with a zoning row take part;
+  unzoned direct builds are untouched. Civic removal
+  splits proportional to service capacity (largest
+  remainder, exact total); salvage refunds 1/4 unit cost
+  per removed unit into the treasury and is reported in
+  last_abandonment. Residents are not evicted directly:
+  shrinking homes feed migration the next month. Evidence:
+  built 1000/500/700 vs ceilings 400/200/70 -> month 1
+  removes 30/15/31, salvage 75 exact; 200-case property
+  test exact accounting over 60 months.
