@@ -33,10 +33,10 @@ struct BudgetMonth {
 };
 inline constexpr int64_t kMaxBalance = int64_t{4'000'000'000'000LL};
 
-inline BudgetMonth monthly_budget(int64_t balance,
-                                  int64_t total_income_raw,
-                                  const DistrictTable& districts,
-                                  BudgetPolicy policy = {}) {
+inline BudgetMonth monthly_budget(
+    int64_t balance, int64_t total_income_raw,
+    const DistrictTable& districts, BudgetPolicy policy = {},
+    const std::vector<int64_t>* land_values_milli = nullptr) {
   BudgetMonth out;
   if (!districts.invariants_hold()) return out;
   const int64_t tax_pm = policy.income_tax_per_mille < 0
@@ -59,10 +59,28 @@ inline BudgetMonth monthly_budget(int64_t balance,
       : (policy.property_tax_milli_per_home > 10000
              ? 10000
              : policy.property_tax_milli_per_home);
-  __int128 homes_total = 0;
-  for (size_t i = 0; i < districts.size(); ++i)
-    homes_total += districts.homes[i];
-  __int128 property_tax = homes_total * prop_milli / 1000;
+  // ADR 0012 slice 3: when per-district land values are
+  // supplied (aligned with districts rows), each district's
+  // levy scales by its land-value band around the flat
+  // rate; floored once on the citywide total. Absent or
+  // misaligned values keep the flat levy (fail neutral,
+  // never fail closed on revenue).
+  __int128 property_tax = 0;
+  if (land_values_milli &&
+      land_values_milli->size() == districts.size()) {
+    __int128 weighted = 0;
+    for (size_t i = 0; i < districts.size(); ++i)
+      weighted += static_cast<__int128>(districts.homes[i]) *
+                  prop_milli *
+                  land_value_levy_factor_milli(
+                      (*land_values_milli)[i]);
+    property_tax = weighted / 1000000;
+  } else {
+    __int128 homes_total = 0;
+    for (size_t i = 0; i < districts.size(); ++i)
+      homes_total += districts.homes[i];
+    property_tax = homes_total * prop_milli / 1000;
+  }
   __int128 upkeep = 0;
   for (size_t i = 0; i < districts.size(); ++i) {
     upkeep += static_cast<__int128>(districts.homes[i]) +

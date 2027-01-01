@@ -531,6 +531,7 @@ void Sim::tick() {
           // Utilities gate (ADR 0010 slice 2): development
           // demand scales by worse power/water coverage
           // (floor 100 milli, never hard-stalls).
+          int64_t gate_factor_milli = 1000;
           {
             auto clamp_u = [](int64_t v) {
               return v > kMaxUtilityUnits ? kMaxUtilityUnits : v;
@@ -540,8 +541,31 @@ void Sim::tick() {
                 clamp_u(districts_.jobs[row]),
                 clamp_u(districts_.power_capacity[row]),
                 clamp_u(districts_.water_capacity[row]));
-            if (gate.applied)
+            if (gate.applied) {
+              gate_factor_milli = gate.factor_milli;
               demand = demand * gate.factor_milli / 1000;
+            }
+          }
+          // Land value (ADR 0012 slice 2): desirable
+          // districts develop faster, blighted slower, from
+          // the same derived reading DistrictSummary shows.
+          {
+            const int64_t util_clamped =
+                utility_milli > 1000 ? 1000 : utility_milli;
+            const LandValueReading lv = land_value_reading(
+                util_clamped, needs.environment,
+                employment_access_milli(
+                    d_jobs,
+                    cohort_eligible_workers(cohorts_, d)),
+                gate_factor_milli);
+            if (lv.applied) {
+              demand = demand *
+                       land_value_demand_factor_milli(
+                           lv.value_milli) /
+                       1000;
+              if (demand > 1000) demand = 1000;
+              if (demand < 0) demand = 0;
+            }
           }
           // Abandonment first (slice 3): remove this month's
           // share of built excess, salvage into treasury.
@@ -643,10 +667,23 @@ void Sim::tick() {
     // income minus upkeep of built capacity, after income
     // assignment. Runs even with no residents (upkeep is due
     // on what is built); deficit is kept, never hidden.
+    // ADR 0012 slice 3: levy reads the same derived land
+    // values the summary/HUD shows, aligned to district
+    // rows; districts absent from summaries price neutral.
+    std::vector<int64_t> land_values(districts_.size(), 1000);
+    for (const DistrictSummary& s : district_summaries(
+             cohorts_, districts_,
+             deficit_austerity_milli(treasury_),
+             &construction_)) {
+      const size_t row = districts_.find(s.district);
+      if (row < districts_.size())
+        land_values[row] = s.land_value_milli;
+    }
     const BudgetMonth month = monthly_budget(
         treasury_, total_income_raw(), districts_,
         BudgetPolicy{income_tax_per_mille_,
-                     property_tax_milli_per_home_});
+                     property_tax_milli_per_home_},
+        &land_values);
     if (month.applied) {
       treasury_ = month.balance_after;
       last_budget_ = month;

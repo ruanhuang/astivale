@@ -8,6 +8,7 @@
 #include "astivale/core/fixed.hpp"
 #include "astivale/sim/condition.hpp"
 #include "astivale/sim/construction.hpp"
+#include "astivale/sim/land_value.hpp"
 #include "astivale/sim/pollution.hpp"
 #include "astivale/sim/utilities.hpp"
 
@@ -1109,6 +1110,8 @@ struct DistrictSummary {
   int64_t utility_factor_milli = 1000;
   int64_t pollution_milli = 0;    // ADR 0011 slice 2, derived
   int64_t environment_milli = 0;  // effective env after pollution
+  int64_t employment_access_milli = 500;  // ADR 0012 slice 2
+  int64_t land_value_milli = 0;   // ADR 0012 slice 2, derived
 };
 inline std::vector<DistrictSummary> district_summaries(
     const CohortTable& cohorts, const DistrictTable& districts,
@@ -1219,6 +1222,17 @@ inline std::vector<DistrictSummary> district_summaries(
             .pollution_milli;
     d.utility_milli = district_utility_milli_resident_weighted(
         needs, cohorts, d.district);
+    // ADR 0012 slice 2: derived land value, same inputs the
+    // zoning demand factor reads in Sim::monthly_step.
+    d.employment_access_milli =
+        employment_access_milli(d.jobs, d.eligible_workers);
+    const int64_t util_clamped = d.utility_milli < 0
+        ? 0
+        : (d.utility_milli > 1000 ? 1000 : d.utility_milli);
+    const LandValueReading lv = land_value_reading(
+        util_clamped, d.environment_milli,
+        d.employment_access_milli, d.utility_factor_milli);
+    d.land_value_milli = lv.applied ? lv.value_milli : 0;
   }
   return out;
 }

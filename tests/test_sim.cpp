@@ -1107,7 +1107,11 @@ int main() {
       auto free = run_prop(0);
       assert(levy.property_tax_milli_per_home() == 10000);
       assert(free.property_tax_milli_per_home() == 0);
-      assert(levy.last_budget().property_tax == 10000);
+      // ADR 0012 slice 3: levy scales by land-value band
+      // [0.5x, 1.5x] around the flat 10000 (exact band math
+      // is pinned in the slice-3 pure test below).
+      assert(levy.last_budget().property_tax >= 5000 &&
+             levy.last_budget().property_tax <= 15000);
       assert(free.last_budget().property_tax == 0);
       assert(levy.treasury() > free.treasury());
       assert(levy.population() < free.population());  // burden
@@ -2240,6 +2244,95 @@ int main() {
                 (long long)prime.value_milli,
                 (long long)neutral.value_milli,
                 (long long)blighted.value_milli);
+  }
+  {
+    // ADR 0012 slice 2: helpers exact, summary exposes land
+    // value, zoning demand prefers the desirable district.
+    assert(sim::employment_access_milli(0, 0) == 500);
+    assert(sim::employment_access_milli(10, 0) == 1000);
+    assert(sim::employment_access_milli(250, 500) == 500);
+    assert(sim::employment_access_milli(9999, 500) == 1000);
+    assert(sim::employment_access_milli(-5, -5) == 500);
+    assert(sim::land_value_demand_factor_milli(0) == 500);
+    assert(sim::land_value_demand_factor_milli(1000) == 1000);
+    assert(sim::land_value_demand_factor_milli(2000) == 1500);
+    assert(sim::land_value_demand_factor_milli(-100) == 500);
+    assert(sim::land_value_demand_factor_milli(99999) == 1500);
+    // Twin districts, equal residents/homes/utilities and
+    // equal residential/commercial ceilings; district 0 is
+    // fully serviced with jobs, district 1 bare. Civic
+    // ceiling equals built in both so civic gap is zero.
+    sim::CohortTable cohorts;
+    cohorts.append_row(0);
+    cohorts.append_row(1);
+    cohorts.residents[0] = 500;
+    cohorts.residents[1] = 500;
+    cohorts.employed[0] = 300;
+    cohorts.employed[1] = 0;
+    sim::DistrictTable districts;
+    districts.append_row(0);
+    districts.append_row(1);
+    for (int i = 0; i < 2; ++i) {
+      districts.homes[i] = 1000;
+      districts.power_capacity[i] = 1500;
+      districts.water_capacity[i] = 1500;
+    }
+    districts.jobs[0] = 500;
+    districts.food_capacity[0] = 1000;
+    districts.health_capacity[0] = 1000;
+    districts.education_capacity[0] = 1000;
+    districts.leisure_capacity[0] = 1000;
+    districts.safety_capacity[0] = 1000;
+    districts.transport_capacity[0] = 1000;
+    districts.green_capacity[0] = 1000;
+    sim::ZoningTable zoning;
+    zoning.rows.push_back(sim::ZoningRow{0, {10000, 5000, 7000}});
+    zoning.rows.push_back(sim::ZoningRow{1, {10000, 5000, 0}});
+    auto summaries =
+        sim::district_summaries(cohorts, districts);
+    assert(summaries.size() == 2);
+    assert(summaries[0].land_value_milli >
+           summaries[1].land_value_milli);
+    assert(summaries[0].employment_access_milli == 1000);
+    assert(summaries[1].employment_access_milli == 0);
+    sim::Sim twin = sim::Sim::restore(
+        7, 0, cohorts, districts, /*treasury=*/500000, 100,
+        1000, sim::ConstructionQueue{}, zoning);
+    for (int i = 0; i < 3600; ++i) twin.tick();  // month 1
+    int64_t queued[2] = {0, 0};
+    for (const auto& r : twin.construction_queue().rows)
+      if (r.district == 0 || r.district == 1)
+        queued[r.district] += r.units_total - r.units_done;
+    assert(queued[0] > queued[1]);
+    // ADR 0012 slice 3: levy scales by land-value band,
+    // exact; absent/misaligned values keep the flat levy.
+    assert(sim::land_value_levy_factor_milli(1000) == 1000);
+    sim::DistrictTable levy;
+    levy.append_row(0);
+    levy.homes[0] = 1000;
+    auto levy_at = [&levy](int64_t lv) {
+      std::vector<int64_t> values{lv};
+      return sim::monthly_budget(0, 0, levy,
+                                 sim::BudgetPolicy{100, 1000},
+                                 &values)
+          .property_tax;
+    };
+    assert(levy_at(2000) == 1500);
+    assert(levy_at(1000) == 1000);
+    assert(levy_at(0) == 500);
+    assert(levy_at(1429) == 1214);  // factor 1214 milli
+    std::vector<int64_t> misaligned{2000, 2000};
+    assert(sim::monthly_budget(0, 0, levy,
+                               sim::BudgetPolicy{100, 1000},
+                               &misaligned)
+               .property_tax == 1000);
+    std::printf("land value slice3 levy hi=%lld lo=%lld\n",
+                (long long)levy_at(2000),
+                (long long)levy_at(0));
+    std::printf("land value slice2 lv=%lld/%lld queued=%lld/%lld\n",
+                (long long)summaries[0].land_value_milli,
+                (long long)summaries[1].land_value_milli,
+                (long long)queued[0], (long long)queued[1]);
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;
