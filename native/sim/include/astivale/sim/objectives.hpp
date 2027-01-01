@@ -1,5 +1,5 @@
 #pragma once
-// ADR 0020 slice 1: city objectives pure core. Milestones
+// ADR 0020 slices 1+3: city objectives pure core + tracker. Milestones
 // give the player readable goals (master plan: readable
 // causality) without touching sim state: evaluation is a
 // pure function of population/treasury/utility, derived on
@@ -69,5 +69,30 @@ inline ObjectiveProgress evaluate_objectives(
   }
   return out;
 }
+
+// Slice 3: completion announcements. Thresholds are monotone,
+// so the met set is always a prefix and completed count maps
+// to ids 1..completed. The first observation only sets the
+// baseline (loading a mature city never spams toasts); later
+// growth past the announced high-water mark announces each
+// new id once. Regression (e.g. treasury going negative)
+// never re-announces when the objective is re-met.
+struct ObjectiveTracker {
+  int64_t announced = -1;  // -1 = no baseline yet
+  // Returns how many objectives newly completed; their ids
+  // are (previous announced + 1 .. completed).
+  int64_t observe(int64_t completed) {
+    if (completed < 0) completed = 0;
+    if (completed > kObjectiveCount) completed = kObjectiveCount;
+    if (announced < 0) {
+      announced = completed;
+      return 0;
+    }
+    if (completed <= announced) return 0;
+    const int64_t newly = completed - announced;
+    announced = completed;
+    return newly;
+  }
+};
 
 }  // namespace astivale::sim

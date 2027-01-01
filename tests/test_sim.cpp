@@ -19,6 +19,7 @@
 #include "astivale/sim/geography.hpp"
 #include "astivale/sim/land_value.hpp"
 #include "astivale/sim/objectives.hpp"
+#include "astivale/sim/placement.hpp"
 #include "astivale/sim/pollution.hpp"
 #include "astivale/sim/utilities.hpp"
 #include "astivale/sim/zoning.hpp"
@@ -2510,6 +2511,70 @@ int main() {
       assert(oall.next_id == 0);
       auto oh = sim::evaluate_objectives(-10, -10, -10);
       assert(oh.completed == 0 && oh.next_population_gap == 1000);
+      // Tracker: baseline silent, growth announces once,
+      // regression + re-meet never re-announces, hostile clamp.
+      sim::ObjectiveTracker tr;
+      assert(tr.observe(2) == 0 && tr.announced == 2);
+      assert(tr.observe(2) == 0);
+      assert(tr.observe(4) == 2 && tr.announced == 4);
+      assert(tr.observe(1) == 0 && tr.announced == 4);
+      assert(tr.observe(4) == 0);
+      assert(tr.observe(99) == sim::kObjectiveCount - 4);
+      assert(tr.observe(-5) == 0);
+      sim::ObjectiveTracker fresh;
+      assert(fresh.observe(0) == 0);
+      assert(fresh.observe(1) == 1);
+    }
+    // Placement grid (ADR 0021 slice 1): exact occupancy,
+    // fail-closed hostile input, ground mapping consistent
+    // with district_at_ground.
+    {
+      sim::PlacementGrid g(2);
+      assert(g.district_count() == 2 && g.total_occupied() == 0);
+      assert(g.place(0, 0, 0));
+      assert(!g.place(0, 0, 0));       // occupied: no mutation
+      assert(g.place(0, 63, 63));
+      assert(g.place(1, 0, 0));
+      assert(g.occupied(0, 0, 0) && g.occupied(1, 0, 0));
+      assert(!g.occupied(0, 1, 0));
+      assert(g.occupied_count(0) == 2);
+      assert(g.occupied_count(1) == 1);
+      assert(g.total_occupied() == 3);
+      assert(!g.place(2, 0, 0) && !g.place(-1, 0, 0));
+      assert(!g.place(0, 64, 0) && !g.place(0, 0, -1));
+      assert(g.total_occupied() == 3);
+      assert(g.clear(0, 0, 0) && !g.clear(0, 0, 0));
+      assert(g.total_occupied() == 2);
+      sim::PlacementGrid empty(0);
+      assert(!empty.place(0, 0, 0) && empty.total_occupied() == 0);
+      sim::PlacementGrid neg(-5);
+      assert(!neg.place(0, 0, 0));
+      // Ground mapping: centre of district 0 -> local 32,32;
+      // district matches district_at_ground everywhere sampled.
+      auto c0 = sim::placement_cell_at_ground(0, 0, 2);
+      assert(c0 && c0->district == 0 && c0->local_x == 32 &&
+             c0->local_z == 32);
+      auto c1 = sim::placement_cell_at_ground(300, 0, 2);
+      assert(c1 && c1->district == 1);
+      assert(c1->local_x == (300 - 256) / 8);
+      for (double x = -700; x <= 700; x += 37.5)
+        for (double z = -700; z <= 700; z += 41.25) {
+          auto cell = sim::placement_cell_at_ground(x, z, 9);
+          auto dist = sim::district_at_ground(x, z, 9);
+          assert(cell.has_value() == dist.has_value());
+          if (cell) {
+            assert(cell->district == *dist);
+            assert(cell->local_x >= 0 && cell->local_x < 64);
+            assert(cell->local_z >= 0 && cell->local_z < 64);
+          }
+        }
+      assert(!sim::placement_cell_at_ground(
+          std::numeric_limits<double>::quiet_NaN(), 0, 2));
+      // Hash changes with occupancy, stable when unchanged.
+      const uint64_t h0 = g.hash();
+      assert(g.hash() == h0);
+      assert(g.place(1, 5, 5));
+      assert(g.hash() != h0);
     }
     std::printf("geography slice1 cell99=%d,%d dist=%lld\n",
                 geo.grid_x[99], geo.grid_y[99],

@@ -119,6 +119,39 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
   return out;
 }
 
+// Unit box 0..1, 24 vertices, indexed. Winding convention
+// (host-proven 2027-01-02, visual-streak investigation):
+// each face is clockwise viewed from outside in right-handed
+// world space (cross(b-a, c-a) = -normal), which projects to
+// positive signed area in Vulkan framebuffer coordinates
+// (y down, projection y-flipped) -- exactly what
+// VK_FRONT_FACE_COUNTER_CLOCKWISE + back culling keeps for
+// camera-facing faces. test_scene locks both facts so the
+// streaks are never "fixed" by flipping winding blindly.
+struct BoxVertex {
+  float pos[3];
+  float normal[3];
+};
+inline constexpr BoxVertex kUnitBox[] = {
+    {{0, 0, 0}, {0, 0, -1}}, {{1, 0, 0}, {0, 0, -1}},
+    {{1, 1, 0}, {0, 0, -1}}, {{0, 1, 0}, {0, 0, -1}},
+    {{1, 0, 1}, {0, 0, 1}},  {{0, 0, 1}, {0, 0, 1}},
+    {{0, 1, 1}, {0, 0, 1}},  {{1, 1, 1}, {0, 0, 1}},
+    {{0, 0, 1}, {-1, 0, 0}}, {{0, 0, 0}, {-1, 0, 0}},
+    {{0, 1, 0}, {-1, 0, 0}}, {{0, 1, 1}, {-1, 0, 0}},
+    {{1, 0, 0}, {1, 0, 0}},  {{1, 0, 1}, {1, 0, 0}},
+    {{1, 1, 1}, {1, 0, 0}},  {{1, 1, 0}, {1, 0, 0}},
+    {{0, 1, 0}, {0, 1, 0}},  {{1, 1, 0}, {0, 1, 0}},
+    {{1, 1, 1}, {0, 1, 0}},  {{0, 1, 1}, {0, 1, 0}},
+    {{0, 0, 1}, {0, -1, 0}}, {{1, 0, 1}, {0, -1, 0}},
+    {{1, 0, 0}, {0, -1, 0}}, {{0, 0, 0}, {0, -1, 0}},
+};
+inline constexpr uint16_t kUnitBoxIdx[] = {
+    0, 1, 2, 0, 2, 3,   4, 5, 6, 4, 6, 7,
+    8, 9, 10, 8, 10, 11, 12, 13, 14, 12, 14, 15,
+    16, 17, 18, 16, 18, 19, 20, 21, 22, 20, 22, 23};
+static_assert(sizeof(BoxVertex) == 24, "box vertex stride");
+
 inline uint64_t scene_checksum(const std::vector<Instance>& v) {
   uint64_t h = 1469598103934665603ull;
   for (const Instance& in : v) {

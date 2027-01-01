@@ -38,8 +38,10 @@ palette + treasury HUD emulator-verified commit 3db3790),
 touch camera core + shared view-projection + tap-picking
 math (ADR 0019 slices 1-2 CI-verified commit c09dc72;
 slice 3 gesture/tap wiring + slice 4 inertia/double-tap
-+ district info + ADR 0020 objectives HUD written
-locally, pending CI),
++ district info + ADR 0020 objectives HUD CI/emulator-
+verified commit 066aeac run 53191031768, objective line
+in screenshot; slice 3 completion tracker/toast + unit-box
+winding lock written locally, pending CI),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with

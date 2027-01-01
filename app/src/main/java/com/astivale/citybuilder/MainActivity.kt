@@ -13,6 +13,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import java.util.Locale
 import com.google.androidgamesdk.GameActivity
 
@@ -35,6 +36,17 @@ class MainActivity : GameActivity() {
     private external fun nativePickDistrict(ndcX: Float, ndcY: Float, aspect: Float): Int
     private external fun nativeDistrictInfo(district: Int): String
     private external fun nativeObjectiveLine(): String
+    private external fun nativeObjectiveToast(): Int
+    // ADR 0020 slice 3: objective names by native id (1..7).
+    private val objectiveNames = listOf(
+        "First thousand residents" to "Một nghìn cư dân đầu tiên",
+        "Solvent town" to "Thị trấn vững ngân sách",
+        "Content city" to "Thành phố hài lòng",
+        "Vertical-slice city" to "Thành phố 50 nghìn dân",
+        "Large city" to "Thành phố lớn",
+        "Metropolis" to "Đô thị lớn",
+        "Megacity" to "Siêu đô thị"
+    )
 
     private fun safeSetInstanceCount(count: Int) {
         if (loadError != null) return
@@ -94,6 +106,10 @@ class MainActivity : GameActivity() {
     private var incomeTaxStep = 2
     private var propertyTaxStep = 2
     private var paletteFeedback = ""
+    // Smoke-only scripted camera check, deferred to the first
+    // stats tick: in onCreate the sim thread has not published
+    // district info yet (len=0 in run 53191031768).
+    private var camSmokePending = false
     private fun paletteAmount(): Long =
         maxOf(1L, palette[paletteIndex].defaultAmount *
             amountSteps[paletteStep] / 100)
@@ -107,9 +123,40 @@ class MainActivity : GameActivity() {
             // On-screen stats: the device gate evidence is Nam's
             // screenshot, so numbers must be visible, not logcat-only.
             val severe = if (thermalStatus >= 3) " (SEVERE+)" else ""
+            if (camSmokePending && loadError == null) {
+                camSmokePending = false
+                try {
+                    val ok = nativeCameraGesture(0, 0.1f, 0f)
+                    val picked = nativePickDistrict(0f, 0f, 16f / 9f)
+                    val info = nativeDistrictInfo(
+                        if (picked >= 0) picked else 0)
+                    Log.i(TAG, "astivale cam intent ok=$ok " +
+                        "picked=$picked info=$info")
+                    if (picked >= 0) paletteDistrict = picked
+                } catch (t: Throwable) {
+                    Log.e(TAG, "cam intent failed", t)
+                }
+            }
             val objective = if (loadError == null) try {
                 nativeObjectiveLine()
             } catch (t: Throwable) { "" } else ""
+            // Completion toast: native announces each objective
+            // once; baseline on load is silent.
+            if (loadError == null) try {
+                val doneId = nativeObjectiveToast()
+                if (doneId in 1..objectiveNames.size) {
+                    val pair = objectiveNames[doneId - 1]
+                    val name = if (Locale.getDefault().language == "vi")
+                        pair.second else pair.first
+                    val prefix = if (Locale.getDefault().language == "vi")
+                        "Mục tiêu hoàn thành: " else "Objective complete: "
+                    Toast.makeText(this@MainActivity, prefix + name,
+                        Toast.LENGTH_LONG).show()
+                    Log.i(TAG, "astivale objective toast id=$doneId")
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "objective toast failed", t)
+            }
             statsView?.text = safeGetStats() +
                 (if (objective.isEmpty()) "" else "\n" + objective) +
                 "\nthermal=" + thermalStatus + severe +
@@ -146,15 +193,11 @@ class MainActivity : GameActivity() {
             val tool = if (savedInstanceState == null)
                 intent?.getIntExtra("tool", 0) ?: 0 else 0
             // ADR 0019 slice 3 smoke proof: scripted camera
-            // pan + centre tap pick via intent extras.
+            // pan + centre tap pick via intent extras, run on
+            // the first stats tick (district info published).
             if (savedInstanceState == null &&
-                (intent?.getIntExtra("cam", 0) ?: 0) != 0) {
-                val ok = nativeCameraGesture(0, 0.1f, 0f)
-                val picked = nativePickDistrict(0f, 0f, 16f / 9f)
-                val info = nativeDistrictInfo(if (picked >= 0) picked else 0)
-                Log.i(TAG, "astivale cam intent ok=$ok picked=$picked info=$info")
-                if (picked >= 0) paletteDistrict = picked
-            }
+                (intent?.getIntExtra("cam", 0) ?: 0) != 0)
+                camSmokePending = true
             if (tool != 0) {
                 val district = intent?.getIntExtra("district", 0) ?: 0
                 val amount = (intent?.getIntExtra("amount", 0) ?: 0).toLong()

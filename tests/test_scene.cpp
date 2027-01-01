@@ -182,6 +182,62 @@ int main() {
     }
     std::printf("camera ok eye=%.0f,%.0f,%.0f\n", e0[0], e0[1], e0[2]);
   }
+  // Unit-box winding lock (visual streaks investigation):
+  // cross(b-a, c-a) == -normal on every face, and with the
+  // attract camera the camera-facing faces (+x, +z, top)
+  // project to positive framebuffer signed area (front
+  // under VK_FRONT_FACE_COUNTER_CLOCKWISE) while the far
+  // faces project negative (culled). If either fact flips,
+  // buildings render inside-out as streaks.
+  {
+    for (int f = 0; f < 6; ++f) {
+      const auto& a = kUnitBox[f * 4];
+      const auto& b = kUnitBox[f * 4 + 1];
+      const auto& c = kUnitBox[f * 4 + 2];
+      float u[3], v[3];
+      for (int i = 0; i < 3; ++i) {
+        u[i] = b.pos[i] - a.pos[i];
+        v[i] = c.pos[i] - a.pos[i];
+      }
+      const float cr[3] = {u[1]*v[2]-u[2]*v[1],
+                           u[2]*v[0]-u[0]*v[2],
+                           u[0]*v[1]-u[1]*v[0]};
+      const float dot = cr[0]*a.normal[0] + cr[1]*a.normal[1] +
+                        cr[2]*a.normal[2];
+      if (dot != -1.0f) return 50;
+    }
+    Camera cam;
+    cam.yaw = 0.6f;
+    cam.pitch = std::atan2(950.0f, 3900.0f);
+    cam.distance = std::sqrt(3900.0f*3900.0f + 950.0f*950.0f);
+    float vp[16];
+    camera_view_proj(cam, 16.0f/9.0f, 150.0f, vp);
+    // Face order: -z, +z, -x, +x, +y, -y. Eye is +x/+z/above.
+    const bool facing[6] = {false, true, false, true, true,
+                            false};
+    for (int f = 0; f < 6; ++f) {
+      double area = 0;
+      float px[4], py[4];
+      for (int i = 0; i < 4; ++i) {
+        const auto& p = kUnitBox[f * 4 + i];
+        const float v[4] = {p.pos[0]*100, p.pos[1]*100,
+                            p.pos[2]*100, 1.0f};
+        float o[4] = {0, 0, 0, 0};
+        for (int row = 0; row < 4; ++row)
+          for (int col = 0; col < 4; ++col)
+            o[row] += vp[col*4+row] * v[col];
+        px[i] = o[0] / o[3];
+        py[i] = o[1] / o[3];
+      }
+      for (int i = 0; i < 4; ++i) {
+        const int j = (i + 1) % 4;
+        area += static_cast<double>(px[i]) * py[j] -
+                static_cast<double>(px[j]) * py[i];
+      }
+      if (facing[f] != (area > 0)) return 51;
+    }
+    std::printf("box winding ok\n");
+  }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),
               a.size() * sizeof(Instance));

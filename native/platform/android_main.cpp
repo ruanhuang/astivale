@@ -68,6 +68,12 @@ astivale::render::CameraInertia g_camera_inertia;  // under g_camera_mu
 std::mutex g_district_info_mu;
 std::vector<std::string> g_district_info;
 std::string g_objective_line;  // under g_district_info_mu
+// ADR 0020 slice 3: completion tracker + pending toast ids,
+// both touched only by the sim thread / JNI under the same
+// mutex. Baseline is silent on load (tracker contract).
+astivale::sim::ObjectiveTracker g_objective_tracker;
+std::vector<int32_t> g_objective_toasts;  // under mutex
+std::string g_objective_logged;           // sim thread only
 std::atomic<int64_t> g_district_count{2};
 
 // Defensive startup probe of the real save path (SQLite WAL store
@@ -149,9 +155,29 @@ void publish_district_info(const astivale::sim::Sim& sim) {
                   static_cast<long long>(prog.next_population_gap),
                   static_cast<long long>(prog.next_treasury_gap),
                   static_cast<long long>(prog.next_utility_gap));
+  // Slice 3: announce each newly completed objective once
+  // (log evidence + toast queue for Kotlin). Log the
+  // objective line itself only when it changes.
+  const int64_t before = g_objective_tracker.announced;
+  const int64_t newly =
+      g_objective_tracker.observe(prog.completed);
+  std::vector<int32_t> toast_ids;
+  for (int64_t i = 1; i <= newly; ++i) {
+    const int32_t id = static_cast<int32_t>(before + i);
+    toast_ids.push_back(id);
+    LOGI("astivale objective complete id=%d completed=%lld",
+         id, static_cast<long long>(prog.completed));
+  }
+  if (g_objective_logged != obuf) {
+    g_objective_logged = obuf;
+    LOGI("astivale %s", obuf);
+  }
   std::lock_guard<std::mutex> lock(g_district_info_mu);
   g_district_info = std::move(lines);
   g_objective_line = obuf;
+  g_objective_toasts.insert(g_objective_toasts.end(),
+                            toast_ids.begin(),
+                            toast_ids.end());
 }
 
 struct Shell {
@@ -681,4 +707,16 @@ Java_com_astivale_citybuilder_MainActivity_nativeObjectiveLine(
     line = g_objective_line;
   }
   return env->NewStringUTF(line.c_str());
+}
+
+// ADR 0020 slice 3: pop one pending completion toast id
+// (0 = none). Kotlin polls once per second and localises.
+extern "C" JNIEXPORT jint JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeObjectiveToast(
+    JNIEnv* /*env*/, jobject /*thiz*/) {
+  std::lock_guard<std::mutex> lock(g_district_info_mu);
+  if (g_objective_toasts.empty()) return 0;
+  const int32_t id = g_objective_toasts.front();
+  g_objective_toasts.erase(g_objective_toasts.begin());
+  return static_cast<jint>(id);
 }

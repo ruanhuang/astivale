@@ -57,30 +57,10 @@ struct Uniform {
   float sun_dir[4];
 };
 
-struct BoxVertex {
-  float pos[3];
-  float normal[3];
-};
-
-// Unit box 0..1, 24 vertices, indexed.
-const BoxVertex kBox[] = {
-    {{0, 0, 0}, {0, 0, -1}}, {{1, 0, 0}, {0, 0, -1}},
-    {{1, 1, 0}, {0, 0, -1}}, {{0, 1, 0}, {0, 0, -1}},
-    {{1, 0, 1}, {0, 0, 1}},  {{0, 0, 1}, {0, 0, 1}},
-    {{0, 1, 1}, {0, 0, 1}},  {{1, 1, 1}, {0, 0, 1}},
-    {{0, 0, 1}, {-1, 0, 0}}, {{0, 0, 0}, {-1, 0, 0}},
-    {{0, 1, 0}, {-1, 0, 0}}, {{0, 1, 1}, {-1, 0, 0}},
-    {{1, 0, 0}, {1, 0, 0}},  {{1, 0, 1}, {1, 0, 0}},
-    {{1, 1, 1}, {1, 0, 0}},  {{1, 1, 0}, {1, 0, 0}},
-    {{0, 1, 0}, {0, 1, 0}},  {{1, 1, 0}, {0, 1, 0}},
-    {{1, 1, 1}, {0, 1, 0}},  {{0, 1, 1}, {0, 1, 0}},
-    {{0, 0, 1}, {0, -1, 0}}, {{1, 0, 1}, {0, -1, 0}},
-    {{1, 0, 0}, {0, -1, 0}}, {{0, 0, 0}, {0, -1, 0}},
-};
-const uint16_t kBoxIdx[] = {0, 1, 2, 0, 2, 3,   4, 5, 6, 4, 6, 7,
-                            8, 9, 10, 8, 10, 11, 12, 13, 14, 12, 14, 15,
-                            16, 17, 18, 16, 18, 19, 20, 21, 22, 20, 22, 23};
-
+// Shared unit box (scene.hpp, host-tested winding).
+using astivale::render::BoxVertex;
+using astivale::render::kUnitBox;
+using astivale::render::kUnitBoxIdx;
 
 // Orbit camera view-projection (Vulkan clip space, y flipped).
 void orbit_view_proj(float t, float aspect, float out[16]) {
@@ -687,10 +667,10 @@ bool VulkanRenderer::init(ANativeWindow* window, uint32_t instance_count) {
     w.pBufferInfo = &dbi;
     vkUpdateDescriptorSets(m.device, 1, &w, 0, nullptr);
   }
-  if (!m.upload_buffer(kBox, sizeof(kBox), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+  if (!m.upload_buffer(kUnitBox, sizeof(kUnitBox), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                        m.vertex_buf, m.vertex_mem))
     return false;
-  if (!m.upload_buffer(kBoxIdx, sizeof(kBoxIdx),
+  if (!m.upload_buffer(kUnitBoxIdx, sizeof(kUnitBoxIdx),
                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT, m.index_buf,
                        m.index_mem))
     return false;
