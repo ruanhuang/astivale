@@ -1,9 +1,10 @@
 # ADR 0023: Road cells (design)
 
-Status: slice 1 pure core green in CI 2027-01-02
-(commit ba23c51, run 53214242431, emulator smoke
-success). Slice 2a Sim wiring written locally,
-unverified until CI. Final-only unchanged.
+Status: slices 1-2b green in CI 2027-01-02 (slice 2b
+snapshot v19 AVRD commit c9de62c, run 53216952492, all
+jobs success incl. emulator smoke, save reload
+generations verified). Slice 3a presentation written
+locally, unverified until CI. Final-only unchanged.
 
 Problem: buildings claim placement cells (ADR 0021/0022)
 but nothing connects them; transport capacity is an
@@ -40,10 +41,13 @@ with occupied/reserved building cells.
   migration verify; road district count always tracks
   the placement grid; decode cross-checks no road cell
   under a building/reservation.
-- Slice 3 (presentation): road cells project as flat
-  dark instances in the placement scene; drag preview
-  reuses tap-preview ghost with segment cells; district
-  info appends roads=cells/components.
+- Slice 3a (presentation, local): road cells project as
+  flat full-cell asphalt instances (seed 0xfffffffd) in
+  the placement scene within the same 1024 budget, road
+  hash joins the republish check, district info appends
+  roads=cells/components. Slice 3b: drag preview reuses
+  tap-preview ghost with segment cells + road tool in
+  palette.
 - Slice 4 (rules): zoning claims prefer frontage cells;
   buildings without frontage develop slower [GT];
   connectivity to a district edge gates external

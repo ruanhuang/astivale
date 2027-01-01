@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "astivale/sim/placement.hpp"
+#include "astivale/sim/roads.hpp"
 
 namespace astivale::render {
 
@@ -190,6 +191,42 @@ inline std::vector<Instance> make_placement_scene(
                           : 3.2f;
         // Ghost sentinel (seed 7 is the ground tint).
         in.seed = res ? 0xffffffffu : h;
+        out.push_back(in);
+      }
+  }
+  return out;
+}
+
+
+// ADR 0023 slice 3a: road projection. Each paved cell is a
+// flat full-cell asphalt slab (8x8 m, 0.3 m tall so it sits
+// above the ground slab without z-fighting; full cell so
+// adjacent cells read as one continuous street). Seed
+// 0xfffffffd is the shader asphalt tint. Deterministic
+// order (district, z, x), truncated at max_instances;
+// presentation only, never mutates the grid.
+inline constexpr uint32_t kRoadSeed = 0xfffffffd;
+inline std::vector<Instance> make_road_scene(
+    const sim::RoadGrid& roads, uint32_t max_instances) {
+  std::vector<Instance> out;
+  if (max_instances == 0) return out;
+  out.reserve(max_instances);
+  for (int64_t d = 0; d < roads.district_count(); ++d) {
+    const sim::GridCell cell = sim::spiral_cell(d);
+    const float ox = static_cast<float>(cell.x) * 512.0f - 256.0f;
+    const float oz = static_cast<float>(cell.y) * 512.0f - 256.0f;
+    for (int64_t z = 0; z < sim::kPlacementCellsPerSide; ++z)
+      for (int64_t x = 0; x < sim::kPlacementCellsPerSide; ++x) {
+        if (!roads.is_road(d, x, z)) continue;
+        if (out.size() >= max_instances) return out;
+        Instance in{};
+        in.pos[0] = ox + static_cast<float>(x) * 8.0f;
+        in.pos[1] = 0.0f;
+        in.pos[2] = oz + static_cast<float>(z) * 8.0f;
+        in.scale[0] = 8.0f;
+        in.scale[1] = 0.3f;
+        in.scale[2] = 8.0f;
+        in.seed = kRoadSeed;
         out.push_back(in);
       }
   }

@@ -140,7 +140,7 @@ void publish_district_info(const astivale::sim::Sim& sim) {
         buf, sizeof(buf),
         "D%d pop=%lld homes=%lld jobs=%lld employed=%lld "
         "unemployed=%lld utility=%lld worst_service_tier=%lld "
-        "queued=%lld cells=%lld/%lld",
+        "queued=%lld cells=%lld/%lld roads=%lld/%lld",
         d.district, static_cast<long long>(d.residents),
         static_cast<long long>(d.homes),
         static_cast<long long>(d.jobs),
@@ -152,7 +152,10 @@ void publish_district_info(const astivale::sim::Sim& sim) {
         static_cast<long long>(
             sim.placement().occupied_count(d.district)),
         static_cast<long long>(
-            sim.placement().reserved_count(d.district)));
+            sim.placement().reserved_count(d.district)),
+        static_cast<long long>(sim.roads().road_count(d.district)),
+        static_cast<long long>(
+            sim.roads().component_count(d.district)));
     if (d.district >= 0 &&
         static_cast<size_t>(d.district) >= lines.size())
       lines.resize(static_cast<size_t>(d.district) + 1);
@@ -478,7 +481,10 @@ extern "C" void android_main(struct android_app* app) {
       std::lock_guard<std::mutex> lock(g_preview_mu);
       preview = g_preview;
     }
-    const uint64_t h = sim.placement().hash();
+    // Roads share the placement instance budget; their
+    // hash joins the change check so paving republishes.
+    const uint64_t h = sim.placement().hash() ^
+                       (sim.roads().hash() * 1099511628211ull);
     if (h == placement_hash_seen &&
         preview.seq == preview_seq_seen)
       return;
@@ -486,6 +492,15 @@ extern "C" void android_main(struct android_app* app) {
     preview_seq_seen = preview.seq;
     auto inst = astivale::render::make_placement_scene(
         sim.placement(), 1024);
+    size_t road_count = 0;
+    if (inst.size() < 1024) {
+      auto road_inst = astivale::render::make_road_scene(
+          sim.roads(),
+          static_cast<uint32_t>(1024 - inst.size()));
+      road_count = road_inst.size();
+      inst.insert(inst.end(), road_inst.begin(),
+                  road_inst.end());
+    }
     size_t preview_count = 0;
     if (preview.active) {
       auto ghost = astivale::render::make_preview_scene(
@@ -496,8 +511,8 @@ extern "C" void android_main(struct android_app* app) {
       inst.insert(inst.end(), ghost.begin(), ghost.end());
     }
     LOGI("astivale placement scene instances=%zu "
-         "preview=%zu occupied=%lld reserved=%lld",
-         inst.size(), preview_count,
+         "preview=%zu roads=%zu occupied=%lld reserved=%lld",
+         inst.size(), preview_count, road_count,
          static_cast<long long>(
              sim.placement().total_occupied()),
          static_cast<long long>(

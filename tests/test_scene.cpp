@@ -326,6 +326,38 @@ int main() {
       return 87;
     std::printf("preview ghost ok valid/blocked/edge\n");
   }
+
+  // ADR 0023 slice 3a: road projection (flat full-cell
+  // asphalt slabs, deterministic order, budget truncation).
+  {
+    astivale::sim::PlacementGrid bg(2);
+    astivale::sim::RoadGrid rg(2);
+    // L segment (2,3)->(5,5): 4 + 2 = 6 fresh cells.
+    auto fresh = rg.add_segment(bg, 0, 2, 3, 5, 5);
+    if (!fresh || *fresh != 6) return 90;
+    if (!rg.add_segment(bg, 1, 0, 0, 0, 2)) return 91;
+    auto rs = make_road_scene(rg, 100);
+    if (rs.size() != 9) return 92;
+    for (const auto& in : rs)
+      if (in.seed != kRoadSeed || in.scale[0] != 8.0f ||
+          in.scale[1] != 0.3f || in.scale[2] != 8.0f ||
+          in.pos[1] != 0.0f)
+        return 93;
+    // First cell (2,3) district 0: -256+16, -256+24.
+    if (rs[0].pos[0] != -240.0f || rs[0].pos[2] != -232.0f)
+      return 94;
+    // District 1 spiral (1,0) cell (0,0): 256, -256; it
+    // follows all district-0 cells (order district,z,x).
+    if (rs[6].pos[0] != 256.0f || rs[6].pos[2] != -256.0f)
+      return 95;
+    // Adjacent cells tile without gaps (continuous street).
+    if (rs[1].pos[0] - rs[0].pos[0] != 8.0f) return 96;
+    if (make_road_scene(rg, 4).size() != 4) return 97;
+    if (!make_road_scene(rg, 0).empty()) return 98;
+    astivale::sim::RoadGrid empty(0);
+    if (!make_road_scene(empty, 10).empty()) return 99;
+    std::printf("road scene ok cells=9 flat asphalt\n");
+  }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),
               a.size() * sizeof(Instance));
