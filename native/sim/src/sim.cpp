@@ -31,6 +31,12 @@ void Sim::tick() {
             c.amount < 0 ? 0 : (c.amount > 1000 ? 1000 : c.amount);
         break;
       }
+      case CommandType::kSetPropertyTaxMilliPerHome: {
+        if (c.district < 0) break;  // corrupt command
+        property_tax_milli_per_home_ =
+            c.amount < 0 ? 0 : (c.amount > 10000 ? 10000 : c.amount);
+        break;
+      }
       case CommandType::kMaintainFood:
       case CommandType::kMaintainHealth:
       case CommandType::kMaintainEducation:
@@ -292,7 +298,11 @@ void Sim::tick() {
       // drops by tax_per_mille / 2 milliunits [GT] (10% tax
       // = -50, 100% = -500). Settler bonus for an empty
       // district is exempt: nobody there pays tax yet.
-      const int64_t tax_burden_milli = income_tax_per_mille_ / 2;
+      // Property levy burden likewise: rate/20 milliunits
+      // (default 1/home = -50, 10/home = -500, 0 = none).
+      const int64_t tax_burden_milli =
+          income_tax_per_mille_ / 2 +
+          property_tax_milli_per_home_ / 20;
       const int64_t utility_delta =
           residents == 0 && d_homes > 0
               ? 250  // new district with homes attracts settlers
@@ -319,7 +329,8 @@ void Sim::tick() {
     // on what is built); deficit is kept, never hidden.
     const BudgetMonth month = monthly_budget(
         treasury_, total_income_raw(), districts_,
-        BudgetPolicy{income_tax_per_mille_});
+        BudgetPolicy{income_tax_per_mille_,
+                     property_tax_milli_per_home_});
     if (month.applied) {
       treasury_ = month.balance_after;
       last_budget_ = month;
@@ -335,6 +346,8 @@ uint64_t Sim::state_hash() const {
   h = core::hash_mix(h, cohorts_.state_hash());
   h = core::hash_mix(h, static_cast<uint64_t>(treasury_));
   h = core::hash_mix(h, static_cast<uint64_t>(income_tax_per_mille_));
+  h = core::hash_mix(
+      h, static_cast<uint64_t>(property_tax_milli_per_home_));
   return h;
 }
 

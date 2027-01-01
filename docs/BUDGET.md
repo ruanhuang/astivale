@@ -12,12 +12,14 @@ Monthly step, after wage income assignment:
   deficit, reported openly, never hidden. Upkeep is due
   even with no residents (it is charged on what is built).
 - State: treasury + tax policy live in Sim, are covered by
-  the state hash, and persist in snapshot v9 (v7 and older
-  migrate treasury 0, tax 100). The shell log line carries
-  `treasury= tax_pm= budget_net=`; headless prints
-  `treasury= tax_pm=`.
+  the state hash, and persist in snapshot v10 (v9 migrates
+  property rate 1000; v7 and older migrate treasury 0, tax
+  100). The shell log line carries
+  `treasury= tax_pm= prop_milli= budget_net=`; headless
+  prints `treasury= tax_pm= prop_milli=`.
 - Tax burden: migration utility drops by
-  `income_tax_per_mille / 2` milliunits [GT] (disposable
+  `income_tax_per_mille / 2 + property_milli / 20`
+  milliunits [GT] (disposable
   income); the empty-district settler bonus is exempt.
   Host A/B, same city 12 months: 0% tax pop 2452 vs 50%
   tax pop 1836, taxed treasury higher.
@@ -37,10 +39,13 @@ Monthly step, after wage income assignment:
   `Sim::last_construction()` reports requested/built/spent
   so a shortfall is visible, never silent. Restored saves
   keep their saved treasury (no second grant).
-- Property tax (ADR 0007 slice 4): flat 1 per home per
-  month [GT], due even on empty homes, no policy knob yet.
+- Property tax (ADR 0007 slices 4+7): player policy rate
+  in milliunits per home per month (default 1000 = 1/home
+  [GT], command type 19, clamped [0, 10000]), due even on
+  empty homes, floored once on the citywide total.
   `BudgetMonth.property_tax` is reported separately from
-  income-tax revenue.
+  income-tax revenue. Host A/B 12 months: 10/home treasury
+  1138600 pop 519 vs 0/home treasury 1018600 pop 791.
 - Deficit consequences (ADR 0007 slice 5): debt interest
   5 per mille/month [GT] on a negative opening balance,
   reported as `BudgetMonth.debt_interest`; service austerity
@@ -54,7 +59,6 @@ Monthly step, after wage income assignment:
   credit limits, construction queue/time.
 
 Host evidence (placeholder rates, not balance tuning):
-headless seed 42 / 100k ticks treasury 5348950, pop 2854,
-hash c90ffbcbe0b7238a (founding grant minus construction
-plus property tax, population path unchanged, local, CI
-pending).
+headless seed 42 / 100k ticks treasury 5348200, pop 2819,
+hash 07fe459f7a106348 (property burden in migration,
+local, CI pending).

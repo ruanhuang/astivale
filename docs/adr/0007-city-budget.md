@@ -1,8 +1,8 @@
 # ADR 0007: City budget
 
 Status: slices 1-4 CI-verified (construction + property tax
-run 53149619575, shell treasury 481900); slices 5-6 written
-locally, pending CI.
+run 53149619575, shell treasury 481900); slices 5-7 written
+locally, pending CI (5-6 pushed 215d71a, run 53151335136).
 
 Plan 13.4: taxes fund public-service wages, maintenance and
 investment; player policy is a command. ADR 0006 slice 2
@@ -47,6 +47,13 @@ investment; player policy is a command. ADR 0006 slice 2
 - Slice 6 (salvage): demolition refunds 1/4 unit cost per
   actually-demolished unit, floored, in the construction
   report; over-demolition refunds only what existed.
+- Slice 7 (property-tax policy): rate in milliunits/home/
+  month (default 1000, clamp [0, 10000], command type 19),
+  persisted in snapshot v10 (136-byte header; v9 migrates
+  1000 after verifying the v9 hash), burden rate/20 in
+  migration utility. Acceptance: exact rate math, clamps,
+  codec round-trip, v9 migration fixture, A/B treasury up /
+  population down (host: 1138600/519 vs 1018600/791).
 - Later: business/consumption taxes, loan principal/credit
   limits, construction queue/time; each its own slice with
   A/B evidence.

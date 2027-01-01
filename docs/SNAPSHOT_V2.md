@@ -146,3 +146,12 @@ condition=1000 after verifying their pre-condition hashes and
 re-hash under v9; corrupt old hashes fail closed. AVDT
 version is pinned by snapshot version (v9 -> v3, v6-v8 -> v2,
 v5 -> v1).
+
+## Addendum: snapshot v10 (property-tax policy, ADR 0007 slice 7)
+
+Snapshot v10 header is 136 bytes: the v9 fields plus i64
+property_tax_milli_per_home before the state hash, which now
+covers it. v9 and older decode with the default rate 1000
+after verifying their own hash and re-hash under v10; corrupt
+old hashes fail closed. A rate outside [0, 10000] fails
+closed. AVDT version pinning is unchanged (v9+ -> v3).

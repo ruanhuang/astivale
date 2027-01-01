@@ -17,6 +17,9 @@ namespace astivale::sim {
 // Broken district table -> applied=false, figures zero.
 struct BudgetPolicy {
   int64_t income_tax_per_mille = 100;
+  // Property levy per home per month in milliunits
+  // (1000 = 1.0/home, ADR 0007 slice 7 policy knob).
+  int64_t property_tax_milli_per_home = 1000;
 };
 struct BudgetMonth {
   int64_t tax_revenue = 0;       // income tax only
@@ -46,13 +49,20 @@ inline BudgetMonth monthly_budget(int64_t balance,
           ? static_cast<__int128>(total_income_raw >> 32)
           : 0;
   __int128 tax = income_units * tax_pm / 1000;
-  // Property tax (ADR 0007 slice 4): flat levy of 1 per home
-  // per month [GT], due even when homes stand empty (it is
-  // charged on built housing, like upkeep). No policy knob
-  // yet; a rate command is a later slice.
-  __int128 property_tax = 0;
+  // Property tax (ADR 0007 slices 4+7): levy per home per
+  // month at the policy rate (default 1000 milli = 1/home
+  // [GT], clamped [0, 10000]), due even when homes stand
+  // empty (charged on built housing, like upkeep). Floored
+  // once on the citywide total, exact and deterministic.
+  const int64_t prop_milli = policy.property_tax_milli_per_home < 0
+      ? 0
+      : (policy.property_tax_milli_per_home > 10000
+             ? 10000
+             : policy.property_tax_milli_per_home);
+  __int128 homes_total = 0;
   for (size_t i = 0; i < districts.size(); ++i)
-    property_tax += districts.homes[i];
+    homes_total += districts.homes[i];
+  __int128 property_tax = homes_total * prop_milli / 1000;
   __int128 upkeep = 0;
   for (size_t i = 0; i < districts.size(); ++i) {
     upkeep += static_cast<__int128>(districts.homes[i]) +

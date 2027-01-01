@@ -33,6 +33,9 @@ enum class CommandType : uint32_t {
   kMaintainSafety = 16,
   kMaintainTransport = 17,
   kMaintainGreen = 18,
+  // Citywide property-tax policy (ADR 0007 slice 7): amount
+  // is milliunits per home per month, clamped [0, 10000].
+  kSetPropertyTaxMilliPerHome = 19,
 };
 
 struct Command {
@@ -54,7 +57,8 @@ class Sim {
   // closed: a corrupt table never partially restores).
   static Sim restore(uint64_t seed, uint64_t tick, CohortTable cohorts,
                      DistrictTable districts, int64_t treasury = 0,
-                     int64_t income_tax_per_mille = 100) {
+                     int64_t income_tax_per_mille = 100,
+                     int64_t property_tax_milli_per_home = 1000) {
     Sim sim(seed);
     sim.tick_ = tick;
     sim.cohorts_ = std::move(cohorts);
@@ -67,6 +71,11 @@ class Sim {
         income_tax_per_mille < 0 ? 0
         : (income_tax_per_mille > 1000 ? 1000
                                        : income_tax_per_mille);
+    sim.property_tax_milli_per_home_ =
+        property_tax_milli_per_home < 0 ? 0
+        : (property_tax_milli_per_home > 10000
+               ? 10000
+               : property_tax_milli_per_home);
     return sim;
   }
   // Scalar restore: pre-v5 snapshot migration path only
@@ -132,6 +141,9 @@ class Sim {
   int64_t income_tax_per_mille() const {
     return income_tax_per_mille_;
   }
+  int64_t property_tax_milli_per_home() const {
+    return property_tax_milli_per_home_;
+  }
   const BudgetMonth& last_budget() const { return last_budget_; }
   // Most recent construction outcome (reporting only, not
   // hashed): requested vs built so an unaffordable build's
@@ -156,6 +168,7 @@ class Sim {
   DistrictTable districts_;  // homes/jobs/services per district
   int64_t treasury_ = kFoundingTreasury;
   int64_t income_tax_per_mille_ = 100;
+  int64_t property_tax_milli_per_home_ = 1000;
   BudgetMonth last_budget_;
   ConstructionReport last_construction_;
   std::vector<Command> pending_;

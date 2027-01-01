@@ -105,11 +105,15 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   // 53141238925; the planned 2600/950 never landed, run
   // 53142914346 screenshot identical framing). 2500/700
   // (~16 deg) was a grazing slab of roof streaks (run
-  // 53144598625). 2100/1350: ~33 deg elevation, radius just
-  // past the half-diagonal, heights should silhouette while
-  // streets stay readable. All instances still draw.
-  const float eye[3] = {std::sin(ang) * 2100.0f, 1350.0f,
-                        std::cos(ang) * 2100.0f};
+  // 53144598625). 2100/1350 framed the whole 2.6 km grid:
+  // buildings were 2-3 px roof flecks, no facade or skyline
+  // read (run 53151335136 screenshot, skewed heights + fog).
+  // Frame the downtown subset instead: 950/600 (~32 deg)
+  // puts centre towers at readable size while suburbs form
+  // the foreground; all instances still draw (off-frame ones
+  // clip). Presentation only.
+  const float eye[3] = {std::sin(ang) * 950.0f, 600.0f,
+                        std::cos(ang) * 950.0f};
   float fwd[3] = {-eye[0], -eye[1], -eye[2]};
   float fl = std::sqrt(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
   for (float& v : fwd) v /= fl;

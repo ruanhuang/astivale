@@ -1058,6 +1058,50 @@ int main() {
     assert(taxed.population() <= untaxed.population());  // tax burden
     assert(run_city(99999).income_tax_per_mille() == 1000);
     assert(run_city(-5).income_tax_per_mille() == 0);
+    // Slice 7 property-tax policy: exact rate math, clamps,
+    // command wiring, treasury/population tradeoff.
+    {
+      auto half = sim::monthly_budget(
+          0, 0, d, sim::BudgetPolicy{100, 500});
+      assert(half.property_tax == 500);  // 1000 homes x 0.5
+      auto frac = sim::monthly_budget(
+          0, 0, d, sim::BudgetPolicy{100, 333});
+      assert(frac.property_tax == 333);
+      auto hostile_p = sim::monthly_budget(
+          0, 0, d, sim::BudgetPolicy{100, 999999});
+      assert(hostile_p.property_tax == 10000);  // clamped 10/home
+      auto neg_p = sim::monthly_budget(
+          0, 0, d, sim::BudgetPolicy{100, -5});
+      assert(neg_p.property_tax == 0);
+      auto run_prop = [](int64_t rate) {
+        sim::Sim city(42);
+        city.enqueue({1, sim::CommandType::kBuildHomes, 1000, 0});
+        city.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
+        city.enqueue({1, sim::CommandType::kAddJobs, 300, 0});
+        city.enqueue(
+            {1, sim::CommandType::kSetPropertyTaxMilliPerHome,
+             rate, 0});
+        for (int i = 0; i < 3600 * 12; ++i) city.tick();
+        return city;
+      };
+      auto levy = run_prop(10000);
+      auto free = run_prop(0);
+      assert(levy.property_tax_milli_per_home() == 10000);
+      assert(free.property_tax_milli_per_home() == 0);
+      assert(levy.last_budget().property_tax == 10000);
+      assert(free.last_budget().property_tax == 0);
+      assert(levy.treasury() > free.treasury());
+      assert(levy.population() < free.population());  // burden
+      assert(run_prop(999999).property_tax_milli_per_home() ==
+             10000);
+      assert(run_prop(-5).property_tax_milli_per_home() == 0);
+      std::printf("property tax treasury levy=%lld free=%lld "
+                  "pop levy=%lld free=%lld\n",
+                  (long long)levy.treasury(),
+                  (long long)free.treasury(),
+                  (long long)levy.population(),
+                  (long long)free.population());
+    }
     std::printf("budget state treasury taxed=%lld untaxed=%lld\n",
                 (long long)taxed.treasury(),
                 (long long)untaxed.treasury());
