@@ -24,29 +24,49 @@ inline uint32_t hash32(uint32_t x) {
   return x;
 }
 
-// Grid city centred on origin, 24 m pitch. Heights fall off from the
-// centre so the skyline reads as a city, not a noise field.
+// Grid city centred on origin, 22 m pitch with a 16 m avenue
+// gap every 8 blocks so streets read from altitude instead of a
+// dense noise field. Footprints 10-15 m leave visible street
+// space; heights quantise to 3.2 m floors (min 2) and fall off
+// from the centre so the skyline reads as a city. Rows derive
+// from count, so any count stays centred. Deterministic in
+// (count, seed); presentation only, never sim state.
 inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
   std::vector<Instance> out;
   out.reserve(count);
-  const uint32_t cols = 160;
+  const uint32_t cols = count < 160 ? (count == 0 ? 1 : count) : 160;
+  const uint32_t rows = count == 0 ? 0 : (count + cols - 1) / cols;
+  auto axis_pos = [](uint32_t g, uint32_t n) {
+    // Cell pitch 22 m plus avenue gaps; centre on the grid span.
+    const float span = static_cast<float>(n - 1) * 22.0f +
+                       static_cast<float>((n - 1) / 8) * 16.0f;
+    return static_cast<float>(g) * 22.0f +
+           static_cast<float>(g / 8) * 16.0f - span * 0.5f;
+  };
   for (uint32_t i = 0; i < count; ++i) {
     const uint32_t gx = i % cols;
     const uint32_t gz = i / cols;
     const uint32_t h = hash32(seed + i * 2654435761u);
-    const float cx = (static_cast<float>(gx) - 80.0f) / 80.0f;
-    const float cz = (static_cast<float>(gz) - 62.0f) / 62.0f;
+    const float cx = cols > 1
+        ? (static_cast<float>(gx) / static_cast<float>(cols - 1)) * 2.0f - 1.0f
+        : 0.0f;
+    const float cz = rows > 1
+        ? (static_cast<float>(gz) / static_cast<float>(rows - 1)) * 2.0f - 1.0f
+        : 0.0f;
     const float centre = 1.0f - (cx * cx + cz * cz) * 0.5f;
-    const float height =
+    const float raw_height =
         (8.0f + static_cast<float>(h % 1000) / 1000.0f * 82.0f) *
         (centre > 0.25f ? centre : 0.25f);
+    const uint32_t floors = raw_height < 6.4f
+        ? 2u
+        : static_cast<uint32_t>(raw_height / 3.2f + 0.5f);
     Instance in;
-    in.pos[0] = (static_cast<float>(gx) - 80.0f) * 24.0f;
+    in.pos[0] = axis_pos(gx, cols);
     in.pos[1] = 0.0f;
-    in.pos[2] = (static_cast<float>(gz) - 62.0f) * 24.0f;
-    in.scale[0] = 12.0f + static_cast<float>((h >> 8) % 7);
-    in.scale[1] = height;
-    in.scale[2] = 12.0f + static_cast<float>((h >> 16) % 7);
+    in.pos[2] = axis_pos(gz, rows);
+    in.scale[0] = 10.0f + static_cast<float>((h >> 8) % 6);
+    in.scale[1] = static_cast<float>(floors) * 3.2f;
+    in.scale[2] = 10.0f + static_cast<float>((h >> 16) % 6);
     in.seed = h;
     out.push_back(in);
   }

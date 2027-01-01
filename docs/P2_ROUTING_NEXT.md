@@ -66,3 +66,17 @@ discovery, so decrease-key/lazy-reinsertion volume is small;
 heap choice is not the bottleneck at P2 size. Bigger wins, if
 needed, are fewer trees (destination grouping) or incremental
 repricing, both Phase 3 query-shape decisions.
+
+## Incremental repricing (2027-01-01, host only, local)
+
+`bench/traffic_bench.cpp` third run: reprice only arcs whose
+flow changed since the last tree (assignment-touched arcs, plus
+flow-carrying arcs at the per-iteration reset) instead of all
+~59.5k arcs per tree. Full-size grid: flow checksum identical
+(6b8f68f435aa8235), relaxations/improvements identical,
+pricing_ms_avg 0.569 -> 0.064 ms/tree, tree_ms_avg 2.760 ->
+2.326 ms (host ranking only, -O2 Release, this host; asserted
+in the bench, quick mode in ctest). Destination grouping was
+already the bench shape (one tree per destination, origins
+grouped by destination). Remaining tree cost is heap +
+relaxation; device timing still unverified.

@@ -101,10 +101,45 @@ double price_arcs(const Graph& g, std::vector<int32_t>& arc_time) {
   return std::chrono::duration<double, std::milli>(t1 - t0).count();
 }
 
+// Incremental repricing: arc times depend only on arc flow, and
+// flow changes only on arcs an assignment walk touches (plus the
+// per-iteration reset of arcs that carried flow). Repricing just
+// the dirty arcs must yield bit-identical arc_time to full
+// pricing, hence identical trees/checksum; only pricing cost
+// drops. Bench-only until Phase 3 fixes the query shape.
+struct PricingState {
+  std::vector<int32_t> arc_time;
+  std::vector<char> dirty;
+  std::vector<int> dirty_list;
+  bool initialized = false;
+  void mark_dirty(int arc) {
+    if (!dirty[arc]) { dirty[arc] = 1; dirty_list.push_back(arc); }
+  }
+};
+double price_arcs_incremental(const Graph& g, PricingState& st) {
+  auto t0 = std::chrono::steady_clock::now();
+  if (!st.initialized) {
+    st.dirty.assign(g.arc_to.size(), 0);
+    price_arcs(g, st.arc_time);
+    st.initialized = true;
+  } else {
+    for (int arc : st.dirty_list) {
+      st.arc_time[arc] = (int32_t)travel_ms(g, arc);
+      st.dirty[arc] = 0;
+    }
+    st.dirty_list.clear();
+  }
+  auto t1 = std::chrono::steady_clock::now();
+  return std::chrono::duration<double, std::milli>(t1 - t0).count();
+}
+
 double dijkstra(const Graph& g, int dest, std::vector<int64_t>& dist,
                 std::vector<int>& parent_arc,
-                std::vector<int32_t>& arc_time) {
-  double pricing_ms = price_arcs(g, arc_time);
+                std::vector<int32_t>& arc_time,
+                PricingState* pricing = nullptr) {
+  double pricing_ms = pricing ? price_arcs_incremental(g, *pricing)
+                              : price_arcs(g, arc_time);
+  const std::vector<int32_t>& times = pricing ? pricing->arc_time : arc_time;
   const int64_t kInf = (int64_t)4e14;
   dist.assign(g.nodes(), kInf);
   parent_arc.assign(g.nodes(), -1);  // arc from node toward destination
@@ -157,7 +192,7 @@ double dijkstra(const Graph& g, int dest, std::vector<int64_t>& dist,
     for (int arc = g.head[u]; arc < g.head[u + 1]; ++arc) {
       ++g_tree_stats.relaxations;
       int v = g.arc_to[arc];
-      int64_t nd = d + arc_time[arc];
+      int64_t nd = d + times[arc];
       if (nd < dist[v]) {
         ++g_tree_stats.improvements;
         dist[v] = nd;
@@ -208,8 +243,11 @@ struct RadixHeap64 {
 double dijkstra_radix(const Graph& g, int dest,
                       std::vector<int64_t>& dist,
                       std::vector<int>& parent_arc,
-                      std::vector<int32_t>& arc_time) {
-  double pricing_ms = price_arcs(g, arc_time);
+                      std::vector<int32_t>& arc_time,
+                      PricingState* pricing = nullptr) {
+  double pricing_ms = pricing ? price_arcs_incremental(g, *pricing)
+                              : price_arcs(g, arc_time);
+  const std::vector<int32_t>& times = pricing ? pricing->arc_time : arc_time;
   const int64_t kInf = (int64_t)4e14;
   dist.assign(g.nodes(), kInf);
   parent_arc.assign(g.nodes(), -1);
@@ -227,7 +265,7 @@ double dijkstra_radix(const Graph& g, int dest,
       ++g_tree_stats.relaxations;
       int v = g.arc_to[arc];
       if (settled[v]) continue;
-      int64_t nd = d + arc_time[arc];
+      int64_t nd = d + times[arc];
       if (nd < dist[v]) {
         ++g_tree_stats.improvements;
         dist[v] = nd;
@@ -250,7 +288,8 @@ struct Result {
 };
 
 Result run_assignment(Graph& g, int origins, int dests, int iterations,
-                      uint64_t seed, HeapKind heap_kind) {
+                      uint64_t seed, HeapKind heap_kind,
+                      bool incremental_pricing = false) {
   uint64_t s = seed;
   std::vector<int> dest_nodes, origin_nodes;
   std::vector<int64_t> demand;
@@ -265,13 +304,19 @@ Result run_assignment(Graph& g, int origins, int dests, int iterations,
   std::vector<int64_t> dist;
   std::vector<int> parent_arc;
   std::vector<int32_t> arc_time;
+  PricingState pricing;
   for (int iter = 0; iter < iterations; ++iter) {
+    if (incremental_pricing && pricing.initialized) {
+      for (size_t arc = 0; arc < g.arc_flow.size(); ++arc)
+        if (g.arc_flow[arc] != 0) pricing.mark_dirty((int)arc);
+    }
     std::fill(g.arc_flow.begin(), g.arc_flow.end(), 0);
     for (int d = 0; d < dests; ++d) {
       auto t0 = std::chrono::steady_clock::now();
+      PricingState* pp = incremental_pricing ? &pricing : nullptr;
       r.pricing_ms += heap_kind == HeapKind::kRadix
-          ? dijkstra_radix(g, dest_nodes[d], dist, parent_arc, arc_time)
-          : dijkstra(g, dest_nodes[d], dist, parent_arc, arc_time);
+          ? dijkstra_radix(g, dest_nodes[d], dist, parent_arc, arc_time, pp)
+          : dijkstra(g, dest_nodes[d], dist, parent_arc, arc_time, pp);
       auto t1 = std::chrono::steady_clock::now();
       r.tree_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
       for (int o = 0; o < origins; ++o) {
@@ -286,6 +331,7 @@ Result run_assignment(Graph& g, int origins, int dests, int iterations,
         while (node != dest_nodes[d] && guard++ < g.nodes()) {
           int arc = parent_arc[node];
           g.arc_flow[arc] += demand[o];
+          if (incremental_pricing) pricing.mark_dirty(arc);
           node = g.arc_to[arc];
         }
       }
@@ -338,6 +384,17 @@ int main(int argc, char** argv) {
   }
   if (r1.checksum != r2.checksum || r1.total_flow != r2.total_flow) {
     std::printf("FAIL radix checksum mismatch\n"); return 1;
+  }
+  Graph g3 = make_grid(w, h, 0xA5717A1EULL);
+  Result r3 = run_assignment(g3, origins, dests, iterations, 12345,
+                             HeapKind::k4Ary, true);
+  std::printf("incremental-pricing tree_ms_avg=%.3f pricing_ms_avg=%.3f checksum=%016llx total_flow=%lld\n",
+              r3.tree_ms, r3.pricing_ms, (unsigned long long)r3.checksum,
+              (long long)r3.total_flow);
+  if (r1.checksum != r3.checksum || r1.total_flow != r3.total_flow ||
+      r1.relaxations != r3.relaxations ||
+      r1.improvements != r3.improvements) {
+    std::printf("FAIL incremental pricing mismatch\n"); return 1;
   }
   std::printf("P2 BENCH OK (host only; A55 target <=2 ms/tree unverified)\n");
   return 0;

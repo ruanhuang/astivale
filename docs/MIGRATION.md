@@ -1,7 +1,8 @@
 # External migration (master plan 11.4)
 
-Status: implemented locally 2027-01-01 (session 18:07), pending CI
-on next push. Rates are placeholders [GT], not benchmarks.
+Status: implemented 2027-01-01 (sessions 18:07 + 18:22 local
+per-district utility), CI pending for the per-district step.
+Rates are placeholders [GT], not benchmarks.
 
 ## Model
 
@@ -19,25 +20,37 @@ replays are bit-identical on every device. Logistic comes from a
 fixed-point LUT (`core::logistic_fixed`, x in [-8, 8] step 0.25,
 linear interpolation, never exactly 0 or 1); no libm in the sim.
 
-## Sim wiring (placeholder utility)
+## Sim wiring (per-district utility, placeholder inputs)
 
-Until services drive U_d, utility is employment opportunity:
-jobs vs 60% participation mapped to [-500, 500] milliunits
-(coverage = neutral, no jobs = -500, double coverage = +500).
-An empty city with homes gets +250 so settlers arrive. Monthly
-rates: base_out 20 per mille, rho 100 per mille of vacant
-capacity (homes * 3 - population).
+Migration runs per district. Utility delta =
+(U_d - 500) + employment-opportunity term, where
+U_d = sum_k w_k * s_k over the eight plan 11.3 needs
+(housing 250, food 150, health/education 125, safety/transport
+100, leisure/environment 75 per mille). Housing s_k is live
+(vacant share of capacity, 0 with no homes); the other seven
+needs stay neutral 500 until service coverage exists.
+Employment opportunity (jobs vs 60% participation, citywide
+until workplaces are per-district) maps to [-500, 500]
+milliunits and stands in for the income part of utility.
+Vacant capacity (homes * 3 - population) is allocated across
+districts proportional to residents, exact total (floor shares,
+leftover +1 in district order); an empty city gives it all to
+the founding district, and an empty city with homes gets +250
+so settlers arrive. Monthly rates: base_out 20 per mille,
+rho 100 per mille of vacant capacity.
 
 Observed host behaviour (seed 42): attractive district
 (delta +1000, 20k vacant) +9,820 / -90 in a month; unattractive
 (delta -1000) +180 / -4,910. Headless scenario (1000 homes,
-1500 jobs) equilibrates at pop ~2,600 of 3,000 capacity instead
-of pinning at the housing cap.
+1500 jobs) equilibrates at pop ~2,500 of 3,000 capacity instead
+of pinning at the housing cap (per-district utility wiring,
+seed 42: 100k ticks pop 2514 hash b2ee00590c992977).
 
 ## Next
 
-- Per-district utility from services/needs (plan 11.3 s_k) once
-  service coverage exists; migration then runs per district.
+- Live s_k from service coverage (food/health/education/...)
+  and per-district jobs/homes, replacing the neutral needs and
+  citywide employment term; per-group weights w_k(group).
 - Immigrant cohort split by age/income distribution via
   largest-remainder when cohort bands land (plan 11.4).
 - Tune rates against the Phase 3 vertical slice, not before.

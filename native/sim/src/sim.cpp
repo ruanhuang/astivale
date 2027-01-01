@@ -62,30 +62,63 @@ void Sim::tick() {
     if (population() > 0)
       cohort_monthly_step(&cohorts_, seed_, tick_, kBirthPerMille,
                           kDeathPerMille, capacity);
-    // External migration (plan 11.4) for the founding district.
-    // Utility placeholder until services drive U_d: employment
-    // opportunity vs 60% participation, mapped to [-500, 500]
-    // milliunits (jobs covering participation => neutral 0,
-    // no jobs => -500, double coverage => +500). Immigration
-    // scales with vacant capacity, so an empty city with homes
-    // still receives its first residents; with no homes nobody
-    // arrives and residents drift away. Rates are placeholders
-    // [GT] to tune against the vertical slice, not benchmarks.
+    // External migration (plan 11.4), per district. Utility
+    // delta = (U_d - 500) + employment-opportunity term, where
+    // U_d comes from district needs s_k (plan 11.3): housing is
+    // live (vacant share of capacity, 0 with no homes), the
+    // other seven needs stay neutral 500 until service coverage
+    // exists. Employment opportunity (jobs vs 60% participation,
+    // citywide until workplaces are per-district) maps to
+    // [-500, 500] milliunits and stands in for the income part
+    // of utility. Immigration scales with vacant capacity
+    // (homes * 3 - population), allocated across districts
+    // proportional to residents with exact total (floor shares,
+    // leftover +1 in district order); an empty city gives all
+    // vacant capacity to the founding district so settlers can
+    // arrive. Rates are placeholders [GT], not benchmarks.
     const int64_t pop = population();
-    int64_t utility_milli = -500;
+    const int64_t vacant = capacity > pop ? capacity - pop : 0;
+    int64_t employment_milli = -500;
     if (pop > 0) {
       __int128 ratio = static_cast<__int128>(jobs_) * 1000 /
                        (static_cast<__int128>(pop) * 3 / 5 + 1);
       __int128 delta = (ratio - 1000) / 2;
-      utility_milli = delta < -500 ? -500
-                      : (delta > 500 ? 500 : static_cast<int64_t>(delta));
-    } else if (homes_ > 0) {
-      utility_milli = 250;  // new town with homes attracts settlers
+      employment_milli = delta < -500 ? -500
+                         : (delta > 500 ? 500
+                                        : static_cast<int64_t>(delta));
     }
-    const int64_t vacant = capacity > pop ? capacity - pop : 0;
-    external_migration(&cohorts_, seed_, tick_, /*district=*/0, vacant,
-                       utility_milli, /*base_out_per_mille=*/20,
-                       /*rho_per_mille=*/100);
+    DistrictNeeds needs;
+    needs.housing = capacity > 0
+        ? static_cast<int64_t>(static_cast<__int128>(vacant) * 1000 /
+                               capacity)
+        : 0;
+    const int64_t utility_delta =
+        pop == 0 && homes_ > 0
+            ? 250  // new town with homes attracts settlers
+            : (district_utility_milli(needs) - 500) + employment_milli;
+    std::vector<DistrictTotals> districts = district_totals(cohorts_);
+    if (districts.empty()) districts.push_back({0, 0, 0});
+    std::vector<int64_t> vacant_share(districts.size(), 0);
+    if (pop > 0) {
+      int64_t allocated = 0;
+      for (size_t i = 0; i < districts.size(); ++i) {
+        vacant_share[i] = static_cast<int64_t>(
+            static_cast<__int128>(vacant) * districts[i].residents / pop);
+        allocated += vacant_share[i];
+      }
+      for (size_t i = 0; allocated < vacant && i < districts.size(); ++i) {
+        vacant_share[i] += 1;
+        ++allocated;
+      }
+    } else {
+      vacant_share[0] = vacant;
+    }
+    for (size_t i = 0; i < districts.size(); ++i) {
+      external_migration(&cohorts_, seed_, tick_, districts[i].district,
+                         vacant_share[i], utility_delta,
+                         /*base_out_per_mille=*/20,
+                         /*rho_per_mille=*/100);
+    }
     // Employment follows workplaces (60% participation placeholder
     // until age bands drive it): exact conservation, deterministic.
     // No jobs => employed falls to 0 at the monthly step.

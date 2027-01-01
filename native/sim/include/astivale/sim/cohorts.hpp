@@ -260,6 +260,42 @@ inline std::vector<DistrictTotals> district_totals(
   return out;
 }
 
+// District needs satisfaction s_k (plan 11.3): eight needs in
+// milliunits [0, 1000] (fixed-point, never float). Utility
+// U_d = sum_k w_k * s_k (plan 11.4) with placeholder weights
+// [GT] summing to 1000, so U_d stays in [0, 1000] milliunits
+// and 500 is the neutral/outside reference. Inputs clamp, so a
+// hostile or corrupt coverage value can never push utility out
+// of range; the function is pure integer arithmetic, identical
+// on every device. Per-group weights w_k(group) land with the
+// socio-economic cohort bands; one weight set until then.
+struct DistrictNeeds {
+  int64_t housing = 500;
+  int64_t food = 500;
+  int64_t health = 500;
+  int64_t education = 500;
+  int64_t leisure = 500;
+  int64_t safety = 500;
+  int64_t transport = 500;
+  int64_t environment = 500;
+};
+inline int64_t district_utility_milli(const DistrictNeeds& n) {
+  auto clamp = [](int64_t v) {
+    return v < 0 ? int64_t{0} : (v > 1000 ? int64_t{1000} : v);
+  };
+  // Weights per mille: housing dominates (a city people cannot
+  // live in attracts nobody), then food/health/education.
+  __int128 acc = static_cast<__int128>(clamp(n.housing)) * 250 +
+                 static_cast<__int128>(clamp(n.food)) * 150 +
+                 static_cast<__int128>(clamp(n.health)) * 125 +
+                 static_cast<__int128>(clamp(n.education)) * 125 +
+                 static_cast<__int128>(clamp(n.leisure)) * 75 +
+                 static_cast<__int128>(clamp(n.safety)) * 100 +
+                 static_cast<__int128>(clamp(n.transport)) * 100 +
+                 static_cast<__int128>(clamp(n.environment)) * 75;
+  return static_cast<int64_t>(acc / 1000);
+}
+
 // External migration for one district (plan 11.4): the same
 // utility gap drives both flows against the outside account, so
 // total_after == total_before + immigrants - emigrants exactly.

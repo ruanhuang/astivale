@@ -398,6 +398,49 @@ int main() {
     assert(city.total_income_raw() ==
            city.employed() * (int64_t{1500} << 32));
   }
+  // District utility from needs s_k (plan 11.3/11.4): neutral
+  // 500, extremes exact, housing weight, hostile inputs clamp,
+  // monotonic in every need.
+  {
+    sim::DistrictNeeds n;
+    assert(sim::district_utility_milli(n) == 500);
+    n = {0, 0, 0, 0, 0, 0, 0, 0};
+    assert(sim::district_utility_milli(n) == 0);
+    n = {1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000};
+    assert(sim::district_utility_milli(n) == 1000);
+    n = {1000, 0, 0, 0, 0, 0, 0, 0};
+    assert(sim::district_utility_milli(n) == 250);  // housing w=250
+    n = {999999, -5, 500, 500, 500, 500, 500, 500};
+    int64_t u = sim::district_utility_milli(n);
+    assert(u >= 0 && u <= 1000);
+    sim::DistrictNeeds lo, hi;
+    hi.health = 1000;
+    assert(sim::district_utility_milli(hi) >
+           sim::district_utility_milli(lo));
+  }
+  // Per-district migration wiring: both districts receive
+  // immigrants from shared vacant capacity, deterministically.
+  {
+    auto run = [] {
+      sim::Sim city(42);
+      city.enqueue({1, sim::CommandType::kBuildHomes, 2000});
+      city.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
+      city.enqueue({1, sim::CommandType::kAddResidents, 500, 1});
+      city.enqueue({1, sim::CommandType::kAddJobs, 3000});
+      for (int i = 0; i < 3600; ++i) city.tick();
+      return city;
+    };
+    sim::Sim a = run();
+    sim::Sim b = run();
+    auto totals = sim::district_totals(a.cohorts());
+    assert(totals.size() == 2);
+    assert(totals[0].residents > 500 && totals[1].residents > 500);
+    assert(a.population() <= 6000 && a.cohorts().invariants_hold());
+    assert(a.state_hash() == b.state_hash());
+    std::printf("per-district migration d0=%lld d1=%lld\n",
+                (long long)totals[0].residents,
+                (long long)totals[1].residents);
+  }
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }
