@@ -12,7 +12,8 @@ codecs with corruption tests (snapshot v3: cohorts + jobs inside
 Sim, population derived, v1/v2 saves migrate; district commands,
 command log v2), save store on pinned SQLite 3.55.0
 fetched+hash-verified in CI, radix-heap traffic bench with
-identical flow checksum). First on-device run (v0.0.1, Galaxy
+identical flow checksum, utility-driven external migration +
+wage income in the monthly step, docs/MIGRATION.md). First on-device run (v0.0.1, Galaxy
 A32 SM-A325F/DS, Android 13) crashed on launch; v0.0.2 hardens
 the Vulkan/shell failure paths and shows any remaining error on
 screen instead of dying. Delivery is final-only: no intermediate

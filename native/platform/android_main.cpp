@@ -112,11 +112,12 @@ extern "C" void android_main(struct android_app* app) {
   // log line is the emulator smoke's sim evidence.
   for (int i = 0; i < 3600; ++i) sim.tick();
   LOGI("astivale shell up: pop=%lld homes=%lld jobs=%lld "
-       "employed=%lld hash=%016llx",
+       "employed=%lld income=%lld hash=%016llx",
        static_cast<long long>(sim.population()),
        static_cast<long long>(sim.homes()),
        static_cast<long long>(sim.jobs()),
        static_cast<long long>(sim.employed()),
+       static_cast<long long>(sim.total_income_raw() >> 32),
        static_cast<unsigned long long>(sim.state_hash()));
 
   const char* internal_path =

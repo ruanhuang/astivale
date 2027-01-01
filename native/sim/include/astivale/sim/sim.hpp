@@ -59,6 +59,12 @@ class Sim {
     for (int64_t v : cohorts_.employed) t += v;
     return t;
   }
+  // Total monthly wage income, Q32.32 raw (saturated sum).
+  int64_t total_income_raw() const {
+    __int128 t = 0;
+    for (int64_t v : cohorts_.income) t += v;
+    return t > INT64_MAX ? INT64_MAX : static_cast<int64_t>(t);
+  }
   const CohortTable& cohorts() const { return cohorts_; }
   uint64_t state_hash() const;
 

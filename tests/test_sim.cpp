@@ -268,6 +268,136 @@ int main() {
       assert(t.invariants_hold());
     }
   }
+
+  // Logistic LUT (plan 11.4): exact at 0, monotonic, symmetric,
+  // clamped outside [-8, 8], never 0 or 1.
+  {
+    using core::Fixed;
+    assert(core::logistic_fixed(Fixed::from_int(0)).raw ==
+           (int64_t{1} << 31));
+    int64_t prev = -1;
+    for (int64_t xm = -12000; xm <= 12000; xm += 137) {
+      int64_t raw = static_cast<int64_t>(
+          (static_cast<__int128>(xm) << Fixed::kFracBits) / 1000);
+      int64_t v = core::logistic_fixed(Fixed::from_raw(raw)).raw;
+      assert(v > 0 && v < (int64_t{1} << 32));
+      assert(v >= prev);
+      prev = v;
+      int64_t mirror = core::logistic_fixed(Fixed::from_raw(-raw)).raw;
+      int64_t sum = v + mirror;
+      int64_t one = int64_t{1} << 32;
+      assert(sum > one - 4096 && sum < one + 4096);
+    }
+    assert(core::logistic_fixed(Fixed::from_int(100)).raw ==
+           core::logistic_fixed(Fixed::from_int(8)).raw);
+    assert(core::logistic_fixed(Fixed::from_int(-100)).raw ==
+           core::logistic_fixed(Fixed::from_int(-8)).raw);
+  }
+  // External migration (plan 11.4): utility gap drives both
+  // flows, exact accounting vs the outside account, vacant cap,
+  // new district seeded by immigration, determinism, fail-closed.
+  {
+    auto make = [] {
+      sim::CohortTable t;
+      t.resize(2);
+      t.district = {0, 1};
+      t.residents = {100000, 50000};
+      t.employed = {60000, 30000};
+      return t;
+    };
+    // Attractive district: many arrive, few leave.
+    sim::CohortTable hi = make();
+    auto r_hi = sim::external_migration(&hi, 7, 3600, 0, 20000, 1000, 50, 500);
+    assert(r_hi.applied && hi.invariants_hold());
+    assert(hi.total_residents() == 150000 + r_hi.immigrants - r_hi.emigrants);
+    assert(r_hi.immigrants > 8000 && r_hi.immigrants <= 20000);
+    assert(r_hi.emigrants < 200);
+    // Unattractive district: reverse.
+    sim::CohortTable lo = make();
+    auto r_lo = sim::external_migration(&lo, 7, 3600, 0, 20000, -1000, 50, 500);
+    assert(r_lo.applied && lo.invariants_hold());
+    assert(lo.total_residents() == 150000 + r_lo.immigrants - r_lo.emigrants);
+    assert(r_lo.emigrants > 4000 && r_lo.immigrants < 200);
+    // Other district untouched in both.
+    assert(hi.residents[1] == 50000 && lo.residents[1] == 50000);
+    // Determinism: same seed/tick => identical table.
+    sim::CohortTable hi2 = make();
+    auto r_hi2 = sim::external_migration(&hi2, 7, 3600, 0, 20000, 1000, 50, 500);
+    assert(r_hi2.immigrants == r_hi.immigrants &&
+           r_hi2.emigrants == r_hi.emigrants);
+    assert(hi2.state_hash() == hi.state_hash());
+    // New empty district receives first residents via vacant homes.
+    sim::CohortTable fresh = make();
+    auto r_new = sim::external_migration(&fresh, 7, 3600, 5, 1000, 1000, 50, 500);
+    assert(r_new.applied && r_new.immigrants > 400 && r_new.emigrants == 0);
+    auto totals = sim::district_totals(fresh);
+    assert(totals.size() == 3 && totals[2].district == 5 &&
+           totals[2].residents == r_new.immigrants);
+    // No vacant homes => no immigration, emigration still works.
+    sim::CohortTable full = make();
+    auto r_full = sim::external_migration(&full, 7, 3600, 0, 0, 1000, 50, 500);
+    assert(r_full.applied && r_full.immigrants == 0);
+    // Fail closed: negative district/vacant, broken table.
+    sim::CohortTable bad = make();
+    assert(!sim::external_migration(&bad, 7, 1, -1, 100, 0, 50, 500).applied);
+    assert(!sim::external_migration(&bad, 7, 1, 0, -5, 0, 50, 500).applied);
+    bad.employed[0] = bad.residents[0] + 1;
+    assert(!sim::external_migration(&bad, 7, 1, 0, 100, 0, 50, 500).applied);
+    assert(bad.residents[0] == 100000);
+    std::printf("migration hi in=%lld out=%lld lo in=%lld out=%lld\n",
+                (long long)r_hi.immigrants, (long long)r_hi.emigrants,
+                (long long)r_lo.immigrants, (long long)r_lo.emigrants);
+  }
+
+  // Sim monthly migration wiring: homes seed an empty city;
+  // a city with no homes/jobs loses people to emigration.
+  {
+    sim::Sim town(42);
+    town.enqueue({1, sim::CommandType::kBuildHomes, 1000});
+    for (int i = 0; i < 3600; ++i) town.tick();
+    assert(town.population() > 0 && town.population() <= 3000);
+    sim::Sim empty(42);
+    empty.enqueue({1, sim::CommandType::kAddResidents, 10000});
+    for (int i = 0; i < 3600; ++i) empty.tick();
+    // Deaths alone (8/1000) would leave ~9920+births; emigration
+    // at utility -500 must pull it clearly below that.
+    assert(empty.population() < 9900);
+    std::printf("sim migration town pop=%lld homeless pop=%lld\n",
+                (long long)town.population(),
+                (long long)empty.population());
+  }
+
+  // Wage income: exact employed*wage, saturation, fail-closed;
+  // Sim monthly wiring pays employed residents.
+  {
+    sim::CohortTable t;
+    t.resize(3);
+    t.district = {0, 0, 1};
+    t.residents = {1000, 500, 10};
+    t.employed = {600, 0, 10};
+    int64_t wage = int64_t{1500} << 32;
+    int64_t total = sim::assign_income(&t, wage);
+    assert(t.income[0] == 600 * wage && t.income[1] == 0 &&
+           t.income[2] == 10 * wage);
+    assert(total == 610 * wage && t.invariants_hold());
+    assert(sim::assign_income(&t, -5) == 0 && t.income[0] == 0);
+    t.employed[0] = INT64_MAX / 2;
+    t.residents[0] = INT64_MAX / 2;
+    assert(sim::assign_income(&t, wage) == INT64_MAX);
+    assert(t.income[0] == INT64_MAX && t.invariants_hold());
+    t.employed[0] = t.residents[0] + 1;
+    int64_t before = t.income[0];
+    assert(sim::assign_income(&t, wage) == 0 && t.income[0] == before);
+
+    sim::Sim city(42);
+    city.enqueue({1, sim::CommandType::kBuildHomes, 1000});
+    city.enqueue({1, sim::CommandType::kAddResidents, 500});
+    city.enqueue({1, sim::CommandType::kAddJobs, 1500});
+    for (int i = 0; i < 3600; ++i) city.tick();
+    assert(city.employed() > 0);
+    assert(city.total_income_raw() ==
+           city.employed() * (int64_t{1500} << 32));
+  }
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }

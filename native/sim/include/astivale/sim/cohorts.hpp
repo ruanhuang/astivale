@@ -260,4 +260,131 @@ inline std::vector<DistrictTotals> district_totals(
   return out;
 }
 
+// External migration for one district (plan 11.4): the same
+// utility gap drives both flows against the outside account, so
+// total_after == total_before + immigrants - emigrants exactly.
+//   emigrants  ~ residents * base_out_per_mille/1000
+//                * logistic(-kappa * (U_d - U_out))
+//   immigrants ~ vacant_homes * rho_per_mille/1000 (rho <= 1)
+//                * logistic(+kappa * (U_d - U_out))
+// Immigration scales with vacant homes, not current population,
+// so a brand-new empty district still receives its first
+// residents (cohort appended on first arrival). utility_delta
+// is (U_d - U_out) in milliunits, clamped to [-1000, 1000];
+// kappa = 4 (x = 4 * delta), so a full-scale utility gap moves
+// the logistic factor to ~0.018 / ~0.982. Stochastic rounding
+// keyed by (seed, tick, cohort, process 7/8): deterministic and
+// replayable. Emigrants take employed proportionally (floor,
+// all when a cohort empties); immigrants arrive unemployed and
+// the employment step assigns them. Immigrants never exceed
+// vacant_homes. Negative district/vacant or a broken table move
+// nobody (fail closed, table untouched).
+struct MigrationResult {
+  int64_t immigrants = 0;
+  int64_t emigrants = 0;
+  bool applied = false;
+};
+inline MigrationResult external_migration(CohortTable* table,
+                                          uint64_t seed, uint64_t tick,
+                                          int32_t district,
+                                          int64_t vacant_homes,
+                                          int64_t utility_delta_milli,
+                                          int64_t base_out_per_mille,
+                                          int64_t rho_per_mille) {
+  MigrationResult out;
+  if (!table || district < 0 || vacant_homes < 0) return out;
+  if (!table->invariants_hold()) return out;
+  auto clamp1000 = [](int64_t v) {
+    return v < 0 ? int64_t{0} : (v > 1000 ? int64_t{1000} : v);
+  };
+  const int64_t delta = utility_delta_milli < -1000 ? -1000
+      : (utility_delta_milli > 1000 ? 1000 : utility_delta_milli);
+  // x = kappa * delta, Q32.32: 4 * delta/1000.
+  const int64_t x_raw = static_cast<int64_t>(
+      (static_cast<__int128>(delta) * 4 << core::Fixed::kFracBits) / 1000);
+  const core::Fixed in_factor =
+      core::logistic_fixed(core::Fixed::from_raw(x_raw));
+  const core::Fixed out_factor =
+      core::logistic_fixed(core::Fixed::from_raw(-x_raw));
+  const int64_t out_rate = clamp1000(base_out_per_mille);
+  const int64_t rho = clamp1000(rho_per_mille);
+  // Emigration first (frees homes before arrivals are counted
+  // against the caller's vacant figure; cap stays vacant_homes).
+  for (size_t i = 0; i < table->size(); ++i) {
+    if (table->district[i] != district) continue;
+    const int64_t before = table->residents[i];
+    if (before == 0) continue;
+    __int128 raw = static_cast<__int128>(before) * out_rate;
+    raw = (raw << core::Fixed::kFracBits) / 1000;
+    raw = raw * out_factor.raw >> core::Fixed::kFracBits;
+    if (raw > INT64_MAX) raw = INT64_MAX;
+    int64_t leave = core::stochastic_round(
+        core::Fixed::from_raw(static_cast<int64_t>(raw)),
+        core::rng_next(seed, tick * 0x100000001B3ull +
+                                 static_cast<uint64_t>(i) * 4 + 7));
+    if (leave > before) leave = before;
+    if (leave == 0) continue;
+    const int64_t emp = leave == before
+        ? table->employed[i]
+        : static_cast<int64_t>(static_cast<__int128>(table->employed[i]) *
+                               leave / before);
+    table->residents[i] -= leave;
+    table->employed[i] -= emp;
+    out.emigrants += leave;
+  }
+  // Immigration into the district's first cohort.
+  __int128 raw_in = static_cast<__int128>(vacant_homes) * rho;
+  raw_in = (raw_in << core::Fixed::kFracBits) / 1000;
+  raw_in = raw_in * in_factor.raw >> core::Fixed::kFracBits;
+  if (raw_in > INT64_MAX) raw_in = INT64_MAX;
+  int64_t arrive = core::stochastic_round(
+      core::Fixed::from_raw(static_cast<int64_t>(raw_in)),
+      core::rng_next(seed, tick * 0x100000001B3ull +
+                               static_cast<uint64_t>(district) * 4 + 8));
+  if (arrive > vacant_homes) arrive = vacant_homes;
+  if (arrive > 0) {
+    size_t dest = table->size();
+    for (size_t i = 0; i < table->size(); ++i)
+      if (table->district[i] == district) { dest = i; break; }
+    if (dest == table->size()) {
+      table->district.push_back(district);
+      table->residents.push_back(0);
+      table->employed.push_back(0);
+      table->income.push_back(0);
+    }
+    __int128 after = static_cast<__int128>(table->residents[dest]) + arrive;
+    if (after > kMaxCohortResidents)
+      arrive = static_cast<int64_t>(kMaxCohortResidents -
+                                    table->residents[dest]);
+    if (arrive < 0) arrive = 0;
+    table->residents[dest] += arrive;
+    out.immigrants = arrive;
+  }
+  out.applied = table->invariants_hold();
+  return out;
+}
+
+// Monthly wage income (plan 11.4, first step): each cohort's
+// income column is set to employed * wage_per_worker (Q32.32
+// raw), the input to disposable income / utility once taxes and
+// housing costs land. Wage is a single placeholder rate until
+// sector x education wages exist. Exact integer product with
+// saturation at INT64_MAX (never wraps negative, invariant
+// income >= 0 preserved); negative wage clamps to 0. Returns
+// total income raw, saturated likewise. Broken table: untouched,
+// returns 0 (fail closed).
+inline int64_t assign_income(CohortTable* table,
+                             int64_t wage_raw_per_worker) {
+  if (!table || !table->invariants_hold()) return 0;
+  const int64_t wage = wage_raw_per_worker < 0 ? 0 : wage_raw_per_worker;
+  __int128 total = 0;
+  for (size_t i = 0; i < table->size(); ++i) {
+    __int128 inc = static_cast<__int128>(table->employed[i]) * wage;
+    if (inc > INT64_MAX) inc = INT64_MAX;
+    table->income[i] = static_cast<int64_t>(inc);
+    total += inc;
+  }
+  return total > INT64_MAX ? INT64_MAX : static_cast<int64_t>(total);
+}
+
 }  // namespace astivale::sim
