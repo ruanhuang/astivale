@@ -788,6 +788,12 @@ bool VulkanRenderer::draw_frame(float time_sec,
     Camera steep;  // pitch 0.62, distance 2600 defaults
     steep.yaw = time_sec * 0.05f;
     camera_view_proj(steep, aspect, 150.0f, u.view_proj);
+  } else if (debug_draw_mode_ == 4) {
+    Camera fixed;  // reproducible attract framing
+    fixed.yaw = 0.6f;
+    fixed.pitch = Camera::kAttractPitch;
+    fixed.distance = Camera::kAttractDistance;
+    camera_view_proj(fixed, aspect, 150.0f, u.view_proj);
   } else if (player_cam != nullptr)
     camera_view_proj(*player_cam, aspect, 150.0f, u.view_proj);
   else

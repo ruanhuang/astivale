@@ -501,6 +501,190 @@ inline std::vector<size_t> select_abandonment(
   return out;
 }
 
+inline constexpr int64_t kMaxPlacedBuildings = 262144;
+
+// ADR 0022 slice 4b-i cross-check (snapshot v18 decode
+// will call this): every registry entry's footprint rect
+// is fully occupied in the grid, and no two entries
+// overlap. Occupied cells without an entry are allowed
+// (pre-registry saves migrate empty; demolish still
+// works by rect). Fails closed on invalid entries.
+inline bool registry_consistent(
+    const std::vector<PlacedBuilding>& registry,
+    const PlacementGrid& grid) {
+  if (static_cast<int64_t>(registry.size()) >
+      kMaxPlacedBuildings)
+    return false;
+  std::vector<uint64_t> claimed;
+  claimed.reserve(registry.size() * 4);
+  for (const PlacedBuilding& b : registry) {
+    if (!placed_building_valid(b, grid.district_count()))
+      return false;
+    const auto fp = footprint_for_kind(
+        static_cast<int>(b.kind));
+    if (!grid.rect_occupied(b.district, b.cell_x, b.cell_z,
+                            fp->width, fp->depth))
+      return false;
+    for (int64_t dz = 0; dz < fp->depth; ++dz)
+      for (int64_t dx = 0; dx < fp->width; ++dx)
+        claimed.push_back(
+            (static_cast<uint64_t>(b.district) << 12) |
+            static_cast<uint64_t>(
+                (b.cell_z + dz) * kPlacementCellsPerSide +
+                b.cell_x + dx));
+  }
+  std::sort(claimed.begin(), claimed.end());
+  for (size_t i = 1; i < claimed.size(); ++i)
+    if (claimed[i] == claimed[i - 1]) return false;
+  return true;
+}
+
+inline constexpr int64_t kMaxPlacementDistricts = 4096;
+
+// ADR 0022 slice 4b-i: registry payload codec "AVPB" v1
+// (snapshot v18 will embed it beside AVPL; v17 saves have
+// no registry and migrate to empty). Canonical order
+// (district, cell_z, cell_x) strictly increasing, so
+// bytes are deterministic and duplicate anchors are
+// impossible; decode fails closed on any mismatch:
+// exact length, caps, hash, per-entry validity, order.
+// Header 24: magic | u16 ver=1 | u16 reserved=0 |
+// u32 district_count | u32 count | u64 hash. Row 32:
+// i32 district | i32 kind | i32 cell_x | i32 cell_z |
+// i64 completed_tick | u8 auto_built | 7 zero pad.
+inline constexpr size_t kPlacedPayloadHeader = 24;
+inline constexpr size_t kPlacedPayloadRow = 32;
+
+inline uint64_t placed_registry_hash(
+    const std::vector<PlacedBuilding>& sorted) {
+  uint64_t h = 1469598103934665603ull;
+  auto mix = [&](uint64_t v) {
+    h ^= v;
+    h *= 1099511628211ull;
+  };
+  for (const PlacedBuilding& b : sorted) {
+    mix(static_cast<uint64_t>(b.district));
+    mix(static_cast<uint64_t>(b.kind));
+    mix(static_cast<uint64_t>(b.cell_x));
+    mix(static_cast<uint64_t>(b.cell_z));
+    mix(static_cast<uint64_t>(b.completed_tick));
+    mix(b.auto_built ? 1 : 0);
+  }
+  return h;
+}
+
+inline std::vector<uint8_t> encode_placed_registry(
+    const std::vector<PlacedBuilding>& registry,
+    int64_t district_count) {
+  if (district_count < 0 ||
+      district_count > kMaxPlacementDistricts ||
+      static_cast<int64_t>(registry.size()) >
+          kMaxPlacedBuildings)
+    return {};
+  std::vector<PlacedBuilding> sorted = registry;
+  std::sort(sorted.begin(), sorted.end(),
+            [](const PlacedBuilding& a,
+               const PlacedBuilding& b) {
+              if (a.district != b.district)
+                return a.district < b.district;
+              if (a.cell_z != b.cell_z)
+                return a.cell_z < b.cell_z;
+              return a.cell_x < b.cell_x;
+            });
+  for (size_t i = 0; i < sorted.size(); ++i) {
+    if (!placed_building_valid(sorted[i], district_count))
+      return {};
+    if (i > 0 && sorted[i].district ==
+                     sorted[i - 1].district &&
+        sorted[i].cell_z == sorted[i - 1].cell_z &&
+        sorted[i].cell_x == sorted[i - 1].cell_x)
+      return {};  // duplicate anchor
+  }
+  std::vector<uint8_t> out = {'A', 'V', 'P', 'B'};
+  auto put = [&](uint64_t v, int bytes) {
+    for (int i = 0; i < bytes; ++i)
+      out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+  };
+  put(1, 2); put(0, 2);
+  put(static_cast<uint64_t>(district_count), 4);
+  put(static_cast<uint64_t>(sorted.size()), 4);
+  put(placed_registry_hash(sorted), 8);
+  for (const PlacedBuilding& b : sorted) {
+    put(static_cast<uint64_t>(
+            static_cast<uint32_t>(b.district)), 4);
+    put(static_cast<uint64_t>(
+            static_cast<uint32_t>(b.kind)), 4);
+    put(static_cast<uint64_t>(
+            static_cast<uint32_t>(b.cell_x)), 4);
+    put(static_cast<uint64_t>(
+            static_cast<uint32_t>(b.cell_z)), 4);
+    put(static_cast<uint64_t>(b.completed_tick), 8);
+    put(b.auto_built ? 1 : 0, 1);
+    put(0, 7);
+  }
+  return out;
+}
+
+inline std::optional<std::vector<PlacedBuilding>>
+decode_placed_registry(const uint8_t* data, size_t size,
+                       int64_t district_count) {
+  if (!data || size < kPlacedPayloadHeader ||
+      district_count < 0 ||
+      district_count > kMaxPlacementDistricts)
+    return std::nullopt;
+  if (std::memcmp(data, "AVPB", 4) != 0) return std::nullopt;
+  auto get = [&](size_t off, int bytes) {
+    uint64_t v = 0;
+    for (int i = bytes - 1; i >= 0; --i)
+      v = (v << 8) | data[off + static_cast<size_t>(i)];
+    return v;
+  };
+  if (get(4, 2) != 1 || get(6, 2) != 0) return std::nullopt;
+  if (get(8, 4) != static_cast<uint64_t>(district_count))
+    return std::nullopt;
+  const uint64_t count = get(12, 4);
+  if (count > static_cast<uint64_t>(kMaxPlacedBuildings))
+    return std::nullopt;
+  if (size != kPlacedPayloadHeader +
+                  static_cast<size_t>(count) *
+                      kPlacedPayloadRow)
+    return std::nullopt;
+  std::vector<PlacedBuilding> out;
+  out.reserve(static_cast<size_t>(count));
+  for (uint64_t i = 0; i < count; ++i) {
+    const size_t off = kPlacedPayloadHeader +
+                       static_cast<size_t>(i) *
+                           kPlacedPayloadRow;
+    PlacedBuilding b;
+    b.district = static_cast<int32_t>(get(off, 4));
+    b.kind = static_cast<int32_t>(get(off + 4, 4));
+    b.cell_x = static_cast<int32_t>(get(off + 8, 4));
+    b.cell_z = static_cast<int32_t>(get(off + 12, 4));
+    b.completed_tick =
+        static_cast<int64_t>(get(off + 16, 8));
+    const uint64_t auto_flag = get(off + 24, 1);
+    if (auto_flag > 1 || get(off + 25, 7) != 0)
+      return std::nullopt;
+    b.auto_built = auto_flag == 1;
+    if (!placed_building_valid(b, district_count))
+      return std::nullopt;
+    if (!out.empty()) {
+      const PlacedBuilding& p = out.back();
+      const bool after =
+          b.district > p.district ||
+          (b.district == p.district &&
+           (b.cell_z > p.cell_z ||
+            (b.cell_z == p.cell_z &&
+             b.cell_x > p.cell_x)));
+      if (!after) return std::nullopt;  // order/duplicate
+    }
+    out.push_back(b);
+  }
+  if (placed_registry_hash(out) != get(16, 8))
+    return std::nullopt;
+  return out;
+}
+
 // ADR 0021 slice 2a: placement payload codec "AVPL" v1 for
 // snapshot v17: magic | u16 version=1 | u16 reserved=0 |
 // u32 district_count | u32 total_occupied | u64 hash |
@@ -508,7 +692,6 @@ inline std::vector<size_t> select_abandonment(
 // count of reservation words (little-endian).
 // Decode fails closed on any mismatch: exact length,
 // district cap, total == popcount, hash == grid hash.
-inline constexpr int64_t kMaxPlacementDistricts = 4096;
 inline constexpr size_t kPlacementPayloadHeader = 24;
 
 inline std::vector<uint8_t> encode_placement(

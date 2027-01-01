@@ -3797,6 +3797,78 @@ int main() {
     std::printf("placed registry ok newest-first "
                 "player-immune fail-closed\n");
   }
+  // ADR 0022 slice 4b-i: registry codec AVPB v1.
+  // Canonical order regardless of input order, exact
+  // round-trip, tamper/truncation/duplicate/wrong
+  // district count all fail closed.
+  {
+    std::vector<sim::PlacedBuilding> reg = {
+        {0, 3, 5, 5, 200, true},
+        {0, 0, 1, 1, 100, true},
+        {1, 1, 2, 9, 300, false},
+    };
+    auto bytes = sim::encode_placed_registry(reg, 2);
+    assert(bytes.size() == 24 + 3 * 32);
+    auto back = sim::decode_placed_registry(
+        bytes.data(), bytes.size(), 2);
+    assert(back && back->size() == 3);
+    assert((*back)[0].cell_x == 1 && (*back)[1].kind == 3 &&
+           (*back)[2].district == 1 &&
+           !(*back)[2].auto_built);
+    // Same set, different input order -> same bytes.
+    std::vector<sim::PlacedBuilding> shuffled = {
+        reg[2], reg[0], reg[1]};
+    assert(sim::encode_placed_registry(shuffled, 2) ==
+           bytes);
+    // Empty registry round-trips (v17 migration shape).
+    auto empty = sim::encode_placed_registry({}, 0);
+    auto empty_back = sim::decode_placed_registry(
+        empty.data(), empty.size(), 0);
+    assert(empty_back && empty_back->empty());
+    // Fail closed: tamper, truncate, wrong districts,
+    // duplicate anchor, invalid entry.
+    auto tampered = bytes;
+    tampered[30] ^= 1;
+    assert(!sim::decode_placed_registry(
+        tampered.data(), tampered.size(), 2));
+    assert(!sim::decode_placed_registry(
+        bytes.data(), bytes.size() - 1, 2));
+    assert(!sim::decode_placed_registry(
+        bytes.data(), bytes.size(), 3));
+    std::vector<sim::PlacedBuilding> dup = {reg[1], reg[1]};
+    assert(sim::encode_placed_registry(dup, 2).empty());
+    std::vector<sim::PlacedBuilding> bad = {
+        {0, 3, 63, 0, 1, true}};  // 2x2 past edge
+    assert(sim::encode_placed_registry(bad, 2).empty());
+    std::printf("placed registry codec ok canonical "
+                "fail-closed\n");
+  }
+  // ADR 0022 slice 4b-i: registry/grid cross-check.
+  {
+    sim::PlacementGrid g(1);
+    assert(g.place(0, 1, 1));
+    for (int64_t dz = 0; dz < 2; ++dz)
+      for (int64_t dx = 0; dx < 2; ++dx)
+        assert(g.place(0, 5 + dx, 5 + dz));
+    std::vector<sim::PlacedBuilding> ok = {
+        {0, 0, 1, 1, 100, true}, {0, 3, 5, 5, 200, true}};
+    assert(sim::registry_consistent(ok, g));
+    assert(sim::registry_consistent({}, g));
+    // Entry over a free cell: inconsistent.
+    std::vector<sim::PlacedBuilding> free_cell = {
+        {0, 0, 9, 9, 100, true}};
+    assert(!sim::registry_consistent(free_cell, g));
+    // Overlapping entries (1x1 inside the 2x2): no.
+    std::vector<sim::PlacedBuilding> overlap = {
+        {0, 3, 5, 5, 200, true}, {0, 0, 6, 6, 300, true}};
+    assert(!sim::registry_consistent(overlap, g));
+    // Wrong district / invalid kind fail closed.
+    std::vector<sim::PlacedBuilding> wrong = {
+        {1, 0, 1, 1, 100, true}};
+    assert(!sim::registry_consistent(wrong, g));
+    std::printf("registry cross-check ok overlap/free "
+                "fail-closed\n");
+  }
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }

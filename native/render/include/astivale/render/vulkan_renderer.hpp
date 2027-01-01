@@ -58,10 +58,13 @@ class VulkanRenderer {
   // Streak isolation: 0 normal, 1 ground only,
   // 2 instances only, 3 steep camera (pitch 0.62 rad,
   // same instances: streaks gone => grazing-angle
-  // aliasing, streaks stay => geometry/instance path).
+  // aliasing, streaks stay => geometry/instance path),
+  // 4 fixed-yaw attract pitch (reproducible screenshot;
+  // streaks persisted at 0.44 rad in run 53207389927, so
+  // pitch alone is not the root cause).
   // Presentation debug, never sim.
   void set_debug_draw_mode(int mode) {
-    debug_draw_mode_ = mode < 0 || mode > 3 ? 0 : mode;
+    debug_draw_mode_ = mode < 0 || mode > 4 ? 0 : mode;
   }
   bool ready() const { return ready_; }
   FrameStats frame_stats() const;
