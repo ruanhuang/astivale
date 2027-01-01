@@ -1,12 +1,13 @@
 # ADR 0016: Transit capacity (design)
 
-Status: slices 1-2 implemented locally 2027-01-02
-(slice 1 pure mode-split core; slice 2 transit_capacity
-column + command 26 + construction kind 11 cost 11 [GT]
-build 5 months + upkeep 2/unit + snapshot v15 AVDT v6
-164 B rows, v14 migrates transit=0, summary riders/
-crowding, shell log crowding field; local ctest 21/21,
-headless hash re-baselined 78556db6aa25d273; pending CI).
+Status: slices 1-2 pushed 2027-01-02 (5c600d1, CI
+53178226860); slice 3 implemented locally same day
+(road congestion after split + crowding penalty in
+summary utility + Sim migration; exact penalty 91/42/53
+no/ample/scarce transit; A/B twin congestion 2000 vs
+1000, utility 363 vs 440, pop12 835 vs 902; headless
+hash unchanged 78556db6aa25d273, founding town has no
+transit; local ctest 21/21; pending CI).
 Decisions recorded for slice 2: transit is not a zoned
 use and has no condition column yet (like power/water);
 utility wiring is slice 3.
@@ -35,17 +36,22 @@ Design (slices, each with acceptance tests):
   No utility effect yet. Zoning civic split and condition
   coverage for transit decided in this slice, recorded
   here before wiring.
-- Slice 3 (utility wiring): district commute penalty and
+- Slice 3 (utility wiring, done locally): district
+  commute penalty and
   summary congestion read road congestion after the split
   plus the crowding penalty, resident-weighted as in
   ADR 0015 slice 3; A/B twin (same jobs/roads, transit 0
   vs ample) must show the transit twin with lower penalty
   and faster 12-month growth; headless re-baseline
   recorded (founding town has no transit, hash may stay).
-- Slice 4 (fares, optional): fare revenue per transit
-  rider into the monthly budget, reported separately;
-  only if slice 3 shows transit needs an economic counter-
-  weight beyond construction/upkeep.
+- Slice 4 (fares, done locally 2027-01-02): fare 3 per
+  rider per month [GT] into the monthly budget, reported
+  separately (BudgetMonth.fare_revenue, shell log fare=);
+  exact 1000 riders -> 3000; twin month-one fare 750.
+  A full service earns 3 vs upkeep 2 per capacity unit,
+  so well-used transit roughly pays its running cost;
+  empty capacity still costs. Headless hash unchanged
+  (no transit in founding town).
 
 Not in scope: routes, stops, timetables, vehicles, freight.
 Final-only unchanged; emulator smoke stays the device gate.

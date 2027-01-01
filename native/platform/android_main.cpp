@@ -222,7 +222,7 @@ extern "C" void android_main(struct android_app* app) {
   LOGI("astivale shell up: pop=%lld homes=%lld jobs=%lld "
        "employed=%lld income=%lld services=%lld/%lld/%lld "
        "treasury=%lld tax_pm=%lld prop_milli=%lld "
-       "budget_net=%lld queued=%lld zoned=%lld/%lld/%lld abandoned=%lld/%lld power=%lld water=%lld hash=%016llx",
+       "budget_net=%lld fare=%lld queued=%lld zoned=%lld/%lld/%lld abandoned=%lld/%lld power=%lld water=%lld hash=%016llx",
        static_cast<long long>(sim.population()),
        static_cast<long long>(sim.homes()),
        static_cast<long long>(sim.jobs()),
@@ -236,6 +236,7 @@ extern "C" void android_main(struct android_app* app) {
        static_cast<long long>(
            sim.property_tax_milli_per_home()),
        static_cast<long long>(sim.last_budget().net),
+       static_cast<long long>(sim.last_budget().fare_revenue),
        static_cast<long long>(sim.queued_units()),
        static_cast<long long>(sim.zoning().total_ceiling(0)),
        static_cast<long long>(sim.zoning().total_ceiling(1)),

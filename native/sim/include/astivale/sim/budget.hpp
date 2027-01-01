@@ -26,6 +26,7 @@ struct BudgetMonth {
   int64_t property_tax = 0;      // per-home levy, see below
   int64_t upkeep = 0;
   int64_t debt_interest = 0;  // on negative balance, slice 5
+  int64_t fare_revenue = 0;   // transit fares, ADR 0016 s4
   int64_t net = 0;
   int64_t balance_after = 0;
   bool deficit = false;
@@ -33,10 +34,16 @@ struct BudgetMonth {
 };
 inline constexpr int64_t kMaxBalance = int64_t{4'000'000'000'000LL};
 
+// Transit fare per rider per month [GT] (ADR 0016 slice
+// 4): a full service (riders == capacity) earns 3 against
+// upkeep 2 per capacity unit, so well-used transit roughly
+// pays its running cost; empty capacity still costs.
+inline constexpr int64_t kTransitFarePerRider = 3;
 inline BudgetMonth monthly_budget(
     int64_t balance, int64_t total_income_raw,
     const DistrictTable& districts, BudgetPolicy policy = {},
-    const std::vector<int64_t>* land_values_milli = nullptr) {
+    const std::vector<int64_t>* land_values_milli = nullptr,
+    int64_t transit_riders = 0) {
   BudgetMonth out;
   if (!districts.invariants_hold()) return out;
   const int64_t tax_pm = policy.income_tax_per_mille < 0
@@ -114,11 +121,17 @@ inline BudgetMonth monthly_budget(
   out.tax_revenue = clamp_money(tax);
   out.property_tax = clamp_money(property_tax);
   out.upkeep = clamp_money(upkeep);
-  out.net = clamp_money(tax + property_tax - upkeep -
+  const __int128 fares =
+      transit_riders > 0
+          ? static_cast<__int128>(transit_riders) *
+                kTransitFarePerRider
+          : 0;
+  out.fare_revenue = clamp_money(fares);
+  out.net = clamp_money(tax + property_tax + fares - upkeep -
                         interest);
   out.balance_after = clamp_money(
       static_cast<__int128>(clamp_money(balance)) + tax +
-      property_tax - upkeep - interest);
+      property_tax + fares - upkeep - interest);
   out.deficit = out.balance_after < 0;
   out.applied = true;
   return out;

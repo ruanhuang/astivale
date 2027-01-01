@@ -24,8 +24,9 @@ bounded generations, ADR 0014 slices 1-3), traffic
 congestion (commuter matrix, per-district congestion vs
 transport capacity, commute penalty in utility/migration,
 ADR 0015 slices 1-3), transit capacity state (mode split, crowding,
-command 26, snapshot v15, ADR 0016 slices 1-2, no utility
-effect yet),
+command 26, snapshot v15, road congestion after split +
+crowding penalty in utility/migration, ADR 0016 slices
+1-3),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with

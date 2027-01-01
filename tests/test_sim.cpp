@@ -8,6 +8,7 @@
 #include "astivale/sim/condition.hpp"
 #include "astivale/sim/congestion.hpp"
 #include "astivale/sim/transit.hpp"
+#include "astivale/sim/goods.hpp"
 #include "astivale/sim/construction.hpp"
 #include "astivale/sim/geography.hpp"
 #include "astivale/sim/land_value.hpp"
@@ -2689,6 +2690,176 @@ int main() {
     assert(s.last_construction().refund == 110);  // 40*11/4
     assert(s.treasury() >= treasury1 + 110);
     std::printf("transit slice2 ok riders=100 crowding=1000\n");
+  }
+
+  // ADR 0016 slice 3: transit in commute penalty/utility.
+  {
+    // Exact helper: 415 out over 1 cell, 1000 residents,
+    // road capacity 200. No transit: congestion caps 2000,
+    // base 220, share 415 -> 91 (ADR 0015 reading).
+    // Ample transit: 249 ride, 166 drive, congestion 830,
+    // base 103 + crowding 0 -> 42. Scarce transit (249):
+    // crowding 1000 adds 25 -> 53. Transit always helps,
+    // crowding claws some back.
+    sim::CommuterFlow f;
+    f.district = 1;
+    f.commuters_out = 415;
+    f.commuter_cells_out = 415;
+    assert(sim::district_commute_penalty_milli(f, 200, 1000) == 91);
+    assert(sim::district_commute_penalty_milli(f, 200, 1000, 100000) == 42);
+    assert(sim::district_commute_penalty_milli(f, 200, 1000, 249) == 53);
+    // A/B twin: homes d0, jobs d1, thin roads; transit 0
+    // vs 600 in the home district, 12 months.
+    auto city = [](int64_t transit) {
+      sim::CohortTable cohorts;
+      cohorts.append_row(0);
+      cohorts.residents[0] = 500;
+      sim::DistrictTable dt;
+      dt.append_row(0);
+      dt.homes[0] = 1000;
+      dt.food_capacity[0] = 3000;
+      dt.health_capacity[0] = 3000;
+      dt.education_capacity[0] = 3000;
+      dt.leisure_capacity[0] = 3000;
+      dt.safety_capacity[0] = 3000;
+      dt.transport_capacity[0] = 170;
+      dt.green_capacity[0] = 3000;
+      dt.power_capacity[0] = 1300;
+      dt.water_capacity[0] = 1300;
+      dt.transit_capacity[0] = transit;
+      dt.append_row(1);
+      dt.jobs[1] = 2000;
+      dt.power_capacity[1] = 1300;
+      dt.water_capacity[1] = 1300;
+      return sim::Sim::restore(11, 0, cohorts, dt, 0, 100,
+                               1000, sim::ConstructionQueue{},
+                               sim::ZoningTable{});
+    };
+    sim::Sim roads_only = city(0);
+    sim::Sim with_transit = city(600);
+    auto r0 = sim::district_summaries(roads_only.cohorts(),
+                                      roads_only.districts());
+    auto t0 = sim::district_summaries(with_transit.cohorts(),
+                                      with_transit.districts());
+    assert(r0[0].commuters_out == 425 &&
+           t0[0].commuters_out == 425);
+    assert(t0[0].transit_riders == 255);
+    assert(t0[0].congestion_milli < r0[0].congestion_milli);
+    assert(t0[0].utility_milli > r0[0].utility_milli);
+    for (int i = 0; i < 3600 * 12; ++i) {
+      roads_only.tick();
+      with_transit.tick();
+    }
+    std::printf("transit slice3 cong=%lld/%lld util=%lld/%lld "
+                "pop12=%lld/%lld\n",
+                (long long)r0[0].congestion_milli,
+                (long long)t0[0].congestion_milli,
+                (long long)r0[0].utility_milli,
+                (long long)t0[0].utility_milli,
+                (long long)roads_only.population(),
+                (long long)with_transit.population());
+    assert(with_transit.population() > roads_only.population());
+  }
+
+  // ADR 0016 slice 4: transit fare revenue.
+  {
+    // Exact: 1000 riders at fare 3 -> 3000, in net and
+    // balance; hostile negative riders earn nothing.
+    sim::DistrictTable empty;
+    auto no_fare = sim::monthly_budget(10000, 0, empty);
+    auto fare = sim::monthly_budget(10000, 0, empty, {},
+                                     nullptr, 1000);
+    assert(no_fare.fare_revenue == 0);
+    assert(fare.fare_revenue == 3000);
+    assert(fare.net == no_fare.net + 3000);
+    assert(fare.balance_after == no_fare.balance_after + 3000);
+    assert(sim::monthly_budget(0, 0, empty, {}, nullptr, -50)
+               .fare_revenue == 0);
+    // Sim wiring: twin from slice 3 (transit 600, riders
+    // 255 at founding reading) earns fares in month one;
+    // roads-only twin earns none.
+    auto city = [](int64_t transit) {
+      sim::CohortTable cohorts;
+      cohorts.append_row(0);
+      cohorts.residents[0] = 500;
+      sim::DistrictTable dt;
+      dt.append_row(0);
+      dt.homes[0] = 1000;
+      dt.food_capacity[0] = 3000;
+      dt.health_capacity[0] = 3000;
+      dt.education_capacity[0] = 3000;
+      dt.leisure_capacity[0] = 3000;
+      dt.safety_capacity[0] = 3000;
+      dt.transport_capacity[0] = 170;
+      dt.green_capacity[0] = 3000;
+      dt.power_capacity[0] = 1300;
+      dt.water_capacity[0] = 1300;
+      dt.transit_capacity[0] = transit;
+      dt.append_row(1);
+      dt.jobs[1] = 2000;
+      dt.power_capacity[1] = 1300;
+      dt.water_capacity[1] = 1300;
+      return sim::Sim::restore(11, 0, cohorts, dt, 0, 100,
+                               1000, sim::ConstructionQueue{},
+                               sim::ZoningTable{});
+    };
+    sim::Sim roads_only = city(0);
+    sim::Sim with_transit = city(600);
+    for (int i = 0; i < 3600; ++i) {
+      roads_only.tick();
+      with_transit.tick();
+    }
+    assert(roads_only.last_budget().fare_revenue == 0);
+    assert(with_transit.last_budget().fare_revenue > 0);
+    std::printf("transit slice4 fare=%lld net=%lld/%lld\n",
+                (long long)with_transit.last_budget()
+                    .fare_revenue,
+                (long long)roads_only.last_budget().net,
+                (long long)with_transit.last_budget().net);
+  }
+
+  // ADR 0017 slice 1: goods supply pure core.
+  {
+    // Rates: balanced district (1000 residents, 600
+    // employed) produces 1200k milli, demands 1000k.
+    assert(sim::goods_produced_milli(600) == 1200000);
+    assert(sim::goods_demand_milli(1000) == 1000000);
+    assert(sim::goods_produced_milli(-5) == 0);
+    assert(sim::goods_demand_milli(0) == 0);
+    // Exact accounting: stock 100 + produced 50 - demand
+    // 120 -> consumed 120, stock 30, no shortage.
+    auto ok = sim::goods_month(100, 50, 120);
+    assert(ok.consumed == 120 && ok.unmet == 0 &&
+           ok.stock_after == 30 && ok.shortage_milli == 0);
+    // Shortage: demand 300 vs available 150 -> half unmet.
+    auto short_ = sim::goods_month(100, 50, 300);
+    assert(short_.consumed == 150 && short_.unmet == 150 &&
+           short_.stock_after == 0 &&
+           short_.shortage_milli == 500);
+    // Empty district: no demand, no shortage, stock kept.
+    auto empty = sim::goods_month(77, 0, 0);
+    assert(empty.stock_after == 77 &&
+           empty.shortage_milli == 0);
+    // Hostile negatives clamp; cap binds hoarding.
+    auto hostile = sim::goods_month(-100, -50, -10);
+    assert(hostile.stock_after == 0 && hostile.unmet == 0);
+    auto hoard = sim::goods_month(sim::kGoodsStockCap,
+                                  sim::kGoodsStockCap, 0);
+    assert(hoard.stock_after == sim::kGoodsStockCap);
+    // Property: accounting identity over a grid.
+    for (int64_t stock = 0; stock <= 5000; stock += 733) {
+      for (int64_t prod = 0; prod <= 5000; prod += 389) {
+        for (int64_t dem = 0; dem <= 5000; dem += 521) {
+          auto m = sim::goods_month(stock, prod, dem);
+          assert(m.consumed + m.unmet == dem);
+          assert(m.stock_after ==
+                 stock + prod - m.consumed);
+          assert(m.shortage_milli >= 0 &&
+                 m.shortage_milli <= 1000);
+        }
+      }
+    }
+    std::printf("goods core ok surplus=1200/1000 shortage=500\n");
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

@@ -1158,9 +1158,10 @@ struct DistrictSummary {
   int64_t commuters_out = 0;
   int64_t commuters_in = 0;
   int64_t congestion_milli = 0;
-  // ADR 0016 slice 2: transit capacity + derived riders/
-  // crowding from commuters_out split. No utility effect
-  // yet (slice 3).
+  // ADR 0016 slices 2-3: transit capacity + derived
+  // riders/crowding from commuters_out split; congestion
+  // above is road congestion after the split and utility
+  // pays road penalty + crowding penalty.
   int64_t transit_capacity = 0;
   int64_t transit_riders = 0;
   int64_t transit_crowding_milli = 0;
@@ -1301,16 +1302,24 @@ inline std::vector<CommuterFlow> commuter_flows(
 // inputs read 0. Summary utility and Sim migration share it.
 inline int64_t district_commute_penalty_milli(
     const CommuterFlow& flow, int64_t transport_capacity,
-    int64_t residents) {
+    int64_t residents, int64_t transit_capacity = 0) {
   if (residents <= 0 || flow.commuters_out <= 0) return 0;
+  // ADR 0016 slice 3: this district's outbound commuters
+  // split by mode first; only road riders load the road,
+  // and transit riders pay the bounded crowding penalty
+  // instead. No transit built -> identical to ADR 0015.
+  const ModeSplit split =
+      split_commuters(flow.commuters_out, transit_capacity);
   const int64_t congestion = congestion_milli(
-      flow.commuters_in + flow.commuters_out, transport_capacity);
+      flow.commuters_in + split.road_riders, transport_capacity);
   const int64_t avg_cells =
       flow.commuters_out > 0
           ? flow.commuter_cells_out / flow.commuters_out
           : 0;
   const int64_t base =
-      commute_utility_penalty_milli(congestion, avg_cells);
+      commute_utility_penalty_milli(congestion, avg_cells) +
+      transit_crowding_penalty_milli(transit_crowding_milli(
+          flow.commuters_out, transit_capacity));
   __int128 share = static_cast<__int128>(flow.commuters_out) *
                    1000 / residents;
   if (share > 1000) share = 1000;
@@ -1452,8 +1461,14 @@ inline std::vector<DistrictSummary> district_summaries(
     if (it == out.end()) continue;
     it->commuters_out = f.commuters_out;
     it->commuters_in = f.commuters_in;
+    // ADR 0016 slice 3: summary congestion is road
+    // congestion after the mode split (same reading the
+    // utility penalty uses).
     it->congestion_milli = congestion_milli(
-        f.commuters_in + f.commuters_out,
+        f.commuters_in +
+            split_commuters(f.commuters_out,
+                            it->transit_capacity)
+                .road_riders,
         it->services.transport_capacity);
     it->transit_riders = split_commuters(
         f.commuters_out, it->transit_capacity).transit_riders;
@@ -1462,7 +1477,8 @@ inline std::vector<DistrictSummary> district_summaries(
     // ADR 0015 slice 3: summary utility is the same reading
     // migration uses (before employment/tax terms).
     it->utility_milli -= district_commute_penalty_milli(
-        f, it->services.transport_capacity, it->residents);
+        f, it->services.transport_capacity, it->residents,
+        it->transit_capacity);
   }
   return out;
 }

@@ -468,14 +468,19 @@ void Sim::tick() {
       const int64_t tax_burden_milli =
           income_tax_per_mille_ / 2 +
           property_tax_milli_per_home_ / 20;
-      // ADR 0015 slice 3: congested/long commutes lower the
+      // ADR 0015 slice 3 + ADR 0016 slice 3: road
+      // congestion after the transit split (plus crowding)
+      // and long commutes lower the
       // district's pull; settler bonus exempt (no commuters
       // yet in an empty district).
       int64_t commute_penalty = 0;
       for (const CommuterFlow& f : commute)
         if (f.district == d)
           commute_penalty = district_commute_penalty_milli(
-              f, d_services.transport_capacity, residents);
+              f, d_services.transport_capacity, residents,
+              row < districts_.size()
+                  ? districts_.transit_capacity[row]
+                  : 0);
       const int64_t utility_delta =
           residents == 0 && d_homes > 0
               ? 250  // new district with homes attracts settlers
@@ -703,11 +708,23 @@ void Sim::tick() {
       if (row < districts_.size())
         land_values[row] = s.land_value_milli;
     }
+    // ADR 0016 slice 4: fare revenue from this month's
+    // transit riders (home-district mode split, same
+    // reading as summary/utility).
+    int64_t transit_riders = 0;
+    for (const CommuterFlow& f :
+         commuter_flows(cohorts_, districts_)) {
+      const size_t row = districts_.find(f.district);
+      if (row < districts_.size())
+        transit_riders += split_commuters(
+            f.commuters_out, districts_.transit_capacity[row])
+            .transit_riders;
+    }
     const BudgetMonth month = monthly_budget(
         treasury_, total_income_raw(), districts_,
         BudgetPolicy{income_tax_per_mille_,
                      property_tax_milli_per_home_},
-        &land_values);
+        &land_values, transit_riders);
     if (month.applied) {
       treasury_ = month.balance_after;
       last_budget_ = month;
