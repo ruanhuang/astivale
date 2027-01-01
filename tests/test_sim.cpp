@@ -1,0 +1,34 @@
+#include <cassert>
+#include <cstdio>
+#include "astivale/sim/sim.hpp"
+
+using namespace astivale;
+
+static uint64_t run_scenario() {
+  sim::Sim s(42);
+  s.enqueue({1, sim::CommandType::kBuildHomes, 1000});
+  s.enqueue({1, sim::CommandType::kAddResidents, 500});
+  s.enqueue({5000, sim::CommandType::kAddResidents, 2000});
+  for (int i = 0; i < 100000; ++i) s.tick();
+  std::printf("pop=%lld homes=%lld hash=%016llx\n",
+              (long long)s.population(), (long long)s.homes(),
+              (unsigned long long)s.state_hash());
+  assert(s.homes() == 1000);
+  assert(s.population() > 0 && s.population() <= 3000);
+  return s.state_hash();
+}
+
+int main() {
+  // Fixed-point sanity.
+  auto a = core::Fixed::from_int(3);
+  auto b = core::Fixed::from_raw(core::Fixed::from_int(1).raw / 2);
+  assert((a * b).to_int() == 1);
+  assert(core::rng_next(7, 0) == core::rng_next(7, 0));
+  assert(core::rng_next(7, 0) != core::rng_next(7, 1));
+  // Determinism: same seed + commands => same hash, every run.
+  uint64_t h1 = run_scenario();
+  uint64_t h2 = run_scenario();
+  assert(h1 == h2);
+  std::printf("ALL TESTS PASSED\n");
+  return 0;
+}

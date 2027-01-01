@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.22)
+project(astivale CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_library(astivale_sim native/sim/src/sim.cpp)
+target_include_directories(astivale_sim PUBLIC
+  native/core/include native/sim/include)
+target_compile_options(astivale_sim PRIVATE -Wall -Wextra -fno-exceptions -fno-rtti)
+enable_testing()
+add_executable(astivale_tests tests/test_sim.cpp)
+target_link_libraries(astivale_tests PRIVATE astivale_sim)
+add_test(NAME astivale_tests COMMAND astivale_tests)
