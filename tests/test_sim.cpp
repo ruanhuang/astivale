@@ -195,6 +195,79 @@ int main() {
     assert(re.applied && re.assigned == 0);
   }
 
+  // Inter-district transfer: exact conservation, fail closed.
+  {
+    auto t = make_cohorts();  // districts 0,0,1,1; 88110 residents
+    int64_t emp_before = 0;
+    for (int64_t e : t.employed) emp_before += e;
+    auto r = sim::cohort_transfer(&t, 1, 0, 50000);
+    assert(r.applied && r.moved == 50000 && t.invariants_hold());
+    assert(t.total_residents() == 88110);
+    int64_t emp_after = 0;
+    for (int64_t e : t.employed) emp_after += e;
+    assert(emp_after == emp_before);
+    // New district appends; over-ask moves only what exists.
+    auto r2 = sim::cohort_transfer(&t, 0, 9, INT64_MAX);
+    assert(r2.applied && t.invariants_hold());
+    assert(t.total_residents() == 88110);
+    assert(t.district.back() == 9 && t.residents.back() == r2.moved);
+    // No-ops: same district, zero/negative, unknown source.
+    uint64_t h = t.state_hash();
+    assert(!sim::cohort_transfer(&t, 9, 9, 10).applied);
+    assert(!sim::cohort_transfer(&t, 9, 0, 0).applied);
+    assert(!sim::cohort_transfer(&t, -1, 0, 10).applied);
+    auto r3 = sim::cohort_transfer(&t, 12345, 0, 10);
+    assert(r3.applied && r3.moved == 0);
+    assert(t.state_hash() == h);
+    // Broken table untouched.
+    t.employed[0] = t.residents[0] + 1;
+    uint64_t bh = t.state_hash();
+    assert(!sim::cohort_transfer(&t, 9, 0, 10).applied);
+    assert(t.state_hash() == bh);
+  }
+  // District totals: derived, sorted, sums match the table.
+  {
+    auto t = make_cohorts();
+    auto totals = sim::district_totals(t);
+    assert(totals.size() == 2);
+    assert(totals[0].district == 0 && totals[0].residents == 10333);
+    assert(totals[1].district == 1 && totals[1].residents == 77777);
+    assert(totals[0].employed + totals[1].employed == 34600);
+    t.employed[0] = t.residents[0] + 1;
+    assert(sim::district_totals(t).empty());
+  }
+  // Property: random deterministic op sequences (monthly step,
+  // employment, transfer) never break invariants or accounting.
+  {
+    auto t = make_cohorts();
+    for (uint64_t step = 0; step < 200; ++step) {
+      uint64_t r = core::rng_next(1234, step);
+      int64_t before = t.total_residents();
+      switch (r % 3) {
+        case 0: {
+          auto res = sim::cohort_monthly_step(
+              &t, 99, step * 3600, int64_t(r % 30), int64_t(r % 20));
+          assert(res.applied);
+          assert(t.total_residents() == before + res.births - res.deaths);
+          break;
+        }
+        case 1: {
+          auto res = sim::assign_employment(
+              &t, int64_t(r % 60000), int64_t(300 + r % 700));
+          assert(res.applied && t.total_residents() == before);
+          break;
+        }
+        default: {
+          auto res = sim::cohort_transfer(
+              &t, int32_t(r % 4), int32_t((r >> 8) % 4),
+              int64_t(r % 5000));
+          if (res.applied) assert(t.total_residents() == before);
+          break;
+        }
+      }
+      assert(t.invariants_hold());
+    }
+  }
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }

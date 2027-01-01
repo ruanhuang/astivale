@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <algorithm>
 #include <vector>
 #include "astivale/core/apportion.hpp"
 #include "astivale/core/fixed.hpp"
@@ -169,6 +170,93 @@ inline EmploymentResult assign_employment(CohortTable* table,
     out.assigned += shares[i];
   }
   out.applied = table->invariants_hold() && out.assigned == target;
+  return out;
+}
+
+// Inter-district migration transfer (plan 11.4): move up to
+// `amount` residents from district `from` to district `to`,
+// taking from source cohorts in index order into the first
+// destination cohort (appended if the district is new and anyone
+// actually moves). Residents are conserved exactly; employed
+// moves proportionally per source cohort (floor, all of it when
+// the cohort empties), so employed is conserved too and I3 holds.
+// Same-district, non-positive amount, negative district or a
+// broken table move nobody (fail closed, table untouched).
+struct TransferResult {
+  int64_t moved = 0;
+  int64_t employed_moved = 0;
+  bool applied = false;
+};
+inline TransferResult cohort_transfer(CohortTable* table,
+                                      int32_t from, int32_t to,
+                                      int64_t amount) {
+  TransferResult out;
+  if (!table || from < 0 || to < 0 || from == to || amount <= 0)
+    return out;
+  if (!table->invariants_hold()) return out;
+  int64_t available = 0;
+  for (size_t i = 0; i < table->size(); ++i)
+    if (table->district[i] == from) available += table->residents[i];
+  const int64_t moved = amount < available ? amount : available;
+  if (moved == 0) { out.applied = true; return out; }
+  size_t dest = table->size();
+  for (size_t i = 0; i < table->size(); ++i)
+    if (table->district[i] == to) { dest = i; break; }
+  if (dest == table->size()) {
+    table->district.push_back(to);
+    table->residents.push_back(0);
+    table->employed.push_back(0);
+    table->income.push_back(0);
+  }
+  int64_t remaining = moved;
+  for (size_t i = 0; i < table->size() && remaining > 0; ++i) {
+    if (i == dest || table->district[i] != from) continue;
+    const int64_t before = table->residents[i];
+    if (before == 0) continue;
+    const int64_t take = remaining < before ? remaining : before;
+    const int64_t emp = take == before
+        ? table->employed[i]
+        : static_cast<int64_t>(static_cast<__int128>(table->employed[i]) *
+                               take / before);
+    table->residents[i] -= take;
+    table->employed[i] -= emp;
+    table->residents[dest] += take;
+    table->employed[dest] += emp;
+    out.employed_moved += emp;
+    remaining -= take;
+  }
+  out.moved = moved - remaining;
+  out.applied = remaining == 0 && table->invariants_hold();
+  return out;
+}
+
+// Per-district totals for HUD/presentation and utility checks:
+// derived from the cohort table, sorted by district id so the
+// result never depends on cohort append order. Broken table
+// yields an empty result (fail closed).
+struct DistrictTotals {
+  int32_t district = 0;
+  int64_t residents = 0;
+  int64_t employed = 0;
+};
+inline std::vector<DistrictTotals> district_totals(
+    const CohortTable& table) {
+  std::vector<DistrictTotals> out;
+  if (!table.invariants_hold()) return out;
+  for (size_t i = 0; i < table.size(); ++i) {
+    auto it = std::find_if(out.begin(), out.end(), [&](const auto& d) {
+      return d.district == table.district[i];
+    });
+    if (it == out.end()) {
+      out.push_back({table.district[i], 0, 0});
+      it = out.end() - 1;
+    }
+    it->residents += table.residents[i];
+    it->employed += table.employed[i];
+  }
+  std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
+    return a.district < b.district;
+  });
   return out;
 }
 

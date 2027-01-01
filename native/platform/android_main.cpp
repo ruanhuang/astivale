@@ -105,11 +105,18 @@ extern "C" void android_main(struct android_app* app) {
   LOGI("astivale android_main entered");
   astivale::sim::Sim sim(42);
   sim.enqueue({1, astivale::sim::CommandType::kBuildHomes, 1000});
-  sim.enqueue({1, astivale::sim::CommandType::kAddResidents, 500});
-  sim.tick();
-  LOGI("astivale shell up: pop=%lld homes=%lld hash=%016llx",
+  sim.enqueue({1, astivale::sim::CommandType::kAddResidents, 400, 0});
+  sim.enqueue({1, astivale::sim::CommandType::kAddResidents, 100, 1});
+  sim.enqueue({1, astivale::sim::CommandType::kAddJobs, 300});
+  // One game month so the monthly step assigns employment; the
+  // log line is the emulator smoke's sim evidence.
+  for (int i = 0; i < 3600; ++i) sim.tick();
+  LOGI("astivale shell up: pop=%lld homes=%lld jobs=%lld "
+       "employed=%lld hash=%016llx",
        static_cast<long long>(sim.population()),
        static_cast<long long>(sim.homes()),
+       static_cast<long long>(sim.jobs()),
+       static_cast<long long>(sim.employed()),
        static_cast<unsigned long long>(sim.state_hash()));
 
   const char* internal_path =

@@ -48,3 +48,11 @@ local emulator.
   game-activity static lib JNI symbols stripped by linker.
   Fix: --whole-archive around game-activity_static. Likely
   also the v0.0.1/v0.0.2 Galaxy A32 launch crash.
+- Run 53128200154 (a14ee28): FIRST GREEN. host + android +
+  emulator-smoke all success; artifact emulator-smoke 269,945 B
+  (AVD no longer uploaded). Logcat: JNI_OnLoad, shell up
+  pop=500 homes=1000, save self-check ok (SQLite WAL gen 1),
+  Vulkan renderer init 12000 instances on SwiftShader;
+  screenshot 640x320 shows overlay "ready: rendering save=ok"
+  over the instanced city. Frame ms on SwiftShader (p50 ~193)
+  is software rendering, not device evidence.
