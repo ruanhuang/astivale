@@ -554,10 +554,16 @@ void Sim::tick() {
                 utility_milli > 1000 ? 1000 : utility_milli;
             const LandValueReading lv = land_value_reading(
                 util_clamped, needs.environment,
-                employment_access_milli(
-                    d_jobs,
+                employment_access_district_milli(
+                    districts_,
+                    GridCell{districts_.grid_x[row],
+                             districts_.grid_y[row]},
                     cohort_eligible_workers(cohorts_, d)),
-                gate_factor_milli);
+                gate_factor_milli,
+                district_centrality_milli(
+                    cohorts_, districts_,
+                    GridCell{districts_.grid_x[row],
+                             districts_.grid_y[row]}));
             if (lv.applied) {
               demand = demand *
                        land_value_demand_factor_milli(

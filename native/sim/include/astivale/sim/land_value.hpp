@@ -18,17 +18,22 @@ struct LandValueReading {
 inline LandValueReading land_value_reading(
     int64_t utility_milli, int64_t environment_milli,
     int64_t employment_access_milli,
-    int64_t utility_factor_milli) {
+    int64_t utility_factor_milli,
+    int64_t centrality_milli = 500) {
   LandValueReading out;
   for (int64_t v : {utility_milli, environment_milli,
                     employment_access_milli,
-                    utility_factor_milli})
+                    utility_factor_milli, centrality_milli})
     if (v < 0 || v > 1000) return out;
   out.applied = true;
+  // ADR 0013 slice 3: centrality shifts value by
+  // (centrality-500)/5 [GT]: +100 at the centre, -100 far
+  // out, neutral 500 leaves the ADR 0012 reading unchanged.
   const int64_t raw = utility_milli * 6 / 10 +
                       environment_milli * 5 / 10 +
                       employment_access_milli * 4 / 10 +
-                      utility_factor_milli * 3 / 10 - 300;
+                      utility_factor_milli * 3 / 10 - 300 +
+                      (centrality_milli - 500) / 5;
   out.value_milli = raw < 0 ? 0 : (raw > 2000 ? 2000 : raw);
   return out;
 }

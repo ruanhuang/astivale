@@ -887,4 +887,47 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   return true;
 }
 
+// ADR 0014 slice 1: load-or-found decision for the shell
+// city. No saved generation (nullptr) -> founding city.
+// A valid snapshot -> restored exactly, hash verified
+// against the snapshot. Anything else (empty, truncated,
+// corrupt, hash mismatch after restore) -> founding city
+// with kFallbackCorrupt recorded, never a crash and never
+// a half-restored city. Pure over the blob; store access
+// stays in the shell (slice 2).
+enum class CityLoadOutcome {
+  kFoundedNoSave,
+  kLoaded,
+  kFallbackCorrupt,
+};
+struct CityLoadResult {
+  CityLoadOutcome outcome = CityLoadOutcome::kFoundedNoSave;
+  Sim sim;
+  explicit CityLoadResult(Sim founding)
+      : sim(std::move(founding)) {}
+};
+inline CityLoadResult load_or_found(
+    const std::vector<uint8_t>* blob, Sim founding) {
+  CityLoadResult out(std::move(founding));
+  if (!blob) return out;
+  Snapshot snap;
+  if (blob->empty() ||
+      !decode_snapshot(blob->data(), blob->size(), &snap)) {
+    out.outcome = CityLoadOutcome::kFallbackCorrupt;
+    return out;
+  }
+  Sim restored = Sim::restore(
+      snap.seed, snap.tick, snap.cohorts, snap.districts,
+      snap.treasury, snap.income_tax_per_mille,
+      snap.property_tax_milli_per_home, snap.construction,
+      snap.zoning);
+  if (restored.state_hash() != snap.state_hash) {
+    out.outcome = CityLoadOutcome::kFallbackCorrupt;
+    return out;
+  }
+  out.outcome = CityLoadOutcome::kLoaded;
+  out.sim = std::move(restored);
+  return out;
+}
+
 }  // namespace astivale::sim

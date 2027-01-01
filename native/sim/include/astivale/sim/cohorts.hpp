@@ -1138,7 +1138,62 @@ struct DistrictSummary {
   int64_t land_value_milli = 0;   // ADR 0012 slice 2, derived
   int32_t grid_x = 0;  // ADR 0013 slice 1: district cell
   int32_t grid_y = 0;
+  int64_t centrality_milli = 500;  // ADR 0013 slice 3, derived
 };
+// ADR 0013 slice 2: employment access from a home cell:
+// every district's jobs discounted by commute distance
+// (1000/(1+d) milli [GT]), summed in milli-jobs, per
+// eligible worker, capped at 1000. Empty home district
+// (no eligible, no reachable jobs) reads neutral 500, same
+// founding rule as the local-only ADR 0012 reading; jobs
+// reachable with nobody eligible reads full 1000. Derived,
+// never stored; summary and Sim zoning demand share it.
+inline int64_t employment_access_district_milli(
+    const DistrictTable& districts, GridCell home,
+    int64_t eligible) {
+  __int128 weighted_milli_jobs = 0;
+  for (size_t i = 0; i < districts.size(); ++i) {
+    if (districts.jobs[i] <= 0) continue;
+    const int64_t d = grid_distance(
+        home, GridCell{districts.grid_x[i], districts.grid_y[i]});
+    weighted_milli_jobs += static_cast<__int128>(districts.jobs[i]) *
+                           commute_discount_milli(d);
+  }
+  if (eligible <= 0)
+    return weighted_milli_jobs > 0 ? 1000 : 500;
+  __int128 v = weighted_milli_jobs / eligible;
+  return v > 1000 ? 1000 : static_cast<int64_t>(v);
+}
+// ADR 0013 slice 3: centrality of a home cell against the
+// population-weighted city centre (residents per district
+// from cohorts, position from DistrictTable, cohort-only
+// districts at the summary default cell 0,0). Centre in
+// milli-cells, integer only; an empty city reads neutral
+// 500 everywhere. Summary and Sim zoning demand share it.
+inline int64_t district_centrality_milli(
+    const CohortTable& cohorts, const DistrictTable& districts,
+    GridCell home) {
+  __int128 total = 0, sx = 0, sy = 0;
+  for (size_t i = 0; i < cohorts.size(); ++i) {
+    if (cohorts.residents[i] <= 0) continue;
+    const size_t row = districts.find(cohorts.district[i]);
+    const int64_t gx =
+        row < districts.size() ? districts.grid_x[row] : 0;
+    const int64_t gy =
+        row < districts.size() ? districts.grid_y[row] : 0;
+    total += cohorts.residents[i];
+    sx += static_cast<__int128>(cohorts.residents[i]) * gx;
+    sy += static_cast<__int128>(cohorts.residents[i]) * gy;
+  }
+  if (total <= 0) return 500;
+  const int64_t cx = static_cast<int64_t>(sx * 1000 / total);
+  const int64_t cy = static_cast<int64_t>(sy * 1000 / total);
+  int64_t dx = static_cast<int64_t>(home.x) * 1000 - cx;
+  int64_t dy = static_cast<int64_t>(home.y) * 1000 - cy;
+  if (dx < 0) dx = -dx;
+  if (dy < 0) dy = -dy;
+  return centrality_milli(dx + dy);
+}
 inline std::vector<DistrictSummary> district_summaries(
     const CohortTable& cohorts, const DistrictTable& districts,
     int64_t austerity_milli = 1000,
@@ -1252,14 +1307,18 @@ inline std::vector<DistrictSummary> district_summaries(
         needs, cohorts, d.district);
     // ADR 0012 slice 2: derived land value, same inputs the
     // zoning demand factor reads in Sim::monthly_step.
-    d.employment_access_milli =
-        employment_access_milli(d.jobs, d.eligible_workers);
+    d.employment_access_milli = employment_access_district_milli(
+        districts, GridCell{d.grid_x, d.grid_y},
+        d.eligible_workers);
     const int64_t util_clamped = d.utility_milli < 0
         ? 0
         : (d.utility_milli > 1000 ? 1000 : d.utility_milli);
+    d.centrality_milli = district_centrality_milli(
+        cohorts, districts, GridCell{d.grid_x, d.grid_y});
     const LandValueReading lv = land_value_reading(
         util_clamped, d.environment_milli,
-        d.employment_access_milli, d.utility_factor_milli);
+        d.employment_access_milli, d.utility_factor_milli,
+        d.centrality_milli);
     d.land_value_milli = lv.applied ? lv.value_milli : 0;
   }
   return out;
@@ -1275,11 +1334,14 @@ inline std::vector<DistrictSummary> district_summaries(
 // min(total_jobs, sum_d eligible_d from age bands) and
 // assigned == local_assigned + commuters. Within a district,
 // employed splits across cohorts proportional to residents.
-// District iteration is sorted by id, so append order never
-// changes the result. No distance/travel-time cost yet: that
-// lands with mesoscopic traffic flow; until then a surplus job
-// anywhere can hire a commuter from anywhere. Hostile inputs
-// clamp; broken tables fail closed untouched.
+// District iteration is sorted by id. ADR 0013 slice 2:
+// surplus jobs hire distance-ordered -- each surplus
+// district (id order) fills from the nearest home districts
+// first (Manhattan cells, id tie-break), so nearer workers
+// commute before farther ones; total assigned is unchanged.
+// Positions come from DistrictTable; a cohort-only district
+// with no built row falls back to its spiral cell by sorted
+// index. Hostile inputs clamp; broken tables fail closed.
 struct DistrictEmploymentResult {
   int64_t assigned = 0;
   int64_t local_assigned = 0;
@@ -1327,17 +1389,37 @@ inline DistrictEmploymentResult assign_employment_districts(
   const int64_t target = static_cast<int64_t>(target128);
   const int64_t commuter_total = target - out.local_assigned;
   if (commuter_total > 0) {
-    std::vector<int64_t> shares;
-    if (!core::largest_remainder(commuter_total, remaining, &shares))
-      return out;
+    std::vector<GridCell> pos(n);
     for (size_t k = 0; k < n; ++k) {
-      // Share never exceeds remaining: commuter_total <= sum of
-      // remaining, and largest-remainder adds at most 1 over the
-      // proportional floor, which is <= remaining when ratio <= 1
-      // (equal only at ratio 1, where the floor is exact).
-      employed_d[k] += shares[k];
+      const size_t row = districts.find(ids[k]);
+      pos[k] = row < districts.size()
+                   ? GridCell{districts.grid_x[row],
+                              districts.grid_y[row]}
+                   : spiral_cell(static_cast<int64_t>(k));
     }
-    out.commuters = commuter_total;
+    for (size_t k = 0; k < n && out.commuters < commuter_total;
+         ++k) {
+      int64_t surplus = jobs[k] - employed_d[k];
+      if (surplus <= 0) continue;  // no unfilled jobs here
+      std::vector<size_t> cand;
+      for (size_t c = 0; c < n; ++c)
+        if (c != k && remaining[c] > 0) cand.push_back(c);
+      std::sort(cand.begin(), cand.end(), [&](size_t a, size_t b) {
+        const int64_t da = grid_distance(pos[k], pos[a]);
+        const int64_t db = grid_distance(pos[k], pos[b]);
+        return da != db ? da < db : ids[a] < ids[b];
+      });
+      for (size_t c : cand) {
+        if (surplus <= 0) break;
+        const int64_t take =
+            remaining[c] < surplus ? remaining[c] : surplus;
+        employed_d[c] += take;
+        remaining[c] -= take;
+        surplus -= take;
+        out.commuters += take;
+      }
+    }
+    if (out.commuters != commuter_total) return out;
   }
   // Split each district's employed across its cohorts.
   std::vector<int64_t> new_employed(table->size(), 0);

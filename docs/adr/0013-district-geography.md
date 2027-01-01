@@ -1,9 +1,14 @@
 # ADR 0013: District geography (design)
 
-Status: slice 1 implemented locally 2027-01-01 (spiral
-cells in DistrictTable + summary, snapshot v14 AVDT v5,
-v13 migration by row order, duplicate cell fails closed;
-pending CI). Design written 2027-01-01 after ADR 0012
+Status: slice 1 CI-verified 2027-01-02 (commit 68729dd,
+CI 53170935794 all success incl. emulator, districts log
+@0,0/@1,0). Slices 2-3 implemented locally 2027-01-02,
+pending CI: distance-ordered commuting hires (near 850 /
+far 150 of 1000 surplus jobs, total unchanged), employment
+access discounted 1000/(1+d) (833 exact case), centrality
+from population-weighted centre into land value (twin
+lv 92 vs 36, levy tax 1064 vs 1036); headless seed42 100k
+pop 2773 treasury 5384367 hash 9108eb0cc316d38b. Design written 2027-01-01 after ADR 0012
 land value. Districts currently have no position: commuting
 is distance-free (a surplus job anywhere hires from
 anywhere), land value has no centrality term, and the

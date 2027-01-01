@@ -1431,11 +1431,14 @@ int main() {
     d.append_row(1); d.jobs[1] = 0;     // pure residential
     d.append_row(2); d.jobs[2] = 500;   // industrial: 85 local
     // eligible 850+850+85=1785, jobs 800: local 385, commuters
-    // 415 split by remaining 550:850 -> 163:252 (largest rem).
+    // 415. ADR 0013 slice 2 distance-ordered: surplus district
+    // 2 at (1,1) hires nearest first -- district 1 at (1,0),
+    // distance 1, before district 0 at (0,0), distance 2 -- so
+    // all 415 commuters come from district 1.
     auto r = sim::assign_employment_districts(&t, d);
     assert(r.applied && r.assigned == 800);
     assert(r.local_assigned == 385 && r.commuters == 415);
-    assert(t.employed[0] == 463 && t.employed[1] == 252 &&
+    assert(t.employed[0] == 300 && t.employed[1] == 415 &&
            t.employed[2] == 85);
     assert(t.invariants_hold());
     // Jobs beyond eligible cap at eligible; no commuters left.
@@ -1459,9 +1462,12 @@ int main() {
     d2.append_row(1);
     d2.append_row(0); d2.jobs[2] = 300;
     auto r4 = sim::assign_employment_districts(&t2, d2);
+    // Positions follow append order (spiral), so district 2
+    // sits at (0,0) here and district 1 at (1,0) is still the
+    // nearest home district: same totals, commuters from 1.
     assert(r4.applied && r4.assigned == 800 &&
-           t2.employed[0] == 85 && t2.employed[1] == 463 &&
-           t2.employed[2] == 252);
+           t2.employed[0] == 85 && t2.employed[1] == 300 &&
+           t2.employed[2] == 415);
     // Broken tables fail closed untouched.
     t.employed[0] = t.residents[0] + 1;
     uint64_t bh = t.state_hash();
@@ -1507,6 +1513,53 @@ int main() {
       assert(pt.invariants_hold());
       for (int d = 0; d < nd; ++d)
         assert(pt.employed[d] <= pt.residents[d] * 850 / 1000);
+    }
+    // ADR 0013 slice 2 A/B: equal remaining workers near and
+    // far, one industrial district: nearer hires strictly
+    // more, total assigned unchanged at min(jobs, eligible).
+    {
+      sim::CohortTable ct;
+      ct.resize(3);
+      ct.district = {0, 1, 2};
+      ct.residents = {0, 1000, 1000};
+      ct.employed = {0, 0, 0};
+      ct.income = {0, 0, 0};
+      sim::DistrictTable cd;
+      cd.append_row(0); cd.jobs[0] = 1000;  // industrial (0,0)
+      cd.append_row(1);                    // near (1,0)
+      cd.append_row(2);                    // far, moved below
+      cd.grid_x[2] = 5; cd.grid_y[2] = 0;
+      auto cr = sim::assign_employment_districts(&ct, cd);
+      assert(cr.applied && cr.assigned == 1000 &&
+             cr.local_assigned == 0 && cr.commuters == 1000);
+      assert(ct.employed[1] == 850 && ct.employed[2] == 150);
+      assert(ct.employed[1] > ct.employed[2]);
+      // Employment access discounts jobs by distance band:
+      // 1000 jobs at distance 1 (x500) + 1000 at distance 2
+      // (x333) over 1000 eligible reads 833.
+      sim::DistrictTable ad;
+      ad.append_row(0);
+      ad.append_row(1); ad.jobs[1] = 1000;
+      ad.append_row(2); ad.jobs[2] = 1000;
+      assert(sim::commute_discount_milli(0) == 1000);
+      assert(sim::commute_discount_milli(1) == 500);
+      assert(sim::commute_discount_milli(2) == 333);
+      assert(sim::commute_discount_milli(-3) == 1000);
+      assert(sim::employment_access_district_milli(
+                 ad, sim::GridCell{0, 0}, 1000) == 833);
+      assert(sim::employment_access_district_milli(
+                 ad, sim::GridCell{0, 0}, 0) == 1000);
+      sim::DistrictTable empty;
+      assert(sim::employment_access_district_milli(
+                 empty, sim::GridCell{0, 0}, 0) == 500);
+      assert(sim::employment_access_district_milli(
+                 empty, sim::GridCell{0, 0}, 100) == 0);
+      std::printf("distance commute near=%lld far=%lld "
+                  "access=%lld\n",
+                  (long long)ct.employed[1],
+                  (long long)ct.employed[2],
+                  (long long)sim::employment_access_district_milli(
+                      ad, sim::GridCell{0, 0}, 1000));
     }
     std::printf("commuting employment local=%lld commuters=%lld\n",
                 (long long)r.local_assigned,
@@ -2295,7 +2348,9 @@ int main() {
     assert(summaries[0].land_value_milli >
            summaries[1].land_value_milli);
     assert(summaries[0].employment_access_milli == 1000);
-    assert(summaries[1].employment_access_milli == 0);
+    // ADR 0013 slice 2: district 1 reaches district 0's 500
+    // jobs at distance 1 (x500): 250000/425 eligible = 588.
+    assert(summaries[1].employment_access_milli == 588);
     sim::Sim twin = sim::Sim::restore(
         7, 0, cohorts, districts, /*treasury=*/500000, 100,
         1000, sim::ConstructionQueue{}, zoning);
@@ -2305,6 +2360,62 @@ int main() {
       if (r.district == 0 || r.district == 1)
         queued[r.district] += r.units_total - r.units_done;
     assert(queued[0] > queued[1]);
+    // ADR 0013 slice 3: centrality. Pure band exact; land
+    // value shifts +-100 around neutral; identical twins,
+    // the central one (population mass anchored beside it)
+    // reads higher land value and pays higher levy.
+    assert(sim::centrality_milli(0) == 1000);
+    assert(sim::centrality_milli(1000) == 500);
+    assert(sim::centrality_milli(2000) == 333);
+    assert(sim::centrality_milli(-5) == 1000);
+    assert(sim::land_value_reading(500, 500, 500, 1000, 1000)
+               .value_milli == 850);
+    assert(sim::land_value_reading(500, 500, 500, 1000, 0)
+               .value_milli == 650);
+    assert(sim::land_value_reading(500, 500, 500, 1000)
+               .value_milli == 750);
+    {
+      sim::CohortTable cc;
+      cc.append_row(0); cc.append_row(1); cc.append_row(2);
+      cc.residents = {1000, 1000, 10000};
+      sim::DistrictTable cd2;
+      cd2.append_row(0); cd2.append_row(1); cd2.append_row(2);
+      cd2.grid_x[1] = 4; cd2.grid_y[1] = 0;   // far twin
+      cd2.grid_x[2] = 0; cd2.grid_y[2] = 1;   // anchor mass
+      cd2.homes[0] = 1000; cd2.homes[1] = 1000;
+      cd2.power_capacity[0] = 1500; cd2.water_capacity[0] = 1500;
+      cd2.power_capacity[1] = 1500; cd2.water_capacity[1] = 1500;
+      auto cs = sim::district_summaries(cc, cd2);
+      assert(cs.size() == 3);
+      // Centre (333, 833) milli-cells: twin 0 distance 1166
+      // -> 461, far twin distance 4500 -> 181.
+      assert(cs[0].centrality_milli == 461);
+      assert(cs[1].centrality_milli == 181);
+      assert(cs[0].land_value_milli > cs[1].land_value_milli);
+      assert(sim::land_value_levy_factor_milli(
+                 cs[0].land_value_milli) >
+             sim::land_value_levy_factor_milli(
+                 cs[1].land_value_milli));
+      std::vector<int64_t> actual{cs[0].land_value_milli,
+                                  cs[1].land_value_milli, 1000};
+      std::vector<int64_t> both_far{cs[1].land_value_milli,
+                                    cs[1].land_value_milli, 1000};
+      const int64_t tax_actual =
+          sim::monthly_budget(0, 0, cd2,
+                              sim::BudgetPolicy{100, 1000},
+                              &actual)
+              .property_tax;
+      const int64_t tax_far =
+          sim::monthly_budget(0, 0, cd2,
+                              sim::BudgetPolicy{100, 1000},
+                              &both_far)
+              .property_tax;
+      assert(tax_actual > tax_far);
+      std::printf("centrality twin lv=%lld/%lld tax=%lld/%lld\n",
+                  (long long)cs[0].land_value_milli,
+                  (long long)cs[1].land_value_milli,
+                  (long long)tax_actual, (long long)tax_far);
+    }
     // ADR 0012 slice 3: levy scales by land-value band,
     // exact; absent/misaligned values keep the flat levy.
     assert(sim::land_value_levy_factor_milli(1000) == 1000);

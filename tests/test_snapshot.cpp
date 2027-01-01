@@ -379,6 +379,38 @@ int main() {
   for (size_t i = 0; i < sizeof(v1); ++i) bad_v1[i] = v1[i];
   bad_v1[47] ^= 0xFF;
   assert(!decode_snapshot(bad_v1, sizeof(bad_v1), &mig2));
+  // ADR 0014 slice 1: load-or-found. No save -> founding;
+  // valid blob -> loaded hash-exact; corrupt/empty ->
+  // founding with fallback recorded, founding untouched.
+  {
+    Sim founding(7);
+    founding.enqueue({1, CommandType::kAddResidents, 123});
+    for (int i = 0; i < 3600; ++i) founding.tick();
+    const uint64_t founding_hash = founding.state_hash();
+    auto none = load_or_found(nullptr, founding);
+    assert(none.outcome == CityLoadOutcome::kFoundedNoSave);
+    assert(none.sim.state_hash() == founding_hash);
+    auto loaded = load_or_found(&bytes, founding);
+    assert(loaded.outcome == CityLoadOutcome::kLoaded);
+    assert(loaded.sim.state_hash() == snap.state_hash);
+    assert(loaded.sim.tick_count() == 10000);
+    auto corrupt = bytes;
+    corrupt[200] ^= 0xFF;
+    auto fb = load_or_found(&corrupt, founding);
+    assert(fb.outcome == CityLoadOutcome::kFallbackCorrupt);
+    assert(fb.sim.state_hash() == founding_hash);
+    std::vector<uint8_t> empty;
+    auto fe = load_or_found(&empty, founding);
+    assert(fe.outcome == CityLoadOutcome::kFallbackCorrupt);
+    assert(fe.sim.state_hash() == founding_hash);
+    std::vector<uint8_t> truncated(bytes.begin(),
+                                   bytes.begin() + 100);
+    auto ft = load_or_found(&truncated, founding);
+    assert(ft.outcome == CityLoadOutcome::kFallbackCorrupt);
+    std::printf("load-or-found loaded=%016llx founding=%016llx\n",
+                (unsigned long long)loaded.sim.state_hash(),
+                (unsigned long long)founding_hash);
+  }
   std::printf("SNAPSHOT TESTS PASSED\n");
   return 0;
 }

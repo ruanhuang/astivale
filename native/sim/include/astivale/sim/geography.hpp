@@ -65,4 +65,24 @@ inline int64_t grid_distance(GridCell a, GridCell b) {
   return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
 }
 
+// ADR 0013 slice 2: commute discount by distance band [GT]:
+// 1000/(1+d) milli, so local jobs count full, a neighbour
+// cell half, two cells a third. Employment access reads
+// jobs through this discount; hiring itself is
+// distance-ordered (nearest surplus first) in cohorts.hpp.
+inline int64_t commute_discount_milli(int64_t distance) {
+  if (distance < 0) distance = 0;
+  return 1000 / (1 + distance);
+}
+
+// ADR 0013 slice 3: centrality from distance to the
+// population-weighted city centre, in milli-cells so the
+// centre need not sit on a cell: 1000 at the centre, 500
+// one cell away, 333 at two [GT], same band shape as the
+// commute discount. Derived, never stored.
+inline int64_t centrality_milli(int64_t distance_milli_cells) {
+  if (distance_milli_cells < 0) distance_milli_cells = 0;
+  return 1000000 / (1000 + distance_milli_cells);
+}
+
 }  // namespace astivale::sim
