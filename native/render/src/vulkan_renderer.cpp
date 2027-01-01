@@ -108,12 +108,15 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   // 53144598625). 2100/1350 framed the whole 2.6 km grid:
   // buildings were 2-3 px roof flecks, no facade or skyline
   // read (run 53151335136 screenshot, skewed heights + fog).
-  // Frame the downtown subset instead: 950/600 (~32 deg)
-  // puts centre towers at readable size while suburbs form
-  // the foreground; all instances still draw (off-frame ones
-  // clip). Presentation only.
-  const float eye[3] = {std::sin(ang) * 950.0f, 600.0f,
-                        std::cos(ang) * 950.0f};
+  // 950/600 put the eye INSIDE the 2.6 km grid (half-extent
+  // ~1.3 km): foreground roofs filled the frame as streaks
+  // (run 53153041440). Telephoto instead: eye 1700/1100
+  // outside the grid with fovY 0.65 rad compresses the
+  // foreground, and a 360 m tower spans ~1/4 of frame height
+  // at centre distance, so the skyline can silhouette.
+  // All instances still draw. Presentation only.
+  const float eye[3] = {std::sin(ang) * 1700.0f, 1100.0f,
+                        std::cos(ang) * 1700.0f};
   float fwd[3] = {-eye[0], -eye[1], -eye[2]};
   float fl = std::sqrt(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
   for (float& v : fwd) v /= fl;
@@ -133,7 +136,7 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   view[13] = -(up[0] * eye[0] + up[1] * eye[1] + up[2] * eye[2]);
   view[14] = fwd[0] * eye[0] + fwd[1] * eye[1] + fwd[2] * eye[2];
   view[15] = 1;
-  const float f = 1.0f / std::tan(0.5f * 0.9f);  // ~51 deg fovY
+  const float f = 1.0f / std::tan(0.5f * 0.65f);  // ~37 deg fovY
   const float near_z = 10.0f, far_z = 9000.0f;
   float proj[16] = {};
   proj[0] = f / aspect;

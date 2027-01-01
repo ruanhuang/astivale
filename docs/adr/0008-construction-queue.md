@@ -1,6 +1,12 @@
 # ADR 0008: Construction queue / build time
 
-Status: design only (2027-01-01), no code yet.
+Status: slice 1 implemented locally 2027-01-01 (pure core
+`construction.hpp`, milli-progress pacing so every row
+finishes in exactly build_months, property-tested exact
+conservation); slices 2-3 pending. Slice 2 must also move
+the shell founding city to prebuilt restore state, since
+queued founding builds would leave the demo town homeless
+for its first months.
 
 Problem: builds are instant (ADR 0007 slice 3 spends treasury
 and capacity appears the same tick), so a megaproject and a

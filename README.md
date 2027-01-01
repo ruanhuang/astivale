@@ -25,7 +25,9 @@ band 5, health/education coverage modulates birth/death
 rates per district, docs/DEMOGRAPHY.md; ADR 0005 slices 1-5,
 snapshot v10 with treasury + income/property-tax policy,
 construction costs with founding treasury, ADR 0007;
-service condition + maintenance, ADR 0006); instanced-city
+service condition + maintenance, ADR 0006;
+construction-queue pure core with milli-progress pacing,
+ADR 0008 slice 1, not yet wired into Sim); instanced-city
 scene with avenue gaps, skewed floor-quantised heights,
 height tint and aerial fog). First on-device run (v0.0.1, Galaxy
 A32 SM-A325F/DS, Android 13) crashed on launch; v0.0.2 hardens

@@ -6,6 +6,7 @@
 #include "astivale/sim/cohorts.hpp"
 #include "astivale/sim/budget.hpp"
 #include "astivale/sim/condition.hpp"
+#include "astivale/sim/construction.hpp"
 
 using namespace astivale;
 
@@ -1472,6 +1473,95 @@ int main() {
     std::printf("commuting employment local=%lld commuters=%lld\n",
                 (long long)r.local_assigned,
                 (long long)r.commuters);
+  }
+
+  // Construction queue (ADR 0008 slice 1): exact pacing,
+  // insertion order, hostile input fails closed.
+  {
+    sim::ConstructionQueue q;
+    const uint64_t rej1 = q.enqueue(-1, 0, 10);
+    const uint64_t rej2 = q.enqueue(0, 9, 10);
+    const uint64_t rej3 = q.enqueue(0, 0, 0);
+    const uint64_t rej4 =
+        q.enqueue(0, 0, sim::kMaxQueuedUnits + 1);
+    assert(rej1 == 0 && rej2 == 0 && rej3 == 0 && rej4 == 0);
+    assert(q.rows.empty());
+    const uint64_t homes = q.enqueue(0, 0, 101);   // 2 months
+    const uint64_t health = q.enqueue(1, 3, 60);   // 6 months
+    assert(homes != 0 && health > homes);
+    assert(q.queued_units() == 161);
+    auto m1 = q.advance_month();
+    assert(m1.applied && m1.completions.size() == 2);
+    assert(m1.completions[0].id == homes &&
+           m1.completions[0].units == 50 &&
+           !m1.completions[0].finished);
+    assert(m1.completions[1].id == health &&
+           m1.completions[1].units == 10);
+    assert(q.progress_milli(homes) == 500);
+    auto m2 = q.advance_month();
+    assert(m2.completions[0].units == 51 &&
+           m2.completions[0].finished);
+    assert(q.rows.size() == 1 && q.queued_units() == 40);
+    assert(q.progress_milli(homes) == -1);
+    int64_t health_done = 20;
+    for (int i = 0; i < 4; ++i) {
+      auto m = q.advance_month();
+      assert(m.applied && m.completions.size() == 1);
+      health_done += m.completions[0].units;
+    }
+    assert(health_done == 60 && q.rows.empty());
+    // Tiny build still takes its full months, never instant.
+    sim::ConstructionQueue tiny;
+    const uint64_t tiny_id = tiny.enqueue(2, 3, 1);
+    assert(tiny_id != 0);
+    for (int i = 0; i < 5; ++i) {
+      auto m = tiny.advance_month();
+      assert(m.completions[0].units == 0 &&
+             !m.completions[0].finished);
+    }
+    auto last = tiny.advance_month();
+    assert(last.completions[0].units == 1 &&
+           last.completions[0].finished && tiny.rows.empty());
+    // Broken row: advance mutates nothing.
+    sim::ConstructionQueue bad;
+    const uint64_t bad_id = bad.enqueue(0, 0, 10);
+    assert(bad_id != 0);
+    bad.rows[0].units_done = 10;  // done >= total: hostile
+    auto bm = bad.advance_month();
+    assert(!bm.applied && bm.completions.empty());
+    assert(bad.rows.size() == 1 && bad.rows[0].units_done == 10);
+
+    // Property: random queues conserve units exactly and
+    // every row finishes within its build_months.
+    uint64_t rng = 12345;
+    auto next = [&] {
+      rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+      return rng >> 33;
+    };
+    for (int iter = 0; iter < 100; ++iter) {
+      sim::ConstructionQueue pq;
+      int64_t total = 0;
+      const int rows = 1 + static_cast<int>(next() % 8);
+      for (int i = 0; i < rows; ++i) {
+        const int64_t units = 1 + static_cast<int64_t>(next() % 5000);
+        const uint64_t pid = pq.enqueue(
+            static_cast<int64_t>(next() % 4),
+            static_cast<int>(next() % 9), units);
+        assert(pid != 0);
+        total += units;
+      }
+      int64_t completed = 0;
+      for (int month = 0; month < 6 && !pq.rows.empty();
+           ++month) {
+        auto m = pq.advance_month();
+        assert(m.applied);
+        completed += m.units_completed;
+        assert(completed + pq.queued_units() == total);
+        assert(pq.invariants_hold());
+      }
+      assert(pq.rows.empty() && completed == total);
+    }
+    std::printf("construction queue pacing ok\n");
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;
