@@ -186,4 +186,42 @@ inline std::optional<std::pair<float, float>> camera_ground_point(
                                  eye[2] + dir[2]*t};
 }
 
+// ADR 0019 slice 4 core: pan inertia. Velocity in screen
+// fractions/second, exponential decay (half-life ~0.18 s
+// [GT]); step() pans the camera and reports whether motion
+// remains, so the shell stops scheduling frames when still.
+// Non-finite velocity/dt fails closed and stops motion.
+struct CameraInertia {
+  float vx = 0.0f;  // screen-width fractions per second
+  float vy = 0.0f;
+  static constexpr float kDecayPerSec = 3.8f;
+  static constexpr float kStopSpeed = 0.02f;
+  void fling(float nvx, float nvy) {
+    if (!std::isfinite(nvx) || !std::isfinite(nvy)) {
+      vx = vy = 0.0f;
+      return;
+    }
+    const float cap = 3.0f;
+    vx = nvx < -cap ? -cap : (nvx > cap ? cap : nvx);
+    vy = nvy < -cap ? -cap : (nvy > cap ? cap : nvy);
+  }
+  void stop() { vx = vy = 0.0f; }
+  bool moving() const {
+    return vx * vx + vy * vy > kStopSpeed * kStopSpeed;
+  }
+  bool step(Camera& cam, float dt_sec) {
+    if (!std::isfinite(dt_sec) || dt_sec <= 0.0f || !moving()) {
+      if (!std::isfinite(dt_sec)) stop();
+      return false;
+    }
+    const float dt = dt_sec > 0.1f ? 0.1f : dt_sec;
+    if (!cam.pan(vx * dt, vy * dt)) { stop(); return false; }
+    const float keep = std::exp(-kDecayPerSec * dt);
+    vx *= keep;
+    vy *= keep;
+    if (!moving()) stop();
+    return moving();
+  }
+};
+
 }  // namespace astivale::render

@@ -1,6 +1,7 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <optional>
 
 namespace astivale::sim {
 
@@ -90,6 +91,31 @@ inline int64_t spiral_index(GridCell c) {
     step = (2 * r - 1) + 4 * r + (x + r);  // bottom, right
   }
   return ring_start + step;
+}
+
+// ADR 0019 slice 3: tap picking ground mapping. One
+// district cell spans 512 m [GT, plan chunk size]; cell
+// (0,0) is centred on the world origin, spiral y maps to
+// +z. Fails closed (nullopt) on non-finite ground points,
+// no districts, or a cell whose spiral index has no
+// district yet -- tapping empty land selects nothing.
+inline constexpr double kDistrictCellMetres = 512.0;
+inline std::optional<int64_t> district_at_ground(
+    double ground_x, double ground_z, int64_t district_count) {
+  if (!std::isfinite(ground_x) || !std::isfinite(ground_z) ||
+      district_count <= 0)
+    return std::nullopt;
+  const double cx = std::floor((ground_x + kDistrictCellMetres / 2) /
+                               kDistrictCellMetres);
+  const double cz = std::floor((ground_z + kDistrictCellMetres / 2) /
+                               kDistrictCellMetres);
+  if (cx < -100000.0 || cx > 100000.0 || cz < -100000.0 ||
+      cz > 100000.0)
+    return std::nullopt;
+  const int64_t id = spiral_index({static_cast<int32_t>(cx),
+                                   static_cast<int32_t>(cz)});
+  if (id < 0 || id >= district_count) return std::nullopt;
+  return id;
 }
 
 // ADR 0013 slice 2: commute discount by distance band [GT]:

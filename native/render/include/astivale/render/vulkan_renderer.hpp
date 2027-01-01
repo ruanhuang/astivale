@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <memory>
 
+#include "astivale/render/camera.hpp"
+
 struct ANativeWindow;
 
 namespace astivale::render {
@@ -34,7 +36,10 @@ class VulkanRenderer {
   void shutdown();
   // Draw one frame; time_sec drives the fixed orbit camera so soak
   // runs are comparable. False only on unrecoverable error.
-  bool draw_frame(float time_sec);
+  // ADR 0019 slice 3: player camera replaces the attract
+  // orbit once set (nullptr = attract). Copied by value;
+  // caller (JNI shell) owns gesture state.
+  bool draw_frame(float time_sec, const Camera* player_cam = nullptr);
   void mark_resize() { resize_pending_ = true; }
   bool ready() const { return ready_; }
   FrameStats frame_stats() const;

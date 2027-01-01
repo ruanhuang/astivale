@@ -7,15 +7,21 @@
 #include <jni.h>
 
 #include <atomic>
+#include <cmath>
+#include <mutex>
 #include <chrono>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "astivale/render/camera.hpp"
 #include "astivale/render/p3_config.hpp"
 #include "astivale/render/vulkan_renderer.hpp"
 #include "astivale/save/sqlite_store.hpp"
 #include "astivale/sim/game_clock.hpp"
+#include "astivale/sim/geography.hpp"
+#include "astivale/sim/objectives.hpp"
 #include "astivale/sim/player_tools.hpp"
 #include "astivale/sim/sim.hpp"
 #include "astivale/sim/snapshot.hpp"
@@ -44,6 +50,25 @@ std::atomic<int64_t> g_live_tick{0};
 std::atomic<int64_t> g_live_population{0};
 std::atomic<int64_t> g_live_treasury{0};
 std::atomic<int64_t> g_applied_tools{0};
+// ADR 0019 slice 3: player camera (presentation only, never
+// sim state). JNI gestures mutate under mutex; render thread
+// copies per frame. Until the first gesture the renderer
+// attract-orbits; the seeded camera matches that framing.
+std::mutex g_camera_mu;
+astivale::render::Camera g_camera = [] {
+  astivale::render::Camera c;
+  c.pitch = std::atan2(950.0f, 3900.0f);
+  c.distance = std::sqrt(3900.0f * 3900.0f + 950.0f * 950.0f);
+  return c;
+}();
+std::atomic<bool> g_camera_player{false};
+astivale::render::CameraInertia g_camera_inertia;  // under g_camera_mu
+// Tap-selected district info lines for the HUD, refreshed
+// by the sim thread; JNI reads under mutex.
+std::mutex g_district_info_mu;
+std::vector<std::string> g_district_info;
+std::string g_objective_line;  // under g_district_info_mu
+std::atomic<int64_t> g_district_count{2};
 
 // Defensive startup probe of the real save path (SQLite WAL store
 // in internal storage): write one generation holding the sim
@@ -71,6 +96,62 @@ bool save_self_check(const char* internal_path,
   if (!store.read_generation(1, &info, &back)) return false;
   return back.size() == 1 && back[0].blob == blob &&
          info.generation == 1;
+}
+
+void publish_district_info(const astivale::sim::Sim& sim) {
+  std::vector<std::string> lines;
+  char buf[192];
+  for (const auto& d : astivale::sim::district_summaries(
+           sim.cohorts(), sim.districts(),
+           astivale::sim::deficit_austerity_milli(sim.treasury()),
+           &sim.construction_queue())) {
+    std::snprintf(
+        buf, sizeof(buf),
+        "D%d pop=%lld homes=%lld jobs=%lld employed=%lld "
+        "unemployed=%lld utility=%lld worst_service_tier=%lld "
+        "queued=%lld",
+        d.district, static_cast<long long>(d.residents),
+        static_cast<long long>(d.homes),
+        static_cast<long long>(d.jobs),
+        static_cast<long long>(d.employed),
+        static_cast<long long>(d.unemployed),
+        static_cast<long long>(d.utility_milli),
+        static_cast<long long>(d.effective_tiers.worst()),
+        static_cast<long long>(d.queued_units));
+    if (d.district >= 0 &&
+        static_cast<size_t>(d.district) >= lines.size())
+      lines.resize(static_cast<size_t>(d.district) + 1);
+    if (d.district >= 0) lines[static_cast<size_t>(d.district)] = buf;
+  }
+  // ADR 0020 slice 2: objective line from resident-weighted
+  // utility across districts.
+  int64_t weighted = 0, residents = 0;
+  for (const auto& d : astivale::sim::district_summaries(
+           sim.cohorts(), sim.districts(),
+           astivale::sim::deficit_austerity_milli(sim.treasury()),
+           &sim.construction_queue())) {
+    weighted += d.utility_milli * d.residents;
+    residents += d.residents;
+  }
+  const int64_t utility = residents > 0 ? weighted / residents : 0;
+  const auto prog = astivale::sim::evaluate_objectives(
+      sim.population(), sim.treasury(), utility);
+  char obuf[160];
+  if (prog.next_id == 0)
+    std::snprintf(obuf, sizeof(obuf),
+                  "objective: all %lld complete",
+                  static_cast<long long>(prog.completed));
+  else
+    std::snprintf(obuf, sizeof(obuf),
+                  "objective %d: +%lld pop +%lld treasury "
+                  "+%lld utility",
+                  prog.next_id,
+                  static_cast<long long>(prog.next_population_gap),
+                  static_cast<long long>(prog.next_treasury_gap),
+                  static_cast<long long>(prog.next_utility_gap));
+  std::lock_guard<std::mutex> lock(g_district_info_mu);
+  g_district_info = std::move(lines);
+  g_objective_line = obuf;
 }
 
 struct Shell {
@@ -321,6 +402,9 @@ extern "C" void android_main(struct android_app* app) {
   g_live_tick.store(static_cast<int64_t>(sim.tick_count()));
   g_live_population.store(sim.population());
   g_live_treasury.store(sim.treasury());
+  g_district_count.store(static_cast<int64_t>(
+      sim.districts().district.size()));
+  publish_district_info(sim);
 
   Shell shell;
   g_renderer.store(&shell.renderer);
@@ -366,8 +450,11 @@ extern "C" void android_main(struct android_app* app) {
             static_cast<int64_t>(sim.tick_count()));
         g_live_population.store(sim.population());
         g_live_treasury.store(sim.treasury());
+        g_district_count.store(static_cast<int64_t>(
+            sim.districts().district.size()));
         if (ticks_since_log >= 300) {
           ticks_since_log = 0;
+          publish_district_info(sim);
           LOGI("astivale live tick=%lld pop=%lld treasury=%lld "
                "speed=%u thermal_severe=%d dropped=%lld "
                "applied_tools=%lld hash=%016llx",
@@ -416,7 +503,17 @@ extern "C" void android_main(struct android_app* app) {
       float t = std::chrono::duration<float>(
                     std::chrono::steady_clock::now() - shell.start)
                     .count();
-      if (!shell.renderer.draw_frame(t)) {
+      astivale::render::Camera cam_copy;
+      const astivale::render::Camera* cam_ptr = nullptr;
+      if (g_camera_player.load()) {
+        std::lock_guard<std::mutex> lock(g_camera_mu);
+        g_camera_inertia.step(
+            g_camera,
+            static_cast<float>(frame_micros) / 1000000.0f);
+        cam_copy = g_camera;
+        cam_ptr = &cam_copy;
+      }
+      if (!shell.renderer.draw_frame(t, cam_ptr)) {
         LOGE("P3 draw_frame failed; stopping renderer");
         shell.renderer.shutdown();
         shell.window_ready = false;
@@ -502,4 +599,86 @@ Java_com_astivale_citybuilder_MainActivity_nativeSetThermalSevere(
     JNIEnv* /*env*/, jobject /*thiz*/, jboolean severe) {
   g_thermal_severe.store(severe == JNI_TRUE);
   LOGI("astivale thermal_severe=%d", severe == JNI_TRUE ? 1 : 0);
+}
+
+// ADR 0019 slice 3 gestures: kind 0 pan(dx,dy fractions),
+// 1 zoom(factor), 2 rotate(dyaw), 3 tilt(dpitch). Native
+// camera math fails closed on non-finite input; unknown
+// kinds rejected. First accepted gesture ends attract mode.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeCameraGesture(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint kind, jfloat a,
+    jfloat b) {
+  bool ok = false;
+  {
+    std::lock_guard<std::mutex> lock(g_camera_mu);
+    if (kind != 4) g_camera_inertia.stop();
+    switch (kind) {
+      case 0: ok = g_camera.pan(a, b); break;
+      case 1: ok = g_camera.zoom(a); break;
+      case 2: ok = g_camera.rotate(a); break;
+      case 3: ok = g_camera.tilt(a); break;
+      case 4:  // fling velocity, screen fractions/sec
+        g_camera_inertia.fling(a, b);
+        ok = g_camera_inertia.moving();
+        break;
+      default: ok = false; break;
+    }
+  }
+  if (ok) g_camera_player.store(true);
+  LOGI("astivale camera gesture kind=%d a=%.4f b=%.4f ok=%d",
+       kind, static_cast<double>(a), static_cast<double>(b),
+       ok ? 1 : 0);
+  return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+// Tap picking: NDC (x right, y down) -> ground -> district
+// id, or -1 when the tap hits sky/empty land (fail closed).
+extern "C" JNIEXPORT jint JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativePickDistrict(
+    JNIEnv* /*env*/, jobject /*thiz*/, jfloat ndc_x,
+    jfloat ndc_y, jfloat aspect) {
+  astivale::render::Camera cam;
+  {
+    std::lock_guard<std::mutex> lock(g_camera_mu);
+    cam = g_camera;
+  }
+  const auto ground = astivale::render::camera_ground_point(
+      cam, aspect, 150.0f, ndc_x, ndc_y);
+  int64_t id = -1;
+  if (ground)
+    if (const auto d = astivale::sim::district_at_ground(
+            ground->first, ground->second,
+            g_district_count.load()))
+      id = *d;
+  LOGI("astivale pick district=%lld ndc=%.3f,%.3f",
+       static_cast<long long>(id),
+       static_cast<double>(ndc_x), static_cast<double>(ndc_y));
+  return static_cast<jint>(id);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeDistrictInfo(
+    JNIEnv* env, jobject /*thiz*/, jint district) {
+  std::string line;
+  {
+    std::lock_guard<std::mutex> lock(g_district_info_mu);
+    if (district >= 0 &&
+        static_cast<size_t>(district) < g_district_info.size())
+      line = g_district_info[static_cast<size_t>(district)];
+  }
+  LOGI("astivale district info district=%d len=%zu", district,
+       line.size());
+  return env->NewStringUTF(line.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeObjectiveLine(
+    JNIEnv* env, jobject /*thiz*/) {
+  std::string line;
+  {
+    std::lock_guard<std::mutex> lock(g_district_info_mu);
+    line = g_objective_line;
+  }
+  return env->NewStringUTF(line.c_str());
 }

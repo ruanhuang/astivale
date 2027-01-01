@@ -162,6 +162,24 @@ int main() {
     project(centre->first, 0.0f, centre->second, o);
     if (o[3] <= 0 || std::fabs(o[0]/o[3]) > 0.001f ||
         std::fabs(o[1]/o[3]) > 0.001f) return 43;
+    // Inertia: fling pans, decays to a stop in bounded
+    // steps, hostile velocity/dt fail closed.
+    {
+      Camera ic; CameraInertia in;
+      in.fling(1.0f, 0.0f);
+      float prev_x = ic.target_x, prev_z = ic.target_z;
+      int steps = 0;
+      while (in.step(ic, 1.0f / 60.0f) && steps < 600) ++steps;
+      if (steps >= 600 || in.moving()) return 44;
+      if (ic.target_x == prev_x && ic.target_z == prev_z)
+        return 45;
+      in.fling(std::nan(""), 0.0f);
+      if (in.moving()) return 46;
+      in.fling(1.0f, 0.0f);
+      if (in.step(ic, std::nan("")) || in.moving()) return 47;
+      in.fling(100.0f, 0.0f);
+      if (in.vx > 3.0f) return 48;
+    }
     std::printf("camera ok eye=%.0f,%.0f,%.0f\n", e0[0], e0[1], e0[2]);
   }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",

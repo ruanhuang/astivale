@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import android.view.Gravity
+import android.view.MotionEvent
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -30,6 +31,10 @@ class MainActivity : GameActivity() {
     private external fun nativePlayerTool(tool: Int, district: Int, amount: Long): Boolean
     private external fun nativeSetSpeed(speed: Int)
     private external fun nativeSetThermalSevere(severe: Boolean)
+    private external fun nativeCameraGesture(kind: Int, a: Float, b: Float): Boolean
+    private external fun nativePickDistrict(ndcX: Float, ndcY: Float, aspect: Float): Int
+    private external fun nativeDistrictInfo(district: Int): String
+    private external fun nativeObjectiveLine(): String
 
     private fun safeSetInstanceCount(count: Int) {
         if (loadError != null) return
@@ -102,7 +107,11 @@ class MainActivity : GameActivity() {
             // On-screen stats: the device gate evidence is Nam's
             // screenshot, so numbers must be visible, not logcat-only.
             val severe = if (thermalStatus >= 3) " (SEVERE+)" else ""
+            val objective = if (loadError == null) try {
+                nativeObjectiveLine()
+            } catch (t: Throwable) { "" } else ""
             statsView?.text = safeGetStats() +
+                (if (objective.isEmpty()) "" else "\n" + objective) +
                 "\nthermal=" + thermalStatus + severe +
                 "\ntap overlay: 12k/16k/20k" +
                 if (paletteFeedback.isEmpty()) "" else "\n" + paletteFeedback
@@ -136,6 +145,16 @@ class MainActivity : GameActivity() {
             // the scripted tool from the original intent.
             val tool = if (savedInstanceState == null)
                 intent?.getIntExtra("tool", 0) ?: 0 else 0
+            // ADR 0019 slice 3 smoke proof: scripted camera
+            // pan + centre tap pick via intent extras.
+            if (savedInstanceState == null &&
+                (intent?.getIntExtra("cam", 0) ?: 0) != 0) {
+                val ok = nativeCameraGesture(0, 0.1f, 0f)
+                val picked = nativePickDistrict(0f, 0f, 16f / 9f)
+                val info = nativeDistrictInfo(if (picked >= 0) picked else 0)
+                Log.i(TAG, "astivale cam intent ok=$ok picked=$picked info=$info")
+                if (picked >= 0) paletteDistrict = picked
+            }
             if (tool != 0) {
                 val district = intent?.getIntExtra("district", 0) ?: 0
                 val amount = (intent?.getIntExtra("amount", 0) ?: 0).toLong()
@@ -200,7 +219,7 @@ class MainActivity : GameActivity() {
         paletteIndex = savedInstanceState?.getInt("palette", 0)
             ?.coerceIn(0, palette.size - 1) ?: 0
         paletteDistrict = savedInstanceState?.getInt("district", 0)
-            ?.coerceIn(0, 3) ?: 0
+            ?.coerceIn(0, 63) ?: 0
         paletteStep = savedInstanceState?.getInt("step", 2)
             ?.coerceIn(0, amountSteps.size - 1) ?: 2
         buildPaletteBar()
@@ -308,6 +327,115 @@ class MainActivity : GameActivity() {
         Log.i(TAG, "astivale palette policy tool=$tool " +
             "amount=$amount accepted=$accepted")
     }
+
+    // ADR 0019 slice 3: touch camera. One finger pans, two
+    // fingers pinch-zoom + twist-rotate + vertical tilt, a
+    // short low-movement tap picks the district under it for
+    // the palette. Bottom palette strip and top-left stats
+    // overlay keep their buttons/tap-cycle (pass through).
+    private var touchLastX = 0f
+    private var touchLastY = 0f
+    private var touchDownX = 0f
+    private var touchDownY = 0f
+    private var touchDownMs = 0L
+    private var pinchLastDist = 0f
+    private var pinchLastAngle = 0f
+    private var pinchLastMidY = 0f
+    private var velX = 0f
+    private var velY = 0f
+    private var velLastMs = 0L
+    private var lastTapMs = 0L
+    private var lastTapX = 0f
+    private var lastTapY = 0f
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val h = window.decorView.height.toFloat()
+        val w = window.decorView.width.toFloat()
+        if (loadError != null || w <= 0f || h <= 0f ||
+            event.y > h - 200f || (event.x < w * 0.45f && event.y < 260f))
+            return super.dispatchTouchEvent(event)
+        try {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    touchLastX = event.x; touchLastY = event.y
+                    touchDownX = event.x; touchDownY = event.y
+                    touchDownMs = event.eventTime
+                    pinchLastDist = 0f
+                    velX = 0f; velY = 0f; velLastMs = event.eventTime
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (event.pointerCount == 2) {
+                        pinchLastDist = pointerDist(event)
+                        pinchLastAngle = pointerAngle(event)
+                        pinchLastMidY = (event.getY(0) + event.getY(1)) / 2f
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (event.pointerCount == 1) {
+                        val dx = (event.x - touchLastX) / w
+                        val dy = (event.y - touchLastY) / h
+                        if (dx != 0f || dy != 0f)
+                            nativeCameraGesture(0, dx, dy)
+                        val dtMs = event.eventTime - velLastMs
+                        if (dtMs > 0) {
+                            // Exponentially smoothed fling velocity.
+                            velX = velX * 0.7f + dx * 1000f / dtMs * 0.3f
+                            velY = velY * 0.7f + dy * 1000f / dtMs * 0.3f
+                            velLastMs = event.eventTime
+                        }
+                        touchLastX = event.x; touchLastY = event.y
+                    } else if (event.pointerCount == 2) {
+                        val dist = pointerDist(event)
+                        val angle = pointerAngle(event)
+                        val midY = (event.getY(0) + event.getY(1)) / 2f
+                        if (pinchLastDist > 0f && dist > 0f)
+                            nativeCameraGesture(1, dist / pinchLastDist, 0f)
+                        nativeCameraGesture(2, angle - pinchLastAngle, 0f)
+                        nativeCameraGesture(3, (pinchLastMidY - midY) / h * 1.5f, 0f)
+                        pinchLastDist = dist; pinchLastAngle = angle
+                        pinchLastMidY = midY
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    val moved = kotlin.math.hypot(
+                        event.x - touchDownX, event.y - touchDownY)
+                    if (event.eventTime - touchDownMs < 300 && moved < 24f) {
+                        // Double-tap zoom step (ADR 0019 slice 4).
+                        if (event.eventTime - lastTapMs < 350 &&
+                            kotlin.math.hypot(event.x - lastTapX,
+                                event.y - lastTapY) < 80f) {
+                            nativeCameraGesture(1, 1.6f, 0f)
+                            lastTapMs = 0L
+                            return true
+                        }
+                        lastTapMs = event.eventTime
+                        lastTapX = event.x; lastTapY = event.y
+                        val picked = nativePickDistrict(
+                            event.x / w * 2f - 1f,
+                            event.y / h * 2f - 1f, w / h)
+                        if (picked >= 0) {
+                            paletteDistrict = picked
+                            val info = nativeDistrictInfo(picked)
+                            paletteFeedback =
+                                if (info.isEmpty()) "D$picked" else info
+                        }
+                        Log.i(TAG, "astivale tap pick district=$picked")
+                    } else if (kotlin.math.hypot(velX, velY) > 0.15f) {
+                        nativeCameraGesture(4, velX, velY)
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "native camera gesture failed", t)
+        }
+        return true
+    }
+
+    private fun pointerDist(e: MotionEvent): Float = kotlin.math.hypot(
+        e.getX(1) - e.getX(0), e.getY(1) - e.getY(0))
+
+    private fun pointerAngle(e: MotionEvent): Float =
+        kotlin.math.atan2(e.getY(1) - e.getY(0), e.getX(1) - e.getX(0))
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

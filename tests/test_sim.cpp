@@ -1,6 +1,8 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
+#include <optional>
 #include <thread>
 #include <utility>
 #include "astivale/sim/sim.hpp"
@@ -16,6 +18,7 @@
 #include "astivale/sim/construction.hpp"
 #include "astivale/sim/geography.hpp"
 #include "astivale/sim/land_value.hpp"
+#include "astivale/sim/objectives.hpp"
 #include "astivale/sim/pollution.hpp"
 #include "astivale/sim/utilities.hpp"
 #include "astivale/sim/zoning.hpp"
@@ -2481,8 +2484,32 @@ int main() {
     for (int32_t r : {1, 2, 5, 50, 500}) {
       assert(sim::spiral_index({r, -r}) ==
              (2LL*r+1)*(2LL*r+1)-1);
+      // district_at_ground: centre cell, neighbours, empty
+      // land and hostile input fail closed (ADR 0019).
+      assert(sim::district_at_ground(0, 0, 2) == 0);
+      assert(sim::district_at_ground(300, 0, 2) == 1);
+      assert(sim::district_at_ground(300, 300, 2) ==
+             std::nullopt);
+      assert(sim::district_at_ground(0, 0, 0) == std::nullopt);
+      assert(sim::district_at_ground(
+                 std::numeric_limits<double>::quiet_NaN(), 0, 2) ==
+             std::nullopt);
       assert(sim::spiral_index({r, r}) ==
              (2LL*r-1)*(2LL*r-1) + (2LL*r-1));
+    }
+    // Objectives: exact completion + gaps, hostile clamp.
+    {
+      auto o0 = sim::evaluate_objectives(608, 479476, 943);
+      assert(o0.completed == 0 && o0.next_id == 1);
+      assert(o0.next_population_gap == 392);
+      auto o1 = sim::evaluate_objectives(6000, -5, 943);
+      assert(o1.completed == 1 && o1.next_id == 2);
+      assert(o1.next_treasury_gap == 5);
+      auto oall = sim::evaluate_objectives(2000000, 10, 900);
+      assert(oall.completed == sim::kObjectiveCount);
+      assert(oall.next_id == 0);
+      auto oh = sim::evaluate_objectives(-10, -10, -10);
+      assert(oh.completed == 0 && oh.next_population_gap == 1000);
     }
     std::printf("geography slice1 cell99=%d,%d dist=%lld\n",
                 geo.grid_x[99], geo.grid_y[99],

@@ -1,0 +1,73 @@
+#pragma once
+// ADR 0020 slice 1: city objectives pure core. Milestones
+// give the player readable goals (master plan: readable
+// causality) without touching sim state: evaluation is a
+// pure function of population/treasury/utility, derived on
+// demand, never saved. Thresholds are [GT] placeholders
+// tuned at final; rewards are presentation-only for now
+// (no treasury grant until balance evidence exists).
+#include <cstdint>
+
+namespace astivale::sim {
+
+struct ObjectiveDef {
+  int32_t id;
+  int64_t population_at_least;  // 0 = not required
+  int64_t treasury_at_least;    // INT64_MIN-ish = not required
+  int64_t utility_milli_at_least;  // 0 = not required
+};
+
+inline constexpr ObjectiveDef kObjectives[] = {
+    {1, 1000, -9000000000LL, 0},     // first thousand residents
+    {2, 5000, 0, 0},                 // solvent town
+    {3, 10000, 0, 600},              // content city
+    {4, 50000, 0, 600},              // vertical-slice city
+    {5, 100000, 0, 650},             // large city
+    {6, 500000, 0, 650},             // metropolis
+    {7, 1000000, 0, 700},            // megacity
+};
+inline constexpr int64_t kObjectiveCount =
+    static_cast<int64_t>(sizeof(kObjectives) / sizeof(kObjectives[0]));
+
+struct ObjectiveProgress {
+  int64_t completed = 0;       // objectives fully met
+  int32_t next_id = 0;         // 0 = all complete
+  int64_t next_population_gap = 0;
+  int64_t next_treasury_gap = 0;
+  int64_t next_utility_gap = 0;
+};
+
+// Hostile inputs (negative population/utility) clamp to 0;
+// treasury may legitimately be negative (debt).
+inline ObjectiveProgress evaluate_objectives(
+    int64_t population, int64_t treasury,
+    int64_t utility_milli) {
+  if (population < 0) population = 0;
+  if (utility_milli < 0) utility_milli = 0;
+  if (utility_milli > 1000) utility_milli = 1000;
+  ObjectiveProgress out;
+  for (const ObjectiveDef& o : kObjectives) {
+    const bool met = population >= o.population_at_least &&
+                     treasury >= o.treasury_at_least &&
+                     utility_milli >= o.utility_milli_at_least;
+    if (met) {
+      ++out.completed;
+      continue;
+    }
+    if (out.next_id == 0) {
+      out.next_id = o.id;
+      out.next_population_gap =
+          o.population_at_least > population
+              ? o.population_at_least - population : 0;
+      out.next_treasury_gap =
+          o.treasury_at_least > treasury
+              ? o.treasury_at_least - treasury : 0;
+      out.next_utility_gap =
+          o.utility_milli_at_least > utility_milli
+              ? o.utility_milli_at_least - utility_milli : 0;
+    }
+  }
+  return out;
+}
+
+}  // namespace astivale::sim

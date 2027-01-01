@@ -732,7 +732,8 @@ bool VulkanRenderer::init(ANativeWindow* window, uint32_t instance_count) {
   return true;
 }
 
-bool VulkanRenderer::draw_frame(float time_sec) {
+bool VulkanRenderer::draw_frame(float time_sec,
+                                const Camera* player_cam) {
   if (!ready_) return false;
   Impl& m = *impl_;
   auto now = std::chrono::steady_clock::now();
@@ -777,7 +778,10 @@ bool VulkanRenderer::draw_frame(float time_sec) {
   float aspect = m.extent.height
                      ? static_cast<float>(m.extent.width) / m.extent.height
                      : 1.0f;
-  orbit_view_proj(time_sec, aspect, u.view_proj);
+  if (player_cam != nullptr)
+    camera_view_proj(*player_cam, aspect, 150.0f, u.view_proj);
+  else
+    orbit_view_proj(time_sec, aspect, u.view_proj);
   u.sun_dir[0] = 0.4f; u.sun_dir[1] = 0.8f; u.sun_dir[2] = 0.3f;
   std::memcpy(m.uniform_ptr[f], &u, sizeof(u));
 
