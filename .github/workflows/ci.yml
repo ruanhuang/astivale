@@ -15,6 +15,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Check module include boundaries
+        run: python3 tools/check_includes.py
       - name: Build and test (host, ASan+UBSan)
         run: |
           cmake -S . -B build -G Ninja \
@@ -43,6 +45,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+          # Cache grew ~0.5 GB/run (863 MB after 4 runs); public-repo
+          # compute is free, cache quota is not. Revisit if build time
+          # becomes the bottleneck.
+          cache-disabled: true
+      - name: Compile shaders (P3, NDK glslc)
+        run: |
+          GLSLC=$(find "$ANDROID_HOME/ndk" -path '*shader-tools/linux-x86_64/glslc' 2>/dev/null | sort -V | tail -1)
+          echo "glslc=$GLSLC"
+          test -n "$GLSLC"
+          mkdir -p build/shaders
+          for src in shaders/*.vert shaders/*.frag; do
+            out="build/shaders/$(basename "$src").spv"
+            "$GLSLC" -O "$src" -o "$out"
+            python3 -c "import sys; d=open(sys.argv[1],'rb').read(4); assert d==bytes([3,2,35,7]), d" "$out"
+            echo "ok $src -> $out"
+          done
       - name: Build debug APK (arm64-v8a)
         run: gradle :app:assembleDebug --stacktrace
       - name: Verify APK contents and 16 KB alignment

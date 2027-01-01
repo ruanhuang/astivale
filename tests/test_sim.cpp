@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cstdio>
 #include "astivale/sim/sim.hpp"
+#include "astivale/sim/cohorts.hpp"
 
 using namespace astivale;
 
@@ -29,6 +30,17 @@ int main() {
   uint64_t h1 = run_scenario();
   uint64_t h2 = run_scenario();
   assert(h1 == h2);
+  // Cohort table: totals and hash stability.
+  sim::CohortTable cohorts;
+  cohorts.resize(3);
+  cohorts.district = {0, 0, 1};
+  cohorts.residents = {100, 250, 50};
+  cohorts.employed = {40, 120, 10};
+  assert(cohorts.total_residents() == 400);
+  uint64_t ch = cohorts.state_hash();
+  cohorts.residents[1] += 1;
+  assert(cohorts.state_hash() != ch);
+
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }
