@@ -132,9 +132,15 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   // rises in frame, foreground suburbs stay low in the
   // bottom third, and 450-650 m downtown towers project
   // against sky. Presentation only; screenshot decides.
-  const float eye[3] = {std::sin(ang) * 3000.0f, 850.0f,
-                        std::cos(ang) * 3000.0f};
-  float fwd[3] = {-eye[0], 180.0f - eye[1], -eye[2]};
+  // Host projection (2027-01-01): at 3000/850 the 2.6 km
+  // grid spans NDC x +-1.41, so foreground corners crop
+  // and the roof plane fills the frame (run 53165533560
+  // screenshot: tilted slab, horizon streaks, towers
+  // merged). Pull back to 3900/1100, target y=150: grid
+  // fits width, towers top near NDC y -0.35 against sky.
+  const float eye[3] = {std::sin(ang) * 3900.0f, 1100.0f,
+                        std::cos(ang) * 3900.0f};
+  float fwd[3] = {-eye[0], 150.0f - eye[1], -eye[2]};
   float fl = std::sqrt(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
   for (float& v : fwd) v /= fl;
   // right = normalize(cross(fwd, world_up(0,1,0))) = (-fwd.z, 0, fwd.x)

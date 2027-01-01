@@ -7,6 +7,7 @@
 #include "astivale/sim/budget.hpp"
 #include "astivale/sim/condition.hpp"
 #include "astivale/sim/construction.hpp"
+#include "astivale/sim/land_value.hpp"
 #include "astivale/sim/pollution.hpp"
 #include "astivale/sim/utilities.hpp"
 #include "astivale/sim/zoning.hpp"
@@ -2109,6 +2110,136 @@ int main() {
                 (long long)industrial.pollution_milli,
                 (long long)half_green.environment_milli,
                 (long long)full_green.environment_milli);
+  }
+  {
+    // ADR 0011 slice 2: pollution drags environment need.
+    // Exact fold: full effective env minus half pollution.
+    assert(sim::environment_need_with_pollution(
+               1000, 1000, 3000, 0, 1000) == 625);
+    assert(sim::environment_need_with_pollution(
+               1000, 1000, 0, 1000, 1000) == 1000);
+    assert(sim::environment_need_with_pollution(
+               100, 1000, 3000, 0, 1000) == 0);
+    assert(sim::environment_need_with_pollution(
+               1000, -1, 0, 0, 0) == 0);
+    // Twin cities, equal homes/jobs/services except green:
+    // pollution is derived (no snapshot change), summary
+    // exposes it, and the green twin reads better env and
+    // utility and grows faster over 12 months. (Green also
+    // feeds the env service itself; the exact fold above
+    // isolates the pollution term.)
+    auto city = [](int64_t green) {
+      sim::CohortTable cohorts;
+      cohorts.append_row(0);
+      cohorts.residents[0] = 500;
+      sim::DistrictTable dt;
+      dt.append_row(0);
+      dt.homes[0] = 1000;
+      dt.jobs[0] = 3000;
+      dt.food_capacity[0] = 3000;
+      dt.health_capacity[0] = 3000;
+      dt.education_capacity[0] = 3000;
+      dt.leisure_capacity[0] = 3000;
+      dt.safety_capacity[0] = 3000;
+      dt.transport_capacity[0] = 3000;
+      dt.green_capacity[0] = green;
+      dt.power_capacity[0] = 4000;
+      dt.water_capacity[0] = 4000;
+      return sim::Sim::restore(11, 0, cohorts, dt, 0, 100,
+                               1000, sim::ConstructionQueue{},
+                               sim::ZoningTable{});
+    };
+    sim::Sim green_city = city(3000);
+    sim::Sim bare_city = city(0);
+    auto g0 = sim::district_summaries(green_city.cohorts(),
+                                      green_city.districts());
+    auto b0 = sim::district_summaries(bare_city.cohorts(),
+                                      bare_city.districts());
+    assert(g0.size() == 1 && b0.size() == 1);
+    assert(b0[0].pollution_milli == 750 &&
+           g0[0].pollution_milli == 375);
+    assert(g0[0].environment_milli > b0[0].environment_milli);
+    assert(g0[0].utility_milli > b0[0].utility_milli);
+    for (int i = 0; i < 3600 * 12; ++i) {
+      green_city.tick();
+      bare_city.tick();
+    }
+    assert(green_city.population() > bare_city.population());
+    std::printf("pollution slice2 pol=%lld/%lld env=%lld/%lld "
+                "util=%lld/%lld pop12=%lld/%lld\n",
+                (long long)g0[0].pollution_milli,
+                (long long)b0[0].pollution_milli,
+                (long long)g0[0].environment_milli,
+                (long long)b0[0].environment_milli,
+                (long long)g0[0].utility_milli,
+                (long long)b0[0].utility_milli,
+                (long long)green_city.population(),
+                (long long)bare_city.population());
+  }
+  {
+    // ADR 0011 slice 3: pollution raises mortality.
+    auto clean_m = sim::demographic_multipliers_for(500, 500, 0);
+    auto dirty_m = sim::demographic_multipliers_for(500, 500, 750);
+    assert(clean_m.death_milli == 1000 &&
+           dirty_m.death_milli == 1150);
+    assert(dirty_m.birth_milli == clean_m.birth_milli);
+    // Health offsets but at equal coverage pollution still
+    // reads worse; hostile pollution clamps to the band.
+    assert(sim::demographic_multipliers_for(1000, 500, 750)
+               .death_milli == 850);
+    assert(sim::demographic_multipliers_for(0, 500, 99999)
+               .death_milli == 1500);
+    assert(sim::demographic_multipliers_for(500, 500, -5)
+               .death_milli == 1000);
+    auto deaths_year = [](int64_t pollution) {
+      sim::CohortTable t;
+      t.resize(6);
+      for (int b = 0; b < 6; ++b) {
+        t.age_band[b] = b;
+        t.residents[b] = 100000;
+      }
+      std::vector<sim::DistrictDemography> rates = {
+          {0, sim::demographic_multipliers_for(500, 500,
+                                               pollution)}};
+      int64_t births = 0, deaths = 0;
+      for (int m = 1; m <= 12; ++m) {
+        auto r = sim::cohort_monthly_step(
+            &t, 42, static_cast<uint64_t>(m * 3600), 11, 8, -1,
+            &rates);
+        assert(r.applied && t.invariants_hold());
+        births += r.births;
+        deaths += r.deaths;
+      }
+      assert(t.total_residents() == 600000 + births - deaths);
+      return deaths;
+    };
+    const int64_t clean_deaths = deaths_year(0);
+    const int64_t dirty_deaths = deaths_year(750);
+    assert(dirty_deaths > clean_deaths);
+    std::printf("pollution slice3 deaths clean=%lld dirty=%lld\n",
+                (long long)clean_deaths,
+                (long long)dirty_deaths);
+  }
+  {
+    // ADR 0012 slice 1: land value pure core.
+    auto neutral = sim::land_value_reading(500, 500, 500, 500);
+    assert(neutral.applied && neutral.value_milli == 600);
+    auto prime = sim::land_value_reading(944, 943, 1000, 1000);
+    auto blighted = sim::land_value_reading(427, 0, 200, 100);
+    assert(prime.value_milli == 1437);
+    assert(blighted.value_milli == 66);
+    assert(prime.value_milli > neutral.value_milli &&
+           neutral.value_milli > blighted.value_milli);
+    assert(sim::land_value_reading(0, 0, 0, 0).value_milli == 0);
+    assert(sim::land_value_reading(1000, 1000, 1000, 1000)
+               .value_milli == 1500);
+    assert(!sim::land_value_reading(-1, 500, 500, 500).applied);
+    assert(!sim::land_value_reading(500, 500, 500, 1001).applied);
+    std::printf("land value prime=%lld neutral=%lld "
+                "blighted=%lld\n",
+                (long long)prime.value_milli,
+                (long long)neutral.value_milli,
+                (long long)blighted.value_milli);
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

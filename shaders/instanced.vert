@@ -50,7 +50,12 @@ void main() {
         float ht = clamp(instScale.y / 220.0, 0.0, 1.0);
         vColor = mix(vColor, vec3(0.78, 0.84, 0.90), ht * 0.35);
     }
-    // Roofs darker than facades so blocks read from above.
-    if (inNormal.y > 0.5 && instSeed != 7u)
+    // Roofs darker than facades so blocks read from above;
+    // tall roofs lighten toward sky so downtown separates
+    // from the low roof plane instead of merging with it.
+    if (inNormal.y > 0.5 && instSeed != 7u) {
+        float ht = clamp(instScale.y / 220.0, 0.0, 1.0);
         vColor = mix(vColor, vec3(0.30, 0.31, 0.34), 0.45);
+        vColor = mix(vColor, vec3(0.72, 0.78, 0.86), ht * 0.55);
+    }
 }

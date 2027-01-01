@@ -8,6 +8,7 @@
 #include "astivale/core/fixed.hpp"
 #include "astivale/sim/condition.hpp"
 #include "astivale/sim/construction.hpp"
+#include "astivale/sim/pollution.hpp"
 #include "astivale/sim/utilities.hpp"
 
 namespace astivale::sim {
@@ -167,14 +168,20 @@ struct DemographicMultipliers {
   int64_t death_milli = 1000;
 };
 inline DemographicMultipliers demographic_multipliers_for(
-    int64_t health_milli, int64_t education_milli) {
+    int64_t health_milli, int64_t education_milli,
+    int64_t pollution_milli = 0) {
   auto clamp_milli = [](int64_t v) {
     return v < 0 ? int64_t{0} : (v > 1000 ? int64_t{1000} : v);
   };
   const int64_t health = clamp_milli(health_milli);
   const int64_t education = clamp_milli(education_milli);
   DemographicMultipliers out;
-  out.death_milli = 1300 - 3 * health / 5;
+  // ADR 0011 slice 3: pollution raises mortality by
+  // pollution/5 milliunits [GT] (750 -> +150), same clamp
+  // band, so health coverage can offset but never erase it
+  // at equal coverage. Hostile pollution clamps to [0,1000].
+  out.death_milli =
+      1300 - 3 * health / 5 + clamp_milli(pollution_milli) / 5;
   out.birth_milli = 1150 - 3 * education / 10 + (health - 500) / 10;
   auto clamp_mult = [](int64_t v) {
     return v < 500 ? int64_t{500} : (v > 1600 ? int64_t{1600} : v);
@@ -1033,7 +1040,8 @@ inline DistrictNeeds needs_from_services_staffed(
     int64_t housing_milli, const DistrictServices& s,
     int64_t residents, int64_t employed_pool,
     const DistrictCondition& condition = {},
-    int64_t austerity_milli = 1000) {
+    int64_t austerity_milli = 1000, int64_t homes = 0,
+    int64_t jobs = 0) {
   const DistrictStaffing st = service_staffing_of(s, employed_pool);
   DistrictNeeds n;
   n.housing = housing_milli;
@@ -1048,8 +1056,13 @@ inline DistrictNeeds needs_from_services_staffed(
       effective_coverage_milli(s.safety_capacity, residents, st.safety, condition.v[4], austerity_milli);
   n.transport = effective_coverage_milli(s.transport_capacity,
                                          residents, st.transport, condition.v[5], austerity_milli);
-  n.environment =
-      effective_coverage_milli(s.green_capacity, residents, st.environment, condition.v[6], austerity_milli);
+  // ADR 0011 slice 2: pollution (derived from homes/jobs/
+  // green, nothing saved) drags the environment need.
+  n.environment = environment_need_with_pollution(
+      effective_coverage_milli(s.green_capacity, residents,
+                               st.environment, condition.v[6],
+                               austerity_milli),
+      homes, jobs, s.green_capacity, residents);
   return n;
 }
 
@@ -1094,6 +1107,8 @@ struct DistrictSummary {
   int64_t power_capacity = 0;  // ADR 0010 slice 2
   int64_t water_capacity = 0;
   int64_t utility_factor_milli = 1000;
+  int64_t pollution_milli = 0;    // ADR 0011 slice 2, derived
+  int64_t environment_milli = 0;  // effective env after pollution
 };
 inline std::vector<DistrictSummary> district_summaries(
     const CohortTable& cohorts, const DistrictTable& districts,
@@ -1194,11 +1209,16 @@ inline std::vector<DistrictSummary> district_summaries(
       housing_serviced =
           housing_need_with_utilities(housing, gate);
     }
+    const DistrictNeeds needs = needs_from_services_staffed(
+        housing_serviced, d.services, d.residents, d.employed,
+        d.condition, austerity_milli, d.homes, d.jobs);
+    d.environment_milli = needs.environment;
+    d.pollution_milli =
+        pollution_reading(d.homes, d.jobs,
+                          d.services.green_capacity, d.residents)
+            .pollution_milli;
     d.utility_milli = district_utility_milli_resident_weighted(
-        needs_from_services_staffed(housing_serviced, d.services,
-                                    d.residents, d.employed,
-                                    d.condition, austerity_milli),
-        cohorts, d.district);
+        needs, cohorts, d.district);
   }
   return out;
 }

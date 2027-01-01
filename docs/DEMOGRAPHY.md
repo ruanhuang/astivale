@@ -19,3 +19,12 @@ no-education vs 18,157 full-education. All numbers [GT]
 placeholders until balance passes; staffing reads employed as
 of month entry, so a jobs-poor district also gets weaker
 health/education effects until employment recovers.
+
+Pollution (ADR 0011 slice 3, derived from jobs/green, nothing
+saved): death multiplier += pollution/5 [GT] (industrial
+750 -> +150), same [500, 1600] clamp; health coverage offsets
+but at equal coverage the polluted district still dies more.
+Host A/B (600k, 12 months, neutral health/education): deaths
+57,302 clean vs 64,778 at pollution 750. Environment need
+also reads pollution (slice 2): effective green env minus
+pollution/2, exposed in DistrictSummary and the shell log.

@@ -335,6 +335,10 @@ void Sim::tick() {
         const DistrictCondition cond =
             row < districts_.size() ? districts_.condition_of(row)
                                     : DistrictCondition{};
+        const int64_t d_homes =
+            row < districts_.size() ? districts_.homes[row] : 0;
+        const int64_t d_jobs =
+            row < districts_.size() ? districts_.jobs[row] : 0;
         rates.push_back(
             {t.district,
              demographic_multipliers_for(
@@ -345,7 +349,11 @@ void Sim::tick() {
                  effective_coverage_milli(svc.education_capacity,
                                           t.residents,
                                           staffing.education,
-                                          cond.v[2], austerity))});
+                                          cond.v[2], austerity),
+                 pollution_reading(d_homes, d_jobs,
+                                   svc.green_capacity,
+                                   t.residents)
+                     .pollution_milli)});
       }
       cohort_monthly_step(&cohorts_, seed_, tick_, kBirthPerMille,
                           kDeathPerMille, capacity, &rates);
@@ -426,7 +434,7 @@ void Sim::tick() {
           housing_serviced, d_services, residents, employed_d,
           row < districts_.size() ? districts_.condition_of(row)
                                   : DistrictCondition{},
-          austerity);
+          austerity, d_homes, d_jobs);
       int64_t employment_milli = -500;
       if (residents > 0) {
         __int128 ratio = static_cast<__int128>(d_jobs) * 1000 /

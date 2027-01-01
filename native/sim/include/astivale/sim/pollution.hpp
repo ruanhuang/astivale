@@ -3,7 +3,7 @@
 
 namespace astivale::sim {
 
-// Pollution pure core (ADR 0011 slice 1; no Sim state yet).
+// Pollution core (ADR 0011 slices 1-2; derived, no saved state).
 // Jobs emit, green capacity absorbs. Dimensionless so it
 // reads the same at any district size: industrial share =
 // jobs / (homes + jobs) in milliunits, green coverage =
@@ -54,6 +54,21 @@ inline PollutionReading pollution_reading(int64_t homes,
       out.green_coverage_milli - out.pollution_milli / 2;
   out.environment_milli = env < 0 ? 0 : (env > 1000 ? 1000 : env);
   return out;
+}
+
+// ADR 0011 slice 2: fold pollution into an already
+// effective (staffed/condition/austerity) environment
+// need: env - pollution/2 clamped [0,1000] [GT]. Hostile
+// reading fails closed to 0 environment (never a bonus).
+inline int64_t environment_need_with_pollution(
+    int64_t effective_environment_milli, int64_t homes,
+    int64_t jobs, int64_t green_capacity, int64_t residents) {
+  const PollutionReading r =
+      pollution_reading(homes, jobs, green_capacity, residents);
+  if (!r.applied) return 0;
+  const int64_t env =
+      effective_environment_milli - r.pollution_milli / 2;
+  return env < 0 ? 0 : (env > 1000 ? 1000 : env);
 }
 
 }  // namespace astivale::sim

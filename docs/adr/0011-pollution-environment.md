@@ -1,6 +1,12 @@
 # ADR 0011: Pollution and environment need (design)
 
-Status: slice 1 pure core implemented locally
+Status: slices 1-3 implemented (slices 2-3 local, CI pending
+next push: environment need = effective env - pollution/2
+[GT], DistrictSummary pollution/environment, shell log
+appends pollution; derived, snapshot unchanged. A/B twin
+corrected: equal homes/jobs/services cannot differ in
+derived pollution, so twin varies green only and the
+exact fold test isolates the pollution term)
 2027-01-01 (dimensionless industrial share jobs/(homes+
 jobs), green coverage halves pollution at full cover,
 environment = green coverage - pollution/2 [GT];
@@ -37,10 +43,10 @@ Design (slices, each with acceptance tests):
   HUD and sim agree; shell districts log appends it.
   Migration A/B: industrial twin grows slower than clean
   twin at equal homes/jobs/services.
-- Slice 3 (health): death-rate multiplier reads pollution
-  alongside health coverage (plan 11.4), clamped to the
-  existing demographic multiplier band; A/B deaths
-  strictly higher in the polluted twin at equal health
+- Slice 3 (health, implemented local): death multiplier
+  += pollution/5 [GT] alongside health coverage (plan
+  11.4), clamped to the existing [500,1600] band; A/B
+  deaths strictly higher polluted at equal health
   coverage; exact accounting unchanged.
 
 Not in scope: wind/dispersion between districts, per-

@@ -95,9 +95,13 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
     in.pos[0] = axis_pos(gx, cols);
     in.pos[1] = 0.0f;
     in.pos[2] = axis_pos(gz, rows);
-    in.scale[0] = 10.0f + static_cast<float>((h >> 8) % 6);
+    // Footprints fill more of the 22 m pitch (14-19 m):
+    // host projection 2027-01-01 showed 10-15 m blocks at
+    // 3 km are 2 px roof flecks that merge into one slab;
+    // wider blocks + 3-8 m streets read as a city grid.
+    in.scale[0] = 14.0f + static_cast<float>((h >> 8) % 6);
     in.scale[1] = static_cast<float>(floors) * 3.2f;
-    in.scale[2] = 10.0f + static_cast<float>((h >> 16) % 6);
+    in.scale[2] = 14.0f + static_cast<float>((h >> 16) % 6);
     if (in.scale[1] > 150.0f) {
       // Tower footprint widens with height (max 19 m, still
       // inside the 22 m pitch) so towers are not 2 px flecks
@@ -106,6 +110,8 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
           (in.scale[1] - 150.0f) / 500.0f * 6.0f;
       in.scale[0] += widen > 6.0f ? 6.0f : widen;
       in.scale[2] += widen > 6.0f ? 6.0f : widen;
+      if (in.scale[0] > 21.0f) in.scale[0] = 21.0f;
+      if (in.scale[2] > 21.0f) in.scale[2] = 21.0f;
     }
     in.seed = h;
     out.push_back(in);
