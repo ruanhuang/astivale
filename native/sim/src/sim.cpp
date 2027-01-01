@@ -694,14 +694,17 @@ void Sim::tick() {
       // units/worker/month until sector wages land, plan 11.4).
       assign_income(&cohorts_, int64_t{1500} << core::Fixed::kFracBits);
     }
-    // Goods (ADR 0017 slice 2): production at the workplace
-    // district (local hires + commuters in), consumption by
-    // residents at home; stock is district-local, no trade
-    // yet, no utility effect until slice 3. Runs after
-    // employment so filled jobs are this month's.
+    // Goods (ADR 0017 slices 2+4): production at the
+    // workplace district (local hires + commuters in),
+    // consumption by residents at home, then surplus above
+    // a one-month reserve ships nearest-first to districts
+    // below one month's demand (exact conservation). Runs
+    // after employment so filled jobs are this month's.
     {
       const auto flows = commuter_flows(cohorts_, districts_);
       const auto totals = district_totals(cohorts_);
+      std::vector<GoodsTradeNode> nodes;
+      nodes.reserve(districts_.size());
       for (size_t i = 0; i < districts_.size(); ++i) {
         const int32_t d = districts_.district[i];
         int64_t residents = 0, commuters_in = 0;
@@ -720,7 +723,14 @@ void Sim::tick() {
                                              commuters_in),
                         goods_demand_milli(residents))
                 .stock_after;
+        nodes.push_back({d, districts_.goods_stock[i], residents,
+                         districts_.grid_x[i],
+                         districts_.grid_y[i]});
       }
+      const GoodsTradeResult trade = goods_trade_month(nodes);
+      if (trade.applied &&
+          trade.stock_after.size() == districts_.size())
+        districts_.goods_stock = trade.stock_after;
     }
     // City budget (ADR 0007 slice 2): tax on this month's wage
     // income minus upkeep of built capacity, after income

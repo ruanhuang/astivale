@@ -28,7 +28,9 @@ command 26, snapshot v16, road congestion after split +
 crowding penalty in utility/migration + fare revenue,
 ADR 0016 slices 1-4), goods supply (per-district stock,
 production at workplace district, consumption at home,
-snapshot v16, shortage drags food need/utility, ADR 0017 slices 1-3),
+snapshot v16, shortage drags food need/utility, surplus trade
+nearest-first, ADR 0017 slices 1-4), player tool -> command
+bridge with fail-closed validation (ADR 0018 slice 1),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with

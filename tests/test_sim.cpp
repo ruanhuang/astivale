@@ -1,6 +1,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <thread>
 #include <utility>
 #include "astivale/sim/sim.hpp"
 #include "astivale/sim/cohorts.hpp"
@@ -9,6 +10,8 @@
 #include "astivale/sim/congestion.hpp"
 #include "astivale/sim/transit.hpp"
 #include "astivale/sim/goods.hpp"
+#include "astivale/sim/player_tools.hpp"
+#include "astivale/sim/game_clock.hpp"
 #include "astivale/sim/construction.hpp"
 #include "astivale/sim/geography.hpp"
 #include "astivale/sim/land_value.hpp"
@@ -2864,10 +2867,10 @@ int main() {
     std::printf("goods core ok surplus=1200/1000 shortage=500\n");
   }
 
-  // ADR 0017 slice 2: goods stock state. Production at the
-  // workplace district, consumption at home; remote-jobs
-  // twin starves at home while stock piles at the jobs
-  // district. No utility effect yet.
+  // ADR 0017 slices 2+4: goods stock state + trade.
+  // Production at the workplace district, consumption at
+  // home; slice 4 then ships surplus to the remote home
+  // district, so it no longer starves while stock piles.
   {
     auto city = [](bool local_jobs) {
       sim::CohortTable cohorts;
@@ -2913,9 +2916,10 @@ int main() {
                 (long long)rs[0].goods_shortage_milli,
                 (long long)rs[1].goods_stock);
     assert(ls[0].goods_stock > 0);
-    assert(rs[0].goods_stock == 0 &&
-           rs[0].goods_shortage_milli == 1000);
-    assert(rs[1].goods_stock > 0);
+    // Trade: remote home receives surplus from jobs district.
+    assert(rs[0].goods_stock > 0 &&
+           rs[0].goods_shortage_milli < 1000);
+    assert(rs[1].goods_stock >= 0);
     assert(local.districts().invariants_hold() &&
            remote.districts().invariants_hold());
   }
@@ -2973,6 +2977,217 @@ int main() {
                 (long long)supplied.population(),
                 (long long)starved.population());
     assert(supplied.population() > starved.population());
+  }
+
+  // ADR 0017 slice 4: trade pure core. Donor keeps one
+  // month reserve (demand), recipient caps at demand,
+  // nearest donor ships first, exact conservation.
+  {
+    using sim::GoodsTradeNode;
+    // Recipient d0: 500 residents, stock 0, need 500000.
+    // Near donor d1 at (1,0): 0 residents, stock 300000.
+    // Far donor d2 at (5,0): 100 residents (reserve
+    // 100000), stock 1000000, surplus 900000.
+    auto r = sim::goods_trade_month({
+        GoodsTradeNode{0, 0, 500, 0, 0},
+        GoodsTradeNode{1, 300000, 0, 1, 0},
+        GoodsTradeNode{2, 1000000, 100, 5, 0},
+    });
+    assert(r.applied && r.shipped_milli == 500000);
+    assert(r.flows.size() == 2);
+    assert(r.flows[0].from_district == 1 &&
+           r.flows[0].shipped_milli == 300000);
+    assert(r.flows[1].from_district == 2 &&
+           r.flows[1].shipped_milli == 200000);
+    assert(r.stock_after[0] == 500000);
+    assert(r.stock_after[1] == 0);
+    assert(r.stock_after[2] == 800000);  // reserve intact
+    // No surplus / no need: nothing moves.
+    auto idle = sim::goods_trade_month({
+        GoodsTradeNode{0, 500000, 500, 0, 0},
+        GoodsTradeNode{1, 100000, 100, 1, 0},
+    });
+    assert(idle.applied && idle.shipped_milli == 0 &&
+           idle.stock_after[0] == 500000);
+    // Hostile stocks clamp; conservation on clamped total.
+    auto hostile = sim::goods_trade_month({
+        GoodsTradeNode{0, -50, 500, 0, 0},
+        GoodsTradeNode{1, sim::kGoodsStockCap + 50, 0, 1, 0},
+    });
+    assert(hostile.applied);
+    assert(hostile.stock_after[0] == 500000);
+    assert(hostile.stock_after[0] + hostile.stock_after[1] ==
+           sim::kGoodsStockCap);
+    // Property: random nodes, conservation + bounds.
+    uint64_t rng = 88172645463325252ULL;
+    auto next = [&]() {
+      rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
+      return rng;
+    };
+    for (int iter = 0; iter < 200; ++iter) {
+      std::vector<GoodsTradeNode> nodes;
+      int64_t total_before = 0;
+      for (int i = 0; i < 8; ++i) {
+        GoodsTradeNode n;
+        n.district = i;
+        n.stock = static_cast<int64_t>(next() % 2000000);
+        n.residents = static_cast<int64_t>(next() % 1000);
+        n.grid_x = static_cast<int32_t>(next() % 5);
+        n.grid_y = static_cast<int32_t>(next() % 5);
+        total_before += n.stock;
+        nodes.push_back(n);
+      }
+      auto out = sim::goods_trade_month(nodes);
+      int64_t total_after = 0;
+      for (size_t i = 0; i < nodes.size(); ++i) {
+        total_after += out.stock_after[i];
+        const int64_t demand =
+            sim::goods_demand_milli(nodes[i].residents);
+        // Donors keep reserve; recipients cap at demand:
+        // after stock is between min(before,demand) and
+        // max(before,demand) is implied; assert no
+        // overshoot past demand from below.
+        if (nodes[i].stock < demand)
+          assert(out.stock_after[i] <= demand);
+        if (nodes[i].stock > demand)
+          assert(out.stock_after[i] >= demand);
+        assert(out.stock_after[i] >= 0);
+      }
+      assert(total_after == total_before);
+    }
+    std::printf("goods slice4 trade shipped=500000 near-first\n");
+  }
+
+  // ADR 0018 slice 1: player tool -> command mapping.
+  {
+    using sim::PlayerTool;
+    auto homes = sim::make_player_command(
+        PlayerTool::kBuildHomes, 2, 500, 99);
+    assert(homes && homes->type == sim::CommandType::kBuildHomes &&
+           homes->amount == 500 && homes->district == 2 &&
+           homes->tick == 99);
+    auto demo = sim::make_player_command(
+        PlayerTool::kDemolishJobs, 0, 50, 1);
+    assert(demo && demo->type == sim::CommandType::kAddJobs &&
+           demo->amount == -50);
+    auto zone = sim::make_player_command(
+        PlayerTool::kZoneCivic, 1, 0, 1);
+    assert(zone && zone->amount == 0);  // dezone to 0 valid
+    // Fail closed: negative district, zero/oversized build,
+    // out-of-range tax, unknown tool value.
+    assert(!sim::make_player_command(PlayerTool::kBuildHomes,
+                                     -1, 10, 1));
+    assert(!sim::make_player_command(PlayerTool::kBuildHomes,
+                                     0, 0, 1));
+    assert(!sim::make_player_command(
+        PlayerTool::kBuildHomes, 0, sim::kMaxToolUnits + 1, 1));
+    assert(!sim::make_player_command(PlayerTool::kSetIncomeTax,
+                                     0, 1001, 1));
+    assert(sim::make_player_command(PlayerTool::kSetIncomeTax,
+                                    0, 1000, 1));
+    assert(!sim::make_player_command(
+        static_cast<PlayerTool>(999), 0, 10, 1));
+    // Every build tool maps to a distinct command type.
+    const PlayerTool builds[] = {
+        PlayerTool::kBuildHomes, PlayerTool::kBuildJobs,
+        PlayerTool::kBuildFood, PlayerTool::kBuildHealth,
+        PlayerTool::kBuildEducation, PlayerTool::kBuildLeisure,
+        PlayerTool::kBuildSafety, PlayerTool::kBuildTransport,
+        PlayerTool::kBuildGreen, PlayerTool::kBuildPower,
+        PlayerTool::kBuildWater, PlayerTool::kBuildTransit};
+    bool seen[64] = {};
+    for (PlayerTool t : builds) {
+      auto c = sim::make_player_command(t, 0, 10, 1);
+      assert(c);
+      const auto idx = static_cast<uint32_t>(c->type);
+      assert(idx < 64 && !seen[idx]);
+      seen[idx] = true;
+    }
+    // Maintenance split: exact sum, remainder earliest.
+    auto maint = sim::maintain_service_commands(3, 100, 7);
+    assert(maint.size() == 7);
+    int64_t sum = 0;
+    for (const auto& c : maint) {
+      sum += c.amount;
+      assert(c.district == 3 && c.tick == 7);
+    }
+    assert(sum == 100 && maint[0].amount == 15 &&
+           maint[6].amount == 14);
+    assert(sim::maintain_service_commands(-1, 100, 7).empty());
+    assert(sim::maintain_service_commands(0, 0, 7).empty());
+    std::printf("player tools ok builds=12 maint=100/7\n");
+  }
+
+  // ADR 0018 slice 2 core: staging queue validation,
+  // maintenance fan-out, drain stamps next tick, bounded.
+  {
+    sim::PlayerCommandQueue q;
+    assert(q.push_tool(sim::PlayerTool::kBuildHomes, 0, 100));
+    assert(!q.push_tool(sim::PlayerTool::kBuildHomes, 0, 0));
+    assert(!q.push_tool(static_cast<sim::PlayerTool>(42),
+                        0, 10));
+    assert(q.push_tool(sim::PlayerTool::kMaintainServices,
+                       1, 70));
+    assert(q.size() == 8);  // 1 build + 7 maintenance
+    sim::Sim sim(5);
+    assert(q.drain_into(sim, 1) == 8);
+    assert(q.size() == 0);
+    sim.tick();  // commands land, no crash, homes queue
+    assert(sim.population() >= 0);
+    // Bounded: capacity rejects beyond 256 staged.
+    sim::PlayerCommandQueue full;
+    for (size_t i = 0; i < sim::PlayerCommandQueue::kCapacity;
+         ++i)
+      assert(full.push_tool(sim::PlayerTool::kBuildJobs, 0, 1));
+    assert(!full.push_tool(sim::PlayerTool::kBuildJobs, 0, 1));
+    // Concurrent producers: 4 threads x 50 pushes all land
+    // exactly once (TSan-checked in CI host job subset).
+    sim::PlayerCommandQueue shared;
+    {
+      std::vector<std::thread> threads;
+      for (int t = 0; t < 4; ++t)
+        threads.emplace_back([&shared]() {
+          for (int i = 0; i < 50; ++i)
+            assert(shared.push_tool(
+                sim::PlayerTool::kBuildHomes, 0, 1));
+        });
+      for (auto& th : threads) th.join();
+    }
+    assert(shared.size() == 200);
+    std::printf("player queue ok staged=8 cap=256 threads=200\n");
+  }
+
+  // ADR 0018 slice 4 core: game clock speeds, pause,
+  // thermal halving, anti-spiral cap, determinism.
+  {
+    sim::GameClock clock;
+    // 60 frames of 16667us at 1x = 60 ticks (1 game sec).
+    int64_t ticks = 0;
+    for (int i = 0; i < 60; ++i) ticks += clock.advance(16667);
+    assert(ticks == 60 && clock.total_ticks() == 60);
+    clock.set_speed(sim::GameSpeed::kPaused);
+    assert(clock.advance(1000000) == 0);
+    clock.set_speed(sim::GameSpeed::kFast);
+    assert(clock.advance(16667) == 2);
+    clock.set_thermal_severe(true);
+    assert(clock.advance(16667) == 1);  // 2x halved to 1x
+    clock.set_thermal_severe(false);
+    clock.set_speed(sim::GameSpeed::kNormal);
+    // Stall: 60 s frame caps at 240 ticks, backlog dropped.
+    const int64_t before_dropped = clock.dropped_ticks();
+    assert(clock.advance(60000000) ==
+           sim::GameClock::kMaxTicksPerFrame);
+    assert(clock.dropped_ticks() > before_dropped);
+    // Hostile frame times clamp, never negative ticks.
+    assert(clock.advance(-5000) >= 0);
+    // Determinism: same frame sequence, same totals.
+    sim::GameClock a, b;
+    for (int i = 0; i < 500; ++i) {
+      const int64_t frame = 8000 + (i * 37) % 20000;
+      assert(a.advance(frame) == b.advance(frame));
+    }
+    assert(a.total_ticks() == b.total_ticks());
+    std::printf("game clock ok 60f=60t cap=240\n");
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

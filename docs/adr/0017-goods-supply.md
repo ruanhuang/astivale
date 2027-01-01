@@ -1,13 +1,12 @@
 # ADR 0017: Goods supply (design)
 
-Status: slices 1-2 implemented; slice 1 CI-green
-2027-01-02 with ADR 0016 slices 3-4 (host + emulator;
-android job red only on Maven 429), slices 2-3 local
-(goods_stock column, monthly workplace production /
-home consumption, snapshot v16 AVDT v7, summary cover
-shortage + shell log field; slice 3 shortage halves
-delivered food need in summary + migration utility,
-A/B util 576/538 pop12 1815/1746; pending CI).
+Status: slices 1-4 implemented; slice 1 CI-green
+2027-01-02, slices 2-3 pushed a82d5ca (CI 53181942459,
+host green at writing, emulator/android pending),
+slice 4 local (trade: one-month reserve kept, surplus
+ships nearest-first to districts below one month demand,
+exact conservation, remote home stock 518000 shortage 0
+vs 0/1000 pre-trade; freight congestion deferred).
 Master plan 13.2-13.3 wants production/consumption with
 ~16 goods, Leontief output, damped prices and inter-
 district trade. That is too much for one slice; the
@@ -44,11 +43,15 @@ Design (slices, each with acceptance tests):
   jobs, jobs local vs remote with no local production)
   must show the supplied twin growing faster over
   12 months; headless re-baseline recorded.
-- Slice 4 (trade, optional): surplus districts ship to
-  shortage districts distance-ordered (gravity-lite,
-  same ordering as commuting), freight load added to
-  road congestion; only if slice 3 shows local-only
-  stock makes normal zoning unplayable.
+- Slice 4 (trade, done locally): surplus districts ship
+  to shortage districts distance-ordered (nearest first,
+  then recipient/donor id), donor keeps one-month reserve,
+  recipient caps at one month demand, exact conservation
+  + 200-case property test. Decision: slice 3 remote twin
+  still grew, but a jobs district hoarding while homes
+  starve is not a readable city economy, so trade lands
+  now; freight load on road congestion is a later slice
+  once shipped volume is observable in summaries.
 
 Not in scope: multiple goods, prices, firm accounts,
 imports/exports, trucks as agents. Final-only unchanged;
