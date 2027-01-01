@@ -1,7 +1,8 @@
 # ADR 0022: Zoning auto-builder claims placement cells (design)
 
-Status: slice 1 allocator CI-verified (commit 22a98f0,
-run 53203623378); slice 2 Sim wiring written locally
+Status: slices 1-3 CI-verified (slice 2/3 commit
+5d26963, run 53206283393 all success incl. emulator,
+loaded generation=3). Slice 4a registry core written
 2027-01-02, unverified until CI.
 Final-only unchanged: no intermediate APK to Nam.
 
@@ -50,9 +51,24 @@ Design: monthly zoning development claims real cells.
   (PlacementGrid::reserved_count, derived popcount).
   Screenshot/log decide readability.
 
+- Slice 4 (dezone frees auto-built cells): occupancy
+  bits do not record kind, owner or completion order, so
+  abandonment cannot free rects blindly without risking
+  player-placed buildings. Slice 4a (pure core): a
+  PlacedBuilding registry entry per completed placed row
+  (district, kind, anchor, completed_tick, auto_built);
+  select_abandonment picks auto-built entries of the
+  district/use, newest first [GT] (ties by cell/kind,
+  device-independent), capped at abandoned units;
+  player entries and utilities are never selected.
+  Slice 4b: persist registry (snapshot v18, migration
+  from v17 = empty registry, occupied cells stay until
+  demolished), record on construction completion, drop
+  on demolish, free rects on abandonment; acceptance:
+  dezone frees newest auto cells and only those,
+  save/restore hash-equal, v17 save still loads.
+
 Open questions: scan order aesthetics (seeded scatter vs
 street-front growth once roads exist); whether civic
 development should prefer anchors near existing occupied
-cells (clustering) over scatter; dezone abandonment
-(ADR 0009 slice 3) freeing auto-built cells in which order
-(newest first [GT] mirrors real abandonment).
+cells (clustering) over scatter.

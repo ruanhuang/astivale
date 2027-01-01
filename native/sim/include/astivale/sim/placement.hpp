@@ -6,6 +6,7 @@
 // capacity/construction in slice 2. Occupancy is a bitmap;
 // every operation fails closed on hostile input with no
 // mutation. Deterministic, integer-only, never presentation.
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -423,6 +424,81 @@ inline std::optional<PlacementCell> find_free_anchor(
       }
     }
   return best;
+}
+
+// ADR 0022 slice 4a: placed-building registry core.
+// Occupancy bits alone cannot say WHICH occupied rects a
+// dezone abandonment may free: kind, owner (player vs
+// zoning auto-builder) and completion order are not in
+// the grid, and freeing blindly could erase a building
+// the player placed by hand. The registry records one
+// entry per completed placed row (one unit, slice 2);
+// slice 4b persists it (snapshot v18) and wires Sim
+// completion/demolish/abandonment to it. Pure core here:
+// validation + newest-first abandonment selection.
+// Player-placed entries are NEVER selected: abandonment
+// only reclaims what zoning auto-built [GT].
+struct PlacedBuilding {
+  int64_t district = -1;
+  int64_t kind = -1;  // construction kind 0..11
+  int64_t cell_x = -1;
+  int64_t cell_z = -1;
+  int64_t completed_tick = -1;
+  bool auto_built = false;
+};
+
+// Zoning use of a construction kind: 0 homes, 1 jobs,
+// 2 civic (services 2..8); utilities 9..11 are not zoned
+// uses (-1), unknown kinds fail closed (-1).
+inline int64_t zoning_use_of_kind(int64_t kind) {
+  if (kind == 0 || kind == 1) return kind;
+  if (kind >= 2 && kind <= 8) return 2;
+  return -1;
+}
+
+inline bool placed_building_valid(const PlacedBuilding& b,
+                                  int64_t district_count) {
+  const auto fp = footprint_for_kind(
+      static_cast<int>(b.kind));
+  return fp && b.district >= 0 &&
+         b.district < district_count && b.cell_x >= 0 &&
+         b.cell_z >= 0 &&
+         b.cell_x + fp->width <= kPlacementCellsPerSide &&
+         b.cell_z + fp->depth <= kPlacementCellsPerSide &&
+         b.completed_tick >= 0;
+}
+
+// Indices of registry entries to abandon: auto-built only,
+// same district and zoning use, newest first
+// (completed_tick desc; ties break by cell_z, cell_x,
+// kind desc so selection is device-independent), at most
+// `units` entries (one unit per placed row). Hostile
+// use/units/district -> empty, never a partial guess.
+inline std::vector<size_t> select_abandonment(
+    const std::vector<PlacedBuilding>& registry,
+    int64_t district, int64_t use, int64_t units) {
+  std::vector<size_t> out;
+  if (district < 0 || use < 0 || use > 2 || units <= 0)
+    return out;
+  for (size_t i = 0; i < registry.size(); ++i) {
+    const PlacedBuilding& b = registry[i];
+    if (b.auto_built && b.district == district &&
+        zoning_use_of_kind(b.kind) == use &&
+        placed_building_valid(b, district + 1))
+      out.push_back(i);
+  }
+  std::sort(out.begin(), out.end(), [&](size_t a, size_t c) {
+    const PlacedBuilding& x = registry[a];
+    const PlacedBuilding& y = registry[c];
+    if (x.completed_tick != y.completed_tick)
+      return x.completed_tick > y.completed_tick;
+    if (x.cell_z != y.cell_z) return x.cell_z > y.cell_z;
+    if (x.cell_x != y.cell_x) return x.cell_x > y.cell_x;
+    return x.kind > y.kind;
+  });
+  if (static_cast<int64_t>(out.size()) > units)
+    out.resize(static_cast<size_t>(units));
+  return out;
 }
 
 // ADR 0021 slice 2a: placement payload codec "AVPL" v1 for

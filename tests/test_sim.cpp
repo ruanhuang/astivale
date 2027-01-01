@@ -3757,6 +3757,46 @@ int main() {
     std::printf("footprint wiring ok 2x2 reserve/complete/"
                 "cancel/demolish fail-closed\n");
   }
+  // ADR 0022 slice 4a: placed-building registry core.
+  // Abandonment selects auto-built entries of the right
+  // district/use, newest first, capped at units; player
+  // entries and utilities are never selected; hostile
+  // input selects nothing.
+  {
+    std::vector<sim::PlacedBuilding> reg = {
+        {0, 0, 1, 1, 100, true},    // homes auto, older
+        {0, 0, 2, 2, 300, true},    // homes auto, newest
+        {0, 0, 3, 3, 400, false},   // homes player: immune
+        {0, 1, 4, 4, 500, true},    // jobs auto
+        {0, 3, 5, 5, 200, true},    // civic auto (2x2)
+        {0, 9, 8, 8, 600, true},    // utility: not zoned
+        {1, 0, 1, 1, 700, true},    // other district
+        {0, 0, 63, 63, 800, true},  // 1x1 edge: valid
+        {0, 3, 63, 10, 900, true},  // 2x2 past edge: invalid
+    };
+    assert(sim::placed_building_valid(reg[7], 2));
+    assert(!sim::placed_building_valid(reg[8], 2));
+    assert(sim::zoning_use_of_kind(0) == 0 &&
+           sim::zoning_use_of_kind(8) == 2 &&
+           sim::zoning_use_of_kind(9) == -1 &&
+           sim::zoning_use_of_kind(99) == -1);
+    auto homes = sim::select_abandonment(reg, 0, 0, 10);
+    assert(homes.size() == 3);
+    assert(reg[homes[0]].completed_tick == 800);
+    assert(reg[homes[1]].completed_tick == 300);
+    assert(reg[homes[2]].completed_tick == 100);
+    auto capped = sim::select_abandonment(reg, 0, 0, 1);
+    assert(capped.size() == 1 &&
+           reg[capped[0]].completed_tick == 800);
+    auto civic = sim::select_abandonment(reg, 0, 2, 5);
+    assert(civic.size() == 1 && reg[civic[0]].kind == 3);
+    assert(sim::select_abandonment(reg, 0, 0, 0).empty());
+    assert(sim::select_abandonment(reg, 0, 3, 5).empty());
+    assert(sim::select_abandonment(reg, -1, 0, 5).empty());
+    assert(sim::select_abandonment({}, 0, 0, 5).empty());
+    std::printf("placed registry ok newest-first "
+                "player-immune fail-closed\n");
+  }
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }

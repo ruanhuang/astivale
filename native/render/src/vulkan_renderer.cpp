@@ -112,13 +112,15 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   // merged). Pull back to 3900/1100, target y=150: grid
   // fits width, towers top near NDC y -0.35 against sky.
   // ADR 0019 slice 2: attract orbit expressed as a Camera
-  // (eye 3900 horiz / 1100 high, target y=150) through the
-  // shared host-tested view-projection; player gestures
-  // replace the timed yaw in slice 3.
+  // through the shared host-tested view-projection;
+  // player gestures replace the timed yaw in slice 3.
+  // Pitch raised 2027-01-02: grazing ~14 deg streaked on
+  // emulator screenshots, steep 0.62 rad was clean, so
+  // attract now uses Camera::kAttractPitch (~25 deg).
   Camera cam;
   cam.yaw = ang;
-  cam.pitch = std::atan2(950.0f, 3900.0f);
-  cam.distance = std::sqrt(3900.0f * 3900.0f + 950.0f * 950.0f);
+  cam.pitch = Camera::kAttractPitch;
+  cam.distance = Camera::kAttractDistance;
   camera_view_proj(cam, aspect, 150.0f, out);
 }
 

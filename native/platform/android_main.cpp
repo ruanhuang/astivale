@@ -59,8 +59,8 @@ std::atomic<int64_t> g_applied_tools{0};
 std::mutex g_camera_mu;
 astivale::render::Camera g_camera = [] {
   astivale::render::Camera c;
-  c.pitch = std::atan2(950.0f, 3900.0f);
-  c.distance = std::sqrt(3900.0f * 3900.0f + 950.0f * 950.0f);
+  c.pitch = astivale::render::Camera::kAttractPitch;
+  c.distance = astivale::render::Camera::kAttractDistance;
   return c;
 }();
 std::atomic<bool> g_camera_player{false};

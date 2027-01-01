@@ -170,7 +170,7 @@ int main() {
     float mid_z = (left->second + right->second) * 0.5f;
     if (std::fabs(mid_x - centre->first) > 1.0f ||
         std::fabs(mid_z - centre->second) > 1.0f) return 40;
-    Camera low; low.pitch = Camera::kMinPitch;
+    Camera low; low.pitch = 0.25f;  // grazing: sky tap
     if (camera_ground_point(low, 16.0f/9.0f, 150.0f, 0, -1.0f))
       return 41;
     if (camera_ground_point(c, 16.0f/9.0f, 150.0f,
@@ -224,10 +224,16 @@ int main() {
                         cr[2]*a.normal[2];
       if (dot != -1.0f) return 50;
     }
+    // Attract pitch sits above the grazing streak zone
+    // and below the clean steep shot (0.62 rad).
+    if (!(Camera::kAttractPitch > Camera::kMinPitch &&
+          Camera::kAttractPitch < 0.62f &&
+          Camera::kMinPitch > 0.25f))
+      return 49;
     Camera cam;
     cam.yaw = 0.6f;
-    cam.pitch = std::atan2(950.0f, 3900.0f);
-    cam.distance = std::sqrt(3900.0f*3900.0f + 950.0f*950.0f);
+    cam.pitch = Camera::kAttractPitch;
+    cam.distance = Camera::kAttractDistance;
     float vp[16];
     camera_view_proj(cam, 16.0f/9.0f, 150.0f, vp);
     // Face order: -z, +z, -x, +x, +y, -y. Eye is +x/+z/above.

@@ -20,7 +20,18 @@ struct Camera {
 
   static constexpr float kMinDistance = 250.0f;
   static constexpr float kMaxDistance = 6000.0f;
-  static constexpr float kMinPitch = 0.25f;   // ~14 deg: skyline
+  // ~19.5 deg floor [GT]: the old 0.25 rad attract pitch
+  // (~14 deg) produced left-edge streaks on emulator
+  // screenshots while the steep 0.62 rad shot was clean
+  // (runs 53205350508/53206283393), so grazing pitches are
+  // presentation-hostile; keep player tilt above them.
+  static constexpr float kMinPitch = 0.34f;
+  // Attract framing [GT, screenshot decides]: ~25 deg at
+  // 3.4 km, between the streaking grazing pitch and the
+  // clean steep shot; shared by renderer + shell seed so
+  // the first gesture does not jump.
+  static constexpr float kAttractPitch = 0.44f;
+  static constexpr float kAttractDistance = 3400.0f;
   static constexpr float kMaxPitch = 1.35f;   // ~77 deg: plan view
   static constexpr float kMaxTargetRadius = 4000.0f;
   // One full-screen drag pans roughly one view width at the
