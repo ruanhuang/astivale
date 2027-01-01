@@ -3,16 +3,15 @@
 // tree on a small core is the on-device target; host numbers here are
 // only a relative baseline, never device evidence).
 //
-// Method: all-or-nothing assignment iterated with BPR congestion
-// (t = t0 * (1 + 0.15*(flow/capacity)^4)). One Dijkstra tree per
-// destination, then every origin's demand walks the parent chain.
+// Method: all-or-nothing assignment iterated with BPR congestion.
+// Integer-only arithmetic (milliseconds, permille ratios) and flat CSR
+// adjacency, matching the deterministic-sim rules; one Dijkstra tree
+// per destination, then every origin's demand walks the parent chain.
 // Deterministic: fixed seed, integer demand, tie-breaking by node id.
 #include <chrono>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <queue>
 #include <utility>
 #include <vector>
 
@@ -23,35 +22,27 @@ uint64_t rng_next(uint64_t& s) {
   return s * 0x2545F4914F6CDD1DULL;
 }
 
-struct Edge {
-  int to;
-  int rev;          // index of the reverse arc in edges[rev_from]
-  int rev_from;
-  double free_time; // seconds
-  double capacity;  // vehicles per assignment period
-  double flow = 0.0;
-};
-
 struct Graph {
   int w = 0, h = 0;
-  std::vector<std::vector<Edge>> adj;
+  std::vector<int> head;        // CSR offsets, size nodes+1
+  std::vector<int> arc_to;
+  std::vector<int> arc_rev;     // reverse arc index
+  std::vector<int32_t> arc_free_ms;
+  std::vector<int32_t> arc_capacity;  // vehicles per assignment period
+  std::vector<int64_t> arc_flow;
   int nodes() const { return w * h; }
-  size_t undirected_edges() const {
-    size_t arcs = 0;
-    for (const auto& a : adj) arcs += a.size();
-    return arcs / 2;
-  }
+  size_t undirected_edges() const { return arc_to.size() / 2; }
 };
 
 Graph make_grid(int w, int h, uint64_t seed) {
-  Graph g; g.w = w; g.h = h; g.adj.resize(w * h);
+  struct Tmp { int from, to; int32_t free_ms, cap; };
+  std::vector<Tmp> tmp;
   uint64_t s = seed;
   auto add = [&](int a, int b) {
-    double t = 8.0 + (rng_next(s) % 900) / 100.0;      // 8..17 s per block
-    double cap = 600.0 + (rng_next(s) % 1200);          // veh/period
-    int ia = (int)g.adj[a].size(), ib = (int)g.adj[b].size();
-    g.adj[a].push_back({b, ib, b, t, cap, 0.0});
-    g.adj[b].push_back({a, ia, a, t, cap, 0.0});
+    int32_t t = 8000 + (int32_t)(rng_next(s) % 9000);   // 8..17 s/block
+    int32_t cap = 600 + (int32_t)(rng_next(s) % 1200);
+    tmp.push_back({a, b, t, cap});
+    tmp.push_back({b, a, t, cap});
   };
   for (int y = 0; y < h; ++y)
     for (int x = 0; x < w; ++x) {
@@ -59,44 +50,115 @@ Graph make_grid(int w, int h, uint64_t seed) {
       if (x + 1 < w) add(id, id + 1);
       if (y + 1 < h) add(id, id + w);
     }
+  Graph g; g.w = w; g.h = h;
+  g.head.assign(g.nodes() + 1, 0);
+  for (const auto& e : tmp) g.head[e.from + 1]++;
+  for (int i = 0; i < g.nodes(); ++i) g.head[i + 1] += g.head[i];
+  size_t arcs = tmp.size();
+  g.arc_to.resize(arcs); g.arc_rev.resize(arcs);
+  g.arc_free_ms.resize(arcs); g.arc_capacity.resize(arcs);
+  g.arc_flow.assign(arcs, 0);
+  std::vector<int> cursor = g.head;
+  std::vector<int> index_of(arcs);
+  for (size_t i = 0; i < arcs; ++i) {
+    int pos = cursor[tmp[i].from]++;
+    index_of[i] = pos;
+    g.arc_to[pos] = tmp[i].to;
+    g.arc_free_ms[pos] = tmp[i].free_ms;
+    g.arc_capacity[pos] = tmp[i].cap;
+  }
+  // tmp arcs come in forward/reverse pairs (2k, 2k+1).
+  for (size_t i = 0; i < arcs; i += 2) {
+    g.arc_rev[index_of[i]] = index_of[i + 1];
+    g.arc_rev[index_of[i + 1]] = index_of[i];
+  }
   return g;
 }
 
-double travel_time(const Edge& e) {
-  double ratio = e.flow / e.capacity;
-  double r2 = ratio * ratio;
-  return e.free_time * (1.0 + 0.15 * r2 * r2);
+// BPR: t = t0 * (1 + 0.15*(flow/capacity)^4), integer permille math.
+inline int64_t travel_ms(const Graph& g, int arc) {
+  int64_t ratio = g.arc_flow[arc] * 1000 / g.arc_capacity[arc];  // permille
+  if (ratio > 4000) ratio = 4000;
+  int64_t r2 = ratio * ratio / 1000;          // ratio^2 * 1000
+  int64_t term = 150 * (r2 * r2 / 1000) / 1000000;  // 0.15*ratio^4 permille
+  return g.arc_free_ms[arc] * (1000 + term) / 1000;
 }
 
-// Dijkstra from destination; fills parent node/arc for flow loading.
-void dijkstra(const Graph& g, int dest, std::vector<double>& dist,
-              std::vector<int>& parent_node, std::vector<int>& parent_arc) {
-  const double kInf = 1e100;
+void dijkstra(const Graph& g, int dest, std::vector<int64_t>& dist,
+              std::vector<int>& parent_arc, std::vector<int32_t>& arc_time) {
+  // Flows only change between trees, so price every arc once here
+  // instead of dividing on every relaxation.
+  arc_time.resize(g.arc_to.size());
+  for (size_t arc = 0; arc < g.arc_to.size(); ++arc)
+    arc_time[arc] = (int32_t)travel_ms(g, (int)arc);
+  const int64_t kInf = (int64_t)4e14;
   dist.assign(g.nodes(), kInf);
-  parent_node.assign(g.nodes(), -1);
-  parent_arc.assign(g.nodes(), -1);
-  using Item = std::pair<double, int>;  // (dist, node): id breaks ties
-  std::priority_queue<Item, std::vector<Item>, std::greater<Item>> pq;
-  dist[dest] = 0.0;
-  pq.emplace(0.0, dest);
-  while (!pq.empty()) {
-    auto [d, u] = pq.top(); pq.pop();
-    if (d > dist[u]) continue;
-    for (int i = 0; i < (int)g.adj[u].size(); ++i) {
-      const Edge& e = g.adj[u][i];
-      double nd = d + travel_time(e);
-      if (nd < dist[e.to] - 1e-12) {
-        dist[e.to] = nd;
-        parent_node[e.to] = u;
-        parent_arc[e.to] = e.rev;  // arc index in adj[u] pointing back
-        pq.emplace(nd, e.to);
+  parent_arc.assign(g.nodes(), -1);  // arc from node toward destination
+  // Indexed 4-ary heap with decrease-key: each node queued once,
+  // ties broken by node id for determinism.
+  std::vector<int> heap;
+  std::vector<int> pos(g.nodes(), -1);
+  heap.reserve(g.nodes());
+  auto less = [&](int a, int b) {
+    return dist[a] != dist[b] ? dist[a] < dist[b] : a < b;
+  };
+  auto swap_at = [&](int i, int j) {
+    std::swap(heap[i], heap[j]);
+    pos[heap[i]] = i;
+    pos[heap[j]] = j;
+  };
+  auto sift_up = [&](int i) {
+    while (i > 0) {
+      int parent = (i - 1) / 4;
+      if (!less(heap[i], heap[parent])) break;
+      swap_at(i, parent);
+      i = parent;
+    }
+  };
+  dist[dest] = 0;
+  heap.push_back(dest);
+  pos[dest] = 0;
+  while (!heap.empty()) {
+    int u = heap[0];
+    int last = heap.back();
+    heap.pop_back();
+    pos[u] = -2;  // settled
+    if (!heap.empty()) {
+      heap[0] = last;
+      pos[last] = 0;
+      int i = 0;
+      for (;;) {
+        int best = i;
+        for (int c = 1; c <= 4; ++c) {
+          int child = i * 4 + c;
+          if (child < (int)heap.size() && less(heap[child], heap[best]))
+            best = child;
+        }
+        if (best == i) break;
+        swap_at(i, best);
+        i = best;
+      }
+    }
+    int64_t d = dist[u];
+    for (int arc = g.head[u]; arc < g.head[u + 1]; ++arc) {
+      int v = g.arc_to[arc];
+      int64_t nd = d + arc_time[arc];
+      if (nd < dist[v]) {
+        dist[v] = nd;
+        parent_arc[v] = g.arc_rev[arc];  // arc v -> u
+        if (pos[v] == -1) {
+          pos[v] = (int)heap.size();
+          heap.push_back(v);
+        }
+        sift_up(pos[v]);
       }
     }
   }
 }
 
 struct Result {
-  double tree_ms = 0, assign_ms = 0, total_flow = 0;
+  double tree_ms = 0, assign_ms = 0;
+  int64_t total_flow = 0;
   uint64_t checksum = 0;
   int unreachable = 0;
 };
@@ -105,55 +167,47 @@ Result run_assignment(Graph& g, int origins, int dests, int iterations,
                       uint64_t seed) {
   uint64_t s = seed;
   std::vector<int> dest_nodes, origin_nodes;
-  std::vector<double> demand;
+  std::vector<int64_t> demand;
   for (int i = 0; i < dests; ++i)
     dest_nodes.push_back((int)(rng_next(s) % g.nodes()));
   for (int i = 0; i < origins; ++i) {
     origin_nodes.push_back((int)(rng_next(s) % g.nodes()));
-    demand.push_back(20.0 + (rng_next(s) % 180));
+    demand.push_back(20 + (int64_t)(rng_next(s) % 180));
   }
   Result r;
-  std::vector<double> dist;
-  std::vector<int> parent_node, parent_arc;
+  std::vector<int64_t> dist;
+  std::vector<int> parent_arc;
+  std::vector<int32_t> arc_time;
   for (int iter = 0; iter < iterations; ++iter) {
-    for (auto& a : g.adj) for (auto& e : a) e.flow = 0.0;
+    std::fill(g.arc_flow.begin(), g.arc_flow.end(), 0);
     for (int d = 0; d < dests; ++d) {
       auto t0 = std::chrono::steady_clock::now();
-      dijkstra(g, dest_nodes[d], dist, parent_node, parent_arc);
+      dijkstra(g, dest_nodes[d], dist, parent_arc, arc_time);
       auto t1 = std::chrono::steady_clock::now();
       r.tree_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
       for (int o = 0; o < origins; ++o) {
         if (o % dests != d) continue;
         int node = origin_nodes[o];
-        if (parent_node[node] < 0 && node != dest_nodes[d]) {
+        if (parent_arc[node] < 0 && node != dest_nodes[d]) {
           ++r.unreachable;
           continue;
         }
-        double flow = demand[o];
-        r.total_flow += flow;
+        r.total_flow += demand[o];
         int guard = 0;
         while (node != dest_nodes[d] && guard++ < g.nodes()) {
-          int next = parent_node[node];
-          // Arc node->next: find via parent_arc recorded from next side.
-          int arc = -1;
-          for (int i = 0; i < (int)g.adj[node].size(); ++i)
-            if (g.adj[node][i].to == next) { arc = i; break; }
-          if (arc < 0) { ++r.unreachable; break; }
-          g.adj[node][arc].flow += flow;
-          node = next;
+          int arc = parent_arc[node];
+          g.arc_flow[arc] += demand[o];
+          node = g.arc_to[arc];
         }
       }
       auto t2 = std::chrono::steady_clock::now();
       r.assign_ms += std::chrono::duration<double, std::milli>(t2 - t1).count();
     }
   }
-  // Deterministic checksum over final flows (quantized to 0.001).
   uint64_t h = 1469598103934665603ULL;
-  for (const auto& a : g.adj)
-    for (const auto& e : a) {
-      uint64_t q = (uint64_t)std::llround(e.flow * 1000.0);
-      h ^= q + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
-    }
+  for (int64_t f : g.arc_flow) {
+    h ^= (uint64_t)f + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+  }
   r.checksum = h;
   r.tree_ms /= (iterations * dests);
   r.assign_ms /= iterations;
@@ -173,10 +227,10 @@ int main(int argc, char** argv) {
   Result r1 = run_assignment(g, origins, dests, iterations, 12345);
   Graph g2 = make_grid(w, h, 0xA5717A1EULL);
   Result r2 = run_assignment(g2, origins, dests, iterations, 12345);
-  std::printf("tree_ms_avg=%.3f assign_ms_per_iter=%.3f total_flow=%.0f "
+  std::printf("tree_ms_avg=%.3f assign_ms_per_iter=%.3f total_flow=%lld "
               "unreachable=%d checksum=%016llx\n",
-              r1.tree_ms, r1.assign_ms, r1.total_flow, r1.unreachable,
-              (unsigned long long)r1.checksum);
+              r1.tree_ms, r1.assign_ms, (long long)r1.total_flow,
+              r1.unreachable, (unsigned long long)r1.checksum);
   if (r1.unreachable != 0) { std::printf("FAIL unreachable\n"); return 1; }
   if (r1.checksum != r2.checksum) { std::printf("FAIL nondeterministic\n"); return 1; }
   std::printf("P2 BENCH OK (host only; A55 target <=2 ms/tree unverified)\n");

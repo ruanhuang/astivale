@@ -29,4 +29,10 @@ else()
   add_executable(astivale_bench_traffic bench/traffic_bench.cpp)
   add_test(NAME astivale_bench_traffic_quick
            COMMAND astivale_bench_traffic --quick)
+  add_executable(astivale_bench_layout bench/layout_bench.cpp)
+  add_test(NAME astivale_bench_layout_quick
+           COMMAND astivale_bench_layout --quick)
+  # Phase 0 P4: SQLite save kill-safety harness (stdlib sqlite3).
+  add_test(NAME astivale_save_kill_safety_quick
+           COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/save_kill_safety.py --quick)
 endif()
