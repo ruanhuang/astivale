@@ -76,7 +76,13 @@ pre-5b placed-service save would fail closed; none was
 ever sent to Nam, final-only). Ghost size follows for
 free: the placement scene emits one amber instance per
 reserved cell, so a 2x2 service shows a 2x2 ghost.
-Open: zoning
-auto-builder design is ADR 0022 (development claims real
+Tap preview (local, unverified until CI): sim thread
+publishes a placement-grid snapshot; JNI nativeCanPlace
+answers can_place_tool for build tools 1..12 and a blocked
+tap shows BLOCKED without enqueueing. Advisory only: the
+snapshot may lag one stats interval and Sim remains the
+authority (fail closed, no spend). Demolish tools skip
+preview (they need an occupied rect, checked in Sim).
+Zoning auto-builder is ADR 0022 (development claims real
 cells, manual placement keeps priority via the grid).
 Final-only unchanged: no intermediate APK to Nam.

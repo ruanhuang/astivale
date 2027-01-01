@@ -36,6 +36,7 @@ class MainActivity : GameActivity() {
     private external fun nativeCameraGesture(kind: Int, a: Float, b: Float): Boolean
     private external fun nativePickDistrict(ndcX: Float, ndcY: Float, aspect: Float): Int
     private external fun nativePickCell(ndcX: Float, ndcY: Float, aspect: Float): Long
+    private external fun nativeCanPlace(tool: Int, district: Int, cellX: Int, cellZ: Int): Boolean
     private external fun nativeDistrictInfo(district: Int): String
     private external fun nativeObjectiveLine(): String
     private external fun nativeObjectiveToast(): Int
@@ -475,12 +476,26 @@ class MainActivity : GameActivity() {
                                 val cz = (packed and 63).toInt()
                                 paletteDistrict = d
                                 val amount = paletteAmount()
+                                // Tap preview (ADR 0021): a
+                                // blocked footprint never
+                                // enqueues; Sim remains the
+                                // authority if the snapshot
+                                // lagged. Demolish tools
+                                // 13/14 skip preview.
+                                if (entry.tool in 1..12 &&
+                                    !nativeCanPlace(
+                                        entry.tool, d, cx, cz)) {
+                                    paletteFeedback =
+                                        "BLOCKED ${paletteLabel()} @$cx,$cz"
+                                    Log.i(TAG, "astivale tap blocked tool=${entry.tool} district=$d cell=$cx,$cz")
+                                } else {
                                 val ok = nativePlayerTool(
                                     entry.tool, d, amount, cx, cz)
                                 paletteFeedback = if (ok)
                                     "OK ${paletteLabel()} @$cx,$cz"
                                 else "REJECTED ${paletteLabel()} @$cx,$cz"
                                 Log.i(TAG, "astivale tap place tool=${entry.tool} district=$d cell=$cx,$cz amount=$amount accepted=$ok")
+                                }
                             } else {
                                 Log.i(TAG, "astivale tap place missed")
                             }

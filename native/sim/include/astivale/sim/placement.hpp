@@ -158,6 +158,17 @@ class PlacementGrid {
       n += __builtin_popcountll(words_[base + i]);
     return n;
   }
+  // ADR 0022 slice 3: per-district reserved-cell count
+  // for the district info line (claimed cells visible).
+  int64_t reserved_count(int64_t district) const {
+    if (district < 0 || district >= districts_) return 0;
+    int64_t n = 0;
+    const size_t base =
+        static_cast<size_t>(district) * kWordsPerDistrict;
+    for (size_t i = 0; i < kWordsPerDistrict; ++i)
+      n += __builtin_popcountll(reserved_[base + i]);
+    return n;
+  }
 
   // ADR 0021 slice 5a footprint rects: anchor cell is the
   // tapped cell, rect extends +x/+z. Every rect op is

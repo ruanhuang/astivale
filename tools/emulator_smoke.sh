@@ -138,10 +138,14 @@ grep -q "astivale objective 1:" "$OUT/logcat.txt" \
   || { echo "FAIL objective line never logged"; FAIL=1; }
 grep -qE "astivale district info district=0 len=[1-9]" "$OUT/logcat.txt" \
   || { echo "FAIL district info empty at cam intent"; FAIL=1; }
-grep -q "astivale debug draw mode=2" "$OUT/logcat-instances.txt" \
-  || { echo "FAIL instances-only debug launch not logged"; FAIL=1; }
-[ -s "$OUT/screenshot-instances.png" ] \
-  || { echo "FAIL instances screenshot empty"; FAIL=1; }
+grep -q "astivale debug draw mode=3" "$OUT/logcat-steep.txt" \
+  || { echo "FAIL steep-camera debug launch not logged"; FAIL=1; }
+[ -s "$OUT/screenshot-steep.png" ] \
+  || { echo "FAIL steep screenshot empty"; FAIL=1; }
+# Third launch must load the generation-2 save (regression:
+# read_generation chunk-count bug made it fall back).
+grep -q "astivale city=loaded generation=3 saved=1" "$OUT/logcat-steep.txt" \
+  || { echo "FAIL third launch did not load persisted city generation 3"; FAIL=1; }
 if grep -E "FATAL EXCEPTION|ANR in $PKG|Process: $PKG, PID" \
      "$OUT/logcat.txt" >/dev/null; then
   echo "FAIL crash/ANR markers in logcat"; FAIL=1

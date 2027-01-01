@@ -77,6 +77,12 @@ astivale::sim::ObjectiveTracker g_objective_tracker;
 std::vector<int32_t> g_objective_toasts;  // under mutex
 std::string g_objective_logged;           // sim thread only
 std::atomic<int64_t> g_district_count{2};
+// ADR 0021 tap preview: placement grid snapshot published
+// by the sim thread for JNI can-place queries. Advisory
+// only (may lag one stats interval); Sim stays the
+// authority and fails closed on a stale preview.
+std::mutex g_placement_mu;
+astivale::sim::PlacementGrid g_placement_snapshot{0};
 
 // Defensive startup probe of the real save path (SQLite WAL store
 // in internal storage): write one generation holding the sim
@@ -107,6 +113,10 @@ bool save_self_check(const char* internal_path,
 }
 
 void publish_district_info(const astivale::sim::Sim& sim) {
+  {
+    std::lock_guard<std::mutex> lock(g_placement_mu);
+    g_placement_snapshot = sim.placement();
+  }
   std::vector<std::string> lines;
   char buf[192];
   for (const auto& d : astivale::sim::district_summaries(
@@ -117,7 +127,7 @@ void publish_district_info(const astivale::sim::Sim& sim) {
         buf, sizeof(buf),
         "D%d pop=%lld homes=%lld jobs=%lld employed=%lld "
         "unemployed=%lld utility=%lld worst_service_tier=%lld "
-        "queued=%lld",
+        "queued=%lld cells=%lld/%lld",
         d.district, static_cast<long long>(d.residents),
         static_cast<long long>(d.homes),
         static_cast<long long>(d.jobs),
@@ -125,7 +135,11 @@ void publish_district_info(const astivale::sim::Sim& sim) {
         static_cast<long long>(d.unemployed),
         static_cast<long long>(d.utility_milli),
         static_cast<long long>(d.effective_tiers.worst()),
-        static_cast<long long>(d.queued_units));
+        static_cast<long long>(d.queued_units),
+        static_cast<long long>(
+            sim.placement().occupied_count(d.district)),
+        static_cast<long long>(
+            sim.placement().reserved_count(d.district)));
     if (d.district >= 0 &&
         static_cast<size_t>(d.district) >= lines.size())
       lines.resize(static_cast<size_t>(d.district) + 1);
@@ -291,8 +305,13 @@ extern "C" void android_main(struct android_app* app) {
     if (previous_generation >= 0) {
       astivale::save::GenerationInfo info;
       std::vector<astivale::save::ChunkRow> rows;
-      if (city_store.read_generation(previous_generation, &info,
-                                       &rows) &&
+      // read_generation takes the expected chunk count
+      // (one snapshot blob), NOT the generation number:
+      // passing previous_generation made every save from
+      // generation 2 on look corrupt (fallback on relaunch,
+      // caught by emulator log 2027-01-02).
+      if (city_store.read_generation(1, &info, &rows) &&
+          info.generation == previous_generation &&
           rows.size() == 1) {
         saved_bytes = rows[0].blob;
         saved_blob = &saved_bytes;
@@ -744,6 +763,27 @@ Java_com_astivale_citybuilder_MainActivity_nativePickCell(
        static_cast<long long>(packed),
        static_cast<double>(ndc_x), static_cast<double>(ndc_y));
   return static_cast<jlong>(packed);
+}
+
+// ADR 0021 tap preview: build tools 1..12 only; true when
+// the whole footprint rect is free in the published grid
+// snapshot. Demolish/unknown tools return false here and
+// keep their existing path (occupied-rect check in Sim).
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeCanPlace(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint tool,
+    jint district, jint cell_x, jint cell_z) {
+  bool ok = false;
+  if (tool >= 1 && tool <= 12) {
+    std::lock_guard<std::mutex> lock(g_placement_mu);
+    ok = astivale::sim::can_place_tool(
+        g_placement_snapshot, district, cell_x, cell_z,
+        static_cast<uint32_t>(tool));
+  }
+  LOGI("astivale can place tool=%d district=%d cell=%d,%d "
+       "ok=%d",
+       tool, district, cell_x, cell_z, ok ? 1 : 0);
+  return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jstring JNICALL

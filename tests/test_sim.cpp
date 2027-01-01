@@ -3597,6 +3597,99 @@ int main() {
                 "full=nullopt\n");
   }
 
+  // ADR 0022 slice 2: zoning development claims cells.
+  // Cap 8 claims/district/month, one unit per claimed
+  // cell, round-robin across kinds; the rest stays
+  // district-wide; total queued conserved; a claimed
+  // cell blocks manual placement; snapshot round-trip
+  // mid-queue hash-equal; full grid still develops
+  // unplaced.
+  {
+    sim::Sim zc(7);
+    zc.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
+    zc.enqueue({1, sim::CommandType::kZoneResidential,
+                10000, 0});
+    zc.enqueue({1, sim::CommandType::kZoneCommercial,
+                5000, 0});
+    zc.enqueue({1, sim::CommandType::kZoneCivic, 7000, 0});
+    for (int i = 0; i < 3600; ++i) zc.tick();  // month 1
+    int64_t placed_rows = 0, unplaced_units = 0;
+    int64_t reserved_expect = 0;
+    bool kind_seen[9] = {};
+    int64_t claim_x = -1, claim_z = -1;
+    for (const auto& r : zc.construction_queue().rows) {
+      if (r.cell_x >= 0) {
+        ++placed_rows;
+        assert(r.units_total == 1);
+        assert(r.kind >= 0 && r.kind < 9);
+        kind_seen[r.kind] = true;
+        const auto fp = sim::footprint_for_kind(r.kind);
+        assert(fp);
+        reserved_expect += fp->cells();
+        assert(zc.placement().rect_reserved(
+            0, r.cell_x, r.cell_z, fp->width, fp->depth));
+        if (claim_x < 0) {
+          claim_x = r.cell_x;
+          claim_z = r.cell_z;
+        }
+      } else {
+        unplaced_units += r.units_total - r.units_done;
+      }
+    }
+    assert(placed_rows == sim::kZoningCellClaimsPerMonth);
+    assert(unplaced_units > 0);  // beyond cap district-wide
+    assert(zc.queued_units() ==
+           placed_rows + unplaced_units);
+    assert(zc.placement().total_reserved() ==
+           reserved_expect);
+    assert(zc.placement().reserved_count(0) ==
+           reserved_expect);
+    assert(zc.placement().occupied_count(0) == 0);
+    assert(zc.placement().reserved_count(9) == 0);
+    assert(zc.placement().reserved_count(-1) == 0);
+    // Round-robin: homes, jobs and a civic kind all claim.
+    assert(kind_seen[0] && kind_seen[1] &&
+           (kind_seen[2] || kind_seen[3]));
+    // Manual placement on a claimed cell fails closed.
+    const int64_t treasury_before = zc.treasury();
+    const int64_t queued_before = zc.queued_units();
+    zc.enqueue({3601, sim::CommandType::kBuildHomes, 10, 0,
+                static_cast<int32_t>(claim_x),
+                static_cast<int32_t>(claim_z)});
+    zc.tick();
+    assert(zc.treasury() == treasury_before);
+    assert(zc.queued_units() == queued_before);
+    // Snapshot v17 round-trip mid-queue hash-equal.
+    auto bytes = sim::encode_snapshot(
+        sim::snapshot_of(zc, zc.seed()));
+    assert(!bytes.empty());
+    sim::Snapshot back;
+    assert(sim::decode_snapshot(bytes.data(), bytes.size(),
+                                &back));
+    assert(back.state_hash == zc.state_hash());
+    // Full grid: development still enqueues, all unplaced.
+    sim::PlacementGrid full_grid(1);
+    for (int64_t gz = 0; gz < 64; gz += 8)
+      for (int64_t gx = 0; gx < 64; gx += 8)
+        assert(full_grid.reserve_rect(0, gx, gz, 8, 8));
+    sim::DistrictTable fdistricts;
+    fdistricts.append_row(0);
+    sim::ZoningTable fzoning;
+    fzoning.rows.push_back({0, {10000, 0, 0}});
+    sim::Sim fz = sim::Sim::restore(
+        7, 0, sim::CohortTable{}, fdistricts, 500000, 100,
+        1000, sim::ConstructionQueue{}, fzoning, full_grid);
+    for (int i = 0; i < 3600; ++i) fz.tick();
+    assert(fz.queued_units() > 0);
+    for (const auto& r : fz.construction_queue().rows)
+      assert(r.cell_x < 0 && r.cell_z < 0);
+    std::printf("zoning cell claims ok placed=%lld "
+                "unplaced=%lld reserved=%lld\n",
+                (long long)placed_rows,
+                (long long)unplaced_units,
+                (long long)reserved_expect);
+  }
+
   // ADR 0021 slice 5b: placed service reserves its 2x2
   // footprint atomically; partial overlap / district edge
   // fail closed with no spend; completion occupies all 4

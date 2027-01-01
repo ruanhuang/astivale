@@ -33,6 +33,12 @@ inline constexpr int64_t kMaxZonedUnits =
 // (utility 1000 milli): 80 permille [GT]. At utility <= 0
 // there is no demand and nothing develops.
 inline constexpr int64_t kZoneDevelopPermille = 80;
+// ADR 0022 slice 2: zoning development claims at most
+// this many real placement cells per district per month
+// [GT]; one claimed cell carries one developed unit, the
+// rest stays district-wide so a huge ceiling cannot
+// reserve the whole district and starve manual placement.
+inline constexpr int64_t kZoningCellClaimsPerMonth = 8;
 
 struct ZoningMonth {
   bool applied = false;

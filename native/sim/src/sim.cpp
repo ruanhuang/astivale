@@ -728,19 +728,75 @@ void Sim::tick() {
           const ZoningMonth dev = zoning_develop_month(
               ceilings, built, queued, demand);
           if (dev.applied) {
-            if (dev.developed[0] > 0)
-              construction_.enqueue(d, 0, dev.developed[0]);
-            if (dev.developed[1] > 0)
-              construction_.enqueue(d, 1, dev.developed[1]);
+            // ADR 0022 slice 2: development claims real
+            // cells (cap kZoningCellClaimsPerMonth per
+            // district/month [GT], one unit per claimed
+            // cell, round-robin across kinds so homes
+            // cannot starve jobs/civic); units beyond the
+            // cap, or with no free anchor, stay district-
+            // wide exactly as before. Total developed
+            // units are conserved: placed + unplaced ==
+            // dev.developed per kind. No save change:
+            // snapshot v17 persists queue cells + grid.
+            int64_t units_by_kind[9] = {};
+            units_by_kind[0] = dev.developed[0];
+            units_by_kind[1] = dev.developed[1];
             if (dev.developed[2] > 0) {
               const int64_t each = dev.developed[2] / 7;
               const int64_t rem = dev.developed[2] % 7;
-              for (int svc = 0; svc < 7; ++svc) {
-                const int64_t units =
+              for (int svc = 0; svc < 7; ++svc)
+                units_by_kind[2 + svc] =
                     each + (svc < rem ? 1 : 0);
-                if (units > 0)
-                  construction_.enqueue(d, 2 + svc, units);
+            }
+            int64_t placed_by_kind[9] = {};
+            bool kind_blocked[9] = {};
+            int64_t claims_left = kZoningCellClaimsPerMonth;
+            const bool grid_ok = ensure_placement(d);
+            const uint64_t claim_seed =
+                seed_ ^ (tick_ * 0x9e3779b97f4a7c15ull) ^
+                (static_cast<uint64_t>(d) *
+                 0x100000001b3ull);
+            while (grid_ok && claims_left > 0) {
+              bool progressed = false;
+              for (int kind = 0; kind < 9 && claims_left > 0;
+                   ++kind) {
+                if (kind_blocked[kind] ||
+                    placed_by_kind[kind] >=
+                        units_by_kind[kind])
+                  continue;
+                const auto fp = footprint_for_kind(kind);
+                const auto anchor =
+                    fp ? find_free_anchor(placement_, d,
+                                          fp->width, fp->depth,
+                                          claim_seed)
+                       : std::nullopt;
+                if (!anchor ||
+                    !placement_.reserve_rect(
+                        d, anchor->local_x, anchor->local_z,
+                        fp->width, fp->depth)) {
+                  kind_blocked[kind] = true;  // grid full
+                  continue;
+                }
+                if (construction_.enqueue(
+                        d, kind, 1, anchor->local_x,
+                        anchor->local_z) == 0) {
+                  placement_.release_rect(
+                      d, anchor->local_x, anchor->local_z,
+                      fp->width, fp->depth);
+                  kind_blocked[kind] = true;
+                  continue;
+                }
+                ++placed_by_kind[kind];
+                --claims_left;
+                progressed = true;
               }
+              if (!progressed) break;
+            }
+            for (int kind = 0; kind < 9; ++kind) {
+              const int64_t rest_units =
+                  units_by_kind[kind] - placed_by_kind[kind];
+              if (rest_units > 0)
+                construction_.enqueue(d, kind, rest_units);
             }
           }
         }
