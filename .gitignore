@@ -1,6 +1,8 @@
 build/
+app/build/
 *.apk
 *.aab
 *.so
 .gradle/
 local.properties
+__pycache__/

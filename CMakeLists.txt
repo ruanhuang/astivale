@@ -2,11 +2,28 @@ cmake_minimum_required(VERSION 3.22)
 project(astivale CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-add_library(astivale_sim native/sim/src/sim.cpp)
+
+add_library(astivale_sim STATIC native/sim/src/sim.cpp)
 target_include_directories(astivale_sim PUBLIC
   native/core/include native/sim/include)
 target_compile_options(astivale_sim PRIVATE -Wall -Wextra -fno-exceptions -fno-rtti)
-enable_testing()
-add_executable(astivale_tests tests/test_sim.cpp)
-target_link_libraries(astivale_tests PRIVATE astivale_sim)
-add_test(NAME astivale_tests COMMAND astivale_tests)
+
+if(ANDROID)
+  # Phase 0 P6: GameActivity shell library (libastivale.so).
+  find_package(game-activity REQUIRED CONFIG)
+  add_library(astivale SHARED native/platform/android_main.cpp)
+  target_link_libraries(astivale PRIVATE
+    astivale_sim
+    game-activity::game-activity_static
+    android
+    log)
+  # 16 KB page size is mandatory for native apps on Play.
+  target_link_options(astivale PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,-z,common-page-size=16384")
+else()
+  enable_testing()
+  add_executable(astivale_tests tests/test_sim.cpp)
+  target_link_libraries(astivale_tests PRIVATE astivale_sim)
+  add_test(NAME astivale_tests COMMAND astivale_tests)
+endif()

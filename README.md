@@ -6,7 +6,9 @@ Aggregate tables are authoritative; visible people and vehicles are
 deterministic projections. Simulation is deterministic (integer and
 fixed-point, command log per tick) and platform-independent.
 
-Status: Phase 0 (feasibility prototypes). Nothing here is a playable
+Status: Phase 0 (feasibility prototypes). CI builds host tests plus a
+debug APK (GameActivity shell, arm64-v8a, 16 KB alignment checked).
+Nothing here is a playable
 game yet; performance numbers are hypotheses until benchmarked.
 
 Layout follows the master plan: `native/core`, `native/sim`,
