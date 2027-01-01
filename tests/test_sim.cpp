@@ -7,6 +7,7 @@
 #include "astivale/sim/budget.hpp"
 #include "astivale/sim/condition.hpp"
 #include "astivale/sim/construction.hpp"
+#include "astivale/sim/pollution.hpp"
 #include "astivale/sim/utilities.hpp"
 #include "astivale/sim/zoning.hpp"
 #include "astivale/sim/snapshot.hpp"
@@ -2019,6 +2020,95 @@ int main() {
                 (long long)unpowered.queued_units(),
                 (long long)build.power_capacity(),
                 (long long)build.water_capacity());
+  }
+  {
+    // ADR 0010 slice 3: utilities feed the housing need.
+    auto full = sim::utility_gate(800, 200, 1000, 1000);
+    auto half = sim::utility_gate(800, 200, 500, 1000);
+    auto none = sim::utility_gate(800, 200, 0, 1000);
+    assert(sim::housing_need_with_utilities(800, full) == 800);
+    assert(sim::housing_need_with_utilities(800, half) == 500);
+    assert(sim::housing_need_with_utilities(800, none) == 200);
+    assert(sim::housing_need_with_utilities(
+               800, sim::utility_gate(-1, 0, 0, 0)) == 0);
+    assert(sim::housing_need_with_utilities(1001, full) == 0);
+    assert(sim::housing_need_with_utilities(-5, full) == 0);
+    // A/B migration: identical serviced cities, one without
+    // power/water, 12 months. No zoning, so development
+    // cannot confound; only the housing need differs.
+    auto city = [](int64_t power, int64_t water) {
+      sim::CohortTable cohorts;
+      cohorts.append_row(0);
+      cohorts.residents[0] = 500;
+      sim::DistrictTable dt;
+      dt.append_row(0);
+      dt.homes[0] = 1000;
+      dt.jobs[0] = 300;
+      dt.food_capacity[0] = 3000;
+      dt.health_capacity[0] = 3000;
+      dt.education_capacity[0] = 3000;
+      dt.leisure_capacity[0] = 3000;
+      dt.safety_capacity[0] = 3000;
+      dt.transport_capacity[0] = 3000;
+      dt.green_capacity[0] = 3000;
+      dt.power_capacity[0] = power;
+      dt.water_capacity[0] = water;
+      return sim::Sim::restore(11, 0, cohorts, dt, 0, 100,
+                               1000, sim::ConstructionQueue{},
+                               sim::ZoningTable{});
+    };
+    sim::Sim serviced = city(1300, 1300);
+    sim::Sim unserviced = city(0, 0);
+    auto s0 = sim::district_summaries(serviced.cohorts(),
+                                      serviced.districts());
+    auto u0 = sim::district_summaries(unserviced.cohorts(),
+                                      unserviced.districts());
+    assert(s0.size() == 1 && u0.size() == 1);
+    assert(s0[0].utility_milli > u0[0].utility_milli);
+    for (int i = 0; i < 3600 * 12; ++i) {
+      serviced.tick();
+      unserviced.tick();
+    }
+    assert(serviced.population() > unserviced.population());
+    std::printf("utilities slice3 util=%lld/%lld pop12=%lld/%lld\n",
+                (long long)s0[0].utility_milli,
+                (long long)u0[0].utility_milli,
+                (long long)serviced.population(),
+                (long long)unserviced.population());
+  }
+  {
+    // ADR 0011 slice 1: pollution pure core.
+    auto founding = sim::pollution_reading(1000, 300, 3000, 618);
+    assert(founding.applied &&
+           founding.industrial_share_milli == 230 &&
+           founding.green_coverage_milli == 1000 &&
+           founding.pollution_milli == 115 &&
+           founding.environment_milli == 943);
+    auto industrial = sim::pollution_reading(1000, 3000, 0, 1000);
+    assert(industrial.pollution_milli == 750 &&
+           industrial.environment_milli == 0);
+    auto clean = sim::pollution_reading(1000, 0, 1000, 1000);
+    assert(clean.pollution_milli == 0 &&
+           clean.environment_milli == 1000);
+    auto half_green = sim::pollution_reading(1000, 1000, 500, 1000);
+    auto full_green = sim::pollution_reading(1000, 1000, 1000, 1000);
+    assert(half_green.pollution_milli == 375 &&
+           half_green.environment_milli == 313);
+    assert(full_green.pollution_milli == 250 &&
+           full_green.environment_milli == 875);
+    assert(full_green.environment_milli >
+           half_green.environment_milli);
+    auto empty = sim::pollution_reading(0, 0, 0, 0);
+    assert(empty.applied && empty.pollution_milli == 0 &&
+           empty.environment_milli == 0);
+    assert(!sim::pollution_reading(-1, 0, 0, 0).applied);
+    std::printf("pollution founding=%lld/%lld industrial=%lld "
+                "green env=%lld/%lld\n",
+                (long long)founding.pollution_milli,
+                (long long)founding.environment_milli,
+                (long long)industrial.pollution_milli,
+                (long long)half_green.environment_milli,
+                (long long)full_green.environment_milli);
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

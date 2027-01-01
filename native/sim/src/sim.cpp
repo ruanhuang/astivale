@@ -404,8 +404,26 @@ void Sim::tick() {
       // Staffing reads employed as of month entry (last
       // month's assignment; ADR 0006 slice 1), never feeds
       // back into this month's employment step.
+      // ADR 0010 slice 3: vacant homes without power/water
+      // attract fewer migrants (housing need scaled by the
+      // worse utility coverage; see utilities.hpp).
+      const int64_t d_power = row < districts_.size()
+                                  ? districts_.power_capacity[row]
+                                  : 0;
+      const int64_t d_water = row < districts_.size()
+                                  ? districts_.water_capacity[row]
+                                  : 0;
+      auto clamp_u = [](int64_t v) {
+        return v > kMaxUtilityUnits ? kMaxUtilityUnits : v;
+      };
+      const int64_t housing_serviced =
+          housing_need_with_utilities(
+              housing_milli,
+              utility_gate(clamp_u(d_homes), clamp_u(d_jobs),
+                           clamp_u(d_power),
+                           clamp_u(d_water)));
       const DistrictNeeds needs = needs_from_services_staffed(
-          housing_milli, d_services, residents, employed_d,
+          housing_serviced, d_services, residents, employed_d,
           row < districts_.size() ? districts_.condition_of(row)
                                   : DistrictCondition{},
           austerity);

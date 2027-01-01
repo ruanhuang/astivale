@@ -53,4 +53,23 @@ inline UtilityGate utility_gate(int64_t homes, int64_t jobs,
   return out;
 }
 
+// Housing need under utilities (ADR 0010 slice 3): a vacant
+// home without power/water is worth less to a migrant than a
+// serviced one. The vacant-share housing need s_k scales by
+// 250 + 750 * worse_coverage / 1000 [GT]: full coverage
+// keeps it, zero coverage keeps a quarter (people still move
+// into unserviced housing, just reluctantly), half coverage
+// keeps 625/1000. Uses raw worse coverage, not the floored
+// development factor. Hostile input fails closed to 0.
+inline int64_t housing_need_with_utilities(int64_t housing_milli,
+                                           const UtilityGate& gate) {
+  if (!gate.applied || housing_milli < 0 || housing_milli > 1000)
+    return 0;
+  const int64_t worse = gate.power_milli < gate.water_milli
+                            ? gate.power_milli
+                            : gate.water_milli;
+  const int64_t scale_milli = 250 + 750 * worse / 1000;
+  return housing_milli * scale_milli / 1000;
+}
+
 }  // namespace astivale::sim

@@ -1179,6 +1179,7 @@ inline std::vector<DistrictSummary> district_summaries(
         d.services, d.residents, d.employed, d.condition,
         austerity_milli);
     d.staffing = service_staffing_of(d.services, d.employed);
+    int64_t housing_serviced = housing;
     {
       auto clamp_u = [](int64_t v) {
         return v > kMaxUtilityUnits ? kMaxUtilityUnits : v;
@@ -1188,9 +1189,13 @@ inline std::vector<DistrictSummary> district_summaries(
           clamp_u(d.power_capacity), clamp_u(d.water_capacity));
       d.utility_factor_milli =
           gate.applied ? gate.factor_milli : 100;
+      // ADR 0010 slice 3: summary utility reads the same
+      // serviced housing need migration reads.
+      housing_serviced =
+          housing_need_with_utilities(housing, gate);
     }
     d.utility_milli = district_utility_milli_resident_weighted(
-        needs_from_services_staffed(housing, d.services,
+        needs_from_services_staffed(housing_serviced, d.services,
                                     d.residents, d.employed,
                                     d.condition, austerity_milli),
         cohorts, d.district);

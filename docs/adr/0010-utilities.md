@@ -7,7 +7,13 @@ kinds 9/10 cost 8/6 build 4/3 months [GT], upkeep
 1/unit/month, snapshot v13 AVDT v4, v12-and-older migrate
 power=water=homes+jobs, development demand x factor;
 host A/B powered queued 110 vs unpowered 10 after
-1 month). Slice 3 not started. Picked after
+1 month). Slice 3 implemented locally 2027-01-01
+(housing need scaled 250+750*worse_coverage/1000 [GT],
+wired into migration + DistrictSummary utility; A/B
+utility 583 serviced vs 427 unserviced, 12-month pop
+1572 vs 1408, headless seed42 100k pop 2789 hash
+a3ec35c638b802ab as the headless city has no utilities;
+CI pending next push). Picked after
 zoning slices 1-3: zoning now creates growth, but nothing
 can stall it except demand, so the player has no
 infrastructure verb. Utilities are the classic readable

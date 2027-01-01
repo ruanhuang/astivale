@@ -124,9 +124,17 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   // (run 53156494223 screenshot): raise elevation to ~21 deg
   // and rely on taller/wider downtown towers (scene.hpp)
   // to silhouette above the occluding rows.
-  const float eye[3] = {std::sin(ang) * 2800.0f, 1100.0f,
-                        std::cos(ang) * 2800.0f};
-  float fwd[3] = {-eye[0], -eye[1], -eye[2]};
+  // 2800/1100 aimed at the ground origin still read as a
+  // flat slab with edge streaks (run 53161894787): the
+  // roof plane fills the frame and towers never silhouette
+  // against sky. Aim at downtown height instead: eye
+  // 3000/850, target (0,180,0), fovY 0.55 rad. The horizon
+  // rises in frame, foreground suburbs stay low in the
+  // bottom third, and 450-650 m downtown towers project
+  // against sky. Presentation only; screenshot decides.
+  const float eye[3] = {std::sin(ang) * 3000.0f, 850.0f,
+                        std::cos(ang) * 3000.0f};
+  float fwd[3] = {-eye[0], 180.0f - eye[1], -eye[2]};
   float fl = std::sqrt(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
   for (float& v : fwd) v /= fl;
   // right = normalize(cross(fwd, world_up(0,1,0))) = (-fwd.z, 0, fwd.x)
@@ -145,7 +153,7 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   view[13] = -(up[0] * eye[0] + up[1] * eye[1] + up[2] * eye[2]);
   view[14] = fwd[0] * eye[0] + fwd[1] * eye[1] + fwd[2] * eye[2];
   view[15] = 1;
-  const float f = 1.0f / std::tan(0.5f * 0.5f);  // ~29 deg fovY
+  const float f = 1.0f / std::tan(0.5f * 0.55f);  // ~32 deg fovY
   const float near_z = 10.0f, far_z = 9000.0f;
   float proj[16] = {};
   proj[0] = f / aspect;

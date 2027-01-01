@@ -32,7 +32,10 @@ leisure/environment 75 per mille, low bands weight
 housing/food/safety higher, high bands education/leisure/
 environment higher, every set sums to 1000; empty district
 uses band 2). DistrictSummary utility uses the same average. Housing s_k is live
-(vacant share of capacity, 0 with no homes); the other seven
+(vacant share of capacity, 0 with no homes, scaled by
+power/water coverage per ADR 0010 slice 3:
+250+750*worse_coverage/1000 [GT], so unserviced vacant
+homes attract fewer migrants); the other seven
 needs: all seven service needs are live from capacity
 coverage (capacity in residents served at full coverage,
 commands kAdd*Capacity incl. leisure/safety/transport/green,
