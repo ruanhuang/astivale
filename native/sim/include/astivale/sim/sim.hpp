@@ -133,6 +133,19 @@ class Sim {
     return income_tax_per_mille_;
   }
   const BudgetMonth& last_budget() const { return last_budget_; }
+  // Most recent construction outcome (reporting only, not
+  // hashed): requested vs built so an unaffordable build's
+  // shortfall is visible to UI/log, never silent.
+  struct ConstructionReport {
+    CommandType type = CommandType::kBuildHomes;
+    int32_t district = 0;
+    int64_t requested = 0;
+    int64_t built = 0;
+    int64_t spent = 0;
+  };
+  const ConstructionReport& last_construction() const {
+    return last_construction_;
+  }
   uint64_t state_hash() const;
 
  private:
@@ -140,9 +153,10 @@ class Sim {
   uint64_t tick_ = 0;
   CohortTable cohorts_;
   DistrictTable districts_;  // homes/jobs/services per district
-  int64_t treasury_ = 0;
+  int64_t treasury_ = kFoundingTreasury;
   int64_t income_tax_per_mille_ = 100;
   BudgetMonth last_budget_;
+  ConstructionReport last_construction_;
   std::vector<Command> pending_;
 };
 

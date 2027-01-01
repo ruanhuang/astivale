@@ -13,6 +13,7 @@ layout(set = 0, binding = 0) uniform Camera {
 
 layout(location = 0) out vec3 vNormal;
 layout(location = 1) out vec3 vColor;
+layout(location = 2) out float vDepth;
 
 vec3 palette(uint seed) {
     // Curated modern-city facades (muted, low saturation) picked
@@ -20,7 +21,7 @@ vec3 palette(uint seed) {
     // Random RGB read as confetti on the emulator screenshot;
     // a fixed palette reads as a city and keeps the modern
     // identity. Seed 7 is reserved for the ground slab.
-    if (seed == 7u) return vec3(0.36, 0.42, 0.38);
+    if (seed == 7u) return vec3(0.22, 0.26, 0.24);  // dark ground: blocks pop
     uint h = seed * 2654435761u;
     vec3 facades[8] = vec3[8](
         vec3(0.82, 0.80, 0.76),  // warm white
@@ -40,8 +41,15 @@ vec3 palette(uint seed) {
 void main() {
     vec3 world = instPos + inPos * instScale;
     gl_Position = cam.viewProj * vec4(world, 1.0);
+    vDepth = gl_Position.w;
     vNormal = inNormal;
     vColor = palette(instSeed);
+    // Taller buildings slightly lighter/cooler so downtown
+    // separates from low suburbs (height tint, presentation).
+    if (instSeed != 7u) {
+        float ht = clamp(instScale.y / 220.0, 0.0, 1.0);
+        vColor = mix(vColor, vec3(0.78, 0.84, 0.90), ht * 0.35);
+    }
     // Roofs darker than facades so blocks read from above.
     if (inNormal.y > 0.5 && instSeed != 7u)
         vColor = mix(vColor, vec3(0.30, 0.31, 0.34), 0.45);

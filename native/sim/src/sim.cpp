@@ -100,9 +100,29 @@ void Sim::tick() {
         // row appears only on a positive build, so closing
         // something that does not exist creates nothing.
         if (c.district < 0) break;
+        // Construction costs (ADR 0007 slice 3): positive
+        // builds spend treasury, partial when unaffordable;
+        // demolition free, no refund. A build that can
+        // afford zero units creates no district row.
+        int64_t effective = c.amount;
+        if (c.amount > 0) {
+          const int kind =
+              c.type == CommandType::kBuildHomes ? 0
+              : c.type == CommandType::kAddJobs ? 1
+              : 2 + (static_cast<int>(c.type) -
+                     static_cast<int>(
+                         CommandType::kAddFoodCapacity));
+          const ConstructionQuote q =
+              construction_quote(kind, c.amount, treasury_);
+          effective = q.built;
+          treasury_ -= q.spent;
+          last_construction_ = {c.type, c.district, c.amount,
+                                q.built, q.spent};
+          if (effective == 0) break;
+        }
         size_t idx = districts_.find(c.district);
         if (idx == districts_.size()) {
-          if (c.amount <= 0) break;
+          if (effective <= 0) break;
           idx = districts_.append_row(c.district);
         }
         int64_t* field = &districts_.homes[idx];
@@ -122,7 +142,7 @@ void Sim::tick() {
           field = &districts_.transport_capacity[idx];
         else if (c.type == CommandType::kAddGreenCapacity)
           field = &districts_.green_capacity[idx];
-        *field = clamped_add(*field, c.amount);
+        *field = clamped_add(*field, effective);
         break;
       }
     }

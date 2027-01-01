@@ -19,7 +19,8 @@ struct BudgetPolicy {
   int64_t income_tax_per_mille = 100;
 };
 struct BudgetMonth {
-  int64_t tax_revenue = 0;
+  int64_t tax_revenue = 0;       // income tax only
+  int64_t property_tax = 0;      // per-home levy, see below
   int64_t upkeep = 0;
   int64_t net = 0;
   int64_t balance_after = 0;
@@ -44,6 +45,13 @@ inline BudgetMonth monthly_budget(int64_t balance,
           ? static_cast<__int128>(total_income_raw >> 32)
           : 0;
   __int128 tax = income_units * tax_pm / 1000;
+  // Property tax (ADR 0007 slice 4): flat levy of 1 per home
+  // per month [GT], due even when homes stand empty (it is
+  // charged on built housing, like upkeep). No policy knob
+  // yet; a rate command is a later slice.
+  __int128 property_tax = 0;
+  for (size_t i = 0; i < districts.size(); ++i)
+    property_tax += districts.homes[i];
   __int128 upkeep = 0;
   for (size_t i = 0; i < districts.size(); ++i) {
     upkeep += static_cast<__int128>(districts.homes[i]) +
@@ -63,13 +71,51 @@ inline BudgetMonth monthly_budget(int64_t balance,
     return static_cast<int64_t>(v);
   };
   out.tax_revenue = clamp_money(tax);
+  out.property_tax = clamp_money(property_tax);
   out.upkeep = clamp_money(upkeep);
-  out.net = clamp_money(tax - upkeep);
+  out.net = clamp_money(tax + property_tax - upkeep);
   out.balance_after = clamp_money(
-      static_cast<__int128>(clamp_money(balance)) + tax - upkeep);
+      static_cast<__int128>(clamp_money(balance)) + tax +
+      property_tax - upkeep);
   out.deficit = out.balance_after < 0;
   out.applied = true;
   return out;
+}
+
+// Construction costs (ADR 0007 slice 3, pure): building one
+// unit of homes/jobs/service capacity costs treasury money;
+// demolition (negative amount) is free and refunds nothing
+// (slice 1: no salvage). Unit costs [GT] scale with upkeep
+// class: homes 4, jobs 6, food 3, health 12, education 8,
+// leisure 5, safety 7, transport 9, green 2. A build the
+// treasury cannot fully fund builds only the affordable
+// whole units (partial build, exact spend, never into
+// deficit); the caller reports built vs requested so the
+// shortfall is visible, never silent. Founding treasury
+// [GT] is the starting grant a new city builds from.
+inline constexpr int64_t kFoundingTreasury = 500'000;
+struct ConstructionQuote {
+  int64_t unit_cost = 0;
+  int64_t built = 0;      // whole units actually built
+  int64_t spent = 0;      // built * unit_cost, exact
+  bool fully_funded = false;
+};
+// kind: 0 homes, 1 jobs, 2..8 services food..green (same
+// order as DistrictTable capacity fields / condition v[]).
+inline ConstructionQuote construction_quote(int kind,
+                                            int64_t requested,
+                                            int64_t treasury) {
+  static constexpr int64_t kUnitCost[9] = {4, 6, 3, 12, 8,
+                                           5, 7, 9, 2};
+  ConstructionQuote q;
+  if (kind < 0 || kind > 8 || requested <= 0) return q;
+  q.unit_cost = kUnitCost[kind];
+  const int64_t funds = treasury > 0 ? treasury : 0;
+  const int64_t affordable = funds / q.unit_cost;
+  q.built = requested < affordable ? requested : affordable;
+  q.spent = q.built * q.unit_cost;
+  q.fully_funded = q.built == requested;
+  return q;
 }
 
 }  // namespace astivale::sim

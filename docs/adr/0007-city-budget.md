@@ -1,7 +1,7 @@
 # ADR 0007: City budget
 
-Status: slice 1 CI-verified; slice 2 (state wiring) written
-locally, pending CI.
+Status: slices 1-2 CI-verified (run 53146268440); slice 3
+(construction costs) written locally, pending CI.
 
 Plan 13.4: taxes fund public-service wages, maintenance and
 investment; player policy is a command. ADR 0006 slice 2
@@ -22,7 +22,20 @@ investment; player policy is a command. ADR 0006 slice 2
   (v7 migrates balance 0, default policy), tax-rate command
   (command-log v2 record, type 11), shell log line. Only then ADR 0006
   slice 2 maintenance spending.
-- Later: property/business/consumption taxes, loans and
-  interest, construction costs; each its own slice with
-  A/B evidence. Utility must eventually read tax burden
-  (plan 11: disposable income), not in slice 1/2.
+- Slice 3 (construction costs): founding treasury 500,000
+  [GT] for a new city (restores keep saved balance); unit
+  costs homes 4 / jobs 6 / food 3 / health 12 / education 8
+  / leisure 5 / safety 7 / transport 9 / green 2 [GT];
+  unaffordable builds partially build affordable whole
+  units with exact spend and a visible shortfall report
+  (`last_construction`), never into deficit; demolition
+  free, no refund. No snapshot change (treasury already
+  persisted). Acceptance: exact quotes, partial/zero-
+  affordable cases, demolition, hostile INT64_MAX.
+- Tax burden landed with condition state (utility
+  -tax_per_mille/2, A/B pop 2452 vs 1836).
+- Slice 4 (property tax): flat 1/home/month [GT] in
+  monthly_budget, reported separately; rate policy later.
+- Later: business/consumption taxes, loans and
+  interest, salvage, construction queue/time; each its own
+  slice with A/B evidence.

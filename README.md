@@ -23,8 +23,11 @@ participation, immigrant distribution, aging and age-band
 demography (births into band 0, mortality concentrated in
 band 5, health/education coverage modulates birth/death
 rates per district, docs/DEMOGRAPHY.md; ADR 0005 slices 1-5,
-snapshot v9 with treasury + income-tax policy, ADR 0007); instanced-city scene with
-avenue gaps, floor-quantised heights and skyline falloff). First on-device run (v0.0.1, Galaxy
+snapshot v9 with treasury + income-tax policy, construction
+costs with founding treasury and property tax, ADR 0007;
+service condition + maintenance, ADR 0006); instanced-city
+scene with avenue gaps, skewed floor-quantised heights,
+height tint and aerial fog). First on-device run (v0.0.1, Galaxy
 A32 SM-A325F/DS, Android 13) crashed on launch; v0.0.2 hardens
 the Vulkan/shell failure paths and shows any remaining error on
 screen instead of dying. Delivery is final-only: no intermediate

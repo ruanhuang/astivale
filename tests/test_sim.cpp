@@ -827,8 +827,12 @@ int main() {
     city.enqueue({2, sim::CommandType::kAddEducationCapacity, -700});
     for (int i = 0; i < 3600; ++i) city.tick();
     assert(city.services().food_capacity == 0);
-    assert(city.services().health_capacity ==
-           int64_t{4'000'000'000'000LL});  // clamped_add cap
+    // Construction costs: homes 1000x4 spent first, health
+    // INT64_MAX builds only affordable units:
+    // (500000-4000)/12 = 41333, treasury remainder 4, so
+    // education 700 (x8) builds nothing.
+    assert(city.services().health_capacity == 41333);
+    assert(city.last_construction().built == 0);
     assert(city.services().education_capacity == 0);
     assert(city.cohorts().invariants_hold());
     assert(sim::service_coverage_milli(INT64_MAX, 500) == 1000);
@@ -1001,12 +1005,14 @@ int main() {
     // upkeep = 1000+500+3000+2000+1000 = 7500.
     const int64_t income_raw = int64_t{450000} << 32;
     auto m = sim::monthly_budget(10000, income_raw, d);
+    // property tax = 1000 homes x 1.
     assert(m.applied && m.tax_revenue == 45000 &&
-           m.upkeep == 7500 && m.net == 37500 &&
-           m.balance_after == 47500 && !m.deficit);
+           m.property_tax == 1000 && m.upkeep == 7500 &&
+           m.net == 38500 && m.balance_after == 48500 &&
+           !m.deficit);
     // No income, empty treasury: deficit is reported.
     auto broke = sim::monthly_budget(0, 0, d);
-    assert(broke.applied && broke.balance_after == -7500 &&
+    assert(broke.applied && broke.balance_after == -6500 &&
            broke.deficit);
     // Hostile policy/income clamp; tax capped at 100%.
     auto hostile = sim::monthly_budget(
@@ -1158,6 +1164,54 @@ int main() {
       std::printf("tax burden pop free=%lld taxed=%lld\n",
                   (long long)free_city.population(),
                   (long long)taxed_city.population());
+    }
+    // Construction costs (ADR 0007 slice 3): exact quotes,
+    // partial build, demolition free/no refund, founding
+    // grant, shortfall report visible.
+    {
+      auto q = sim::construction_quote(0, 100, 100000);
+      assert(q.unit_cost == 4 && q.built == 100 &&
+             q.spent == 400 && q.fully_funded);
+      q = sim::construction_quote(3, 1000, 5000);  // health
+      assert(q.built == 416 && q.spent == 4992 &&
+             !q.fully_funded);
+      q = sim::construction_quote(0, 100, -50);
+      assert(q.built == 0 && q.spent == 0);
+      q = sim::construction_quote(9, 100, 100000);
+      assert(q.built == 0 && q.unit_cost == 0);
+      q = sim::construction_quote(0, INT64_MAX, 500000);
+      assert(q.built == 125000 && q.spent == 500000);
+      sim::Sim town(5);
+      assert(town.treasury() == sim::kFoundingTreasury);
+      town.enqueue({1, sim::CommandType::kBuildHomes, 1000, 0});
+      town.enqueue(
+          {1, sim::CommandType::kAddHealthCapacity, 1000, 0});
+      town.tick();
+      assert(town.homes() == 1000);
+      assert(town.services().health_capacity == 1000);
+      assert(town.treasury() ==
+             sim::kFoundingTreasury - 4000 - 12000);
+      assert(town.last_construction().spent == 12000);
+      // Demolition: free, no refund.
+      const int64_t before = town.treasury();
+      town.enqueue({2, sim::CommandType::kBuildHomes, -400, 0});
+      town.tick();
+      assert(town.homes() == 600 && town.treasury() == before);
+      // Unaffordable build: partial, treasury never negative
+      // from construction, shortfall in report.
+      sim::Sim poor(6);
+      poor.enqueue({1, sim::CommandType::kBuildHomes,
+                    INT64_MAX, 0});
+      poor.tick();
+      assert(poor.homes() == 125000 && poor.treasury() == 0);
+      assert(poor.last_construction().requested == INT64_MAX &&
+             poor.last_construction().built == 125000);
+      // Zero-affordable build creates no district row.
+      poor.enqueue({2, sim::CommandType::kAddJobs, 10, 9});
+      poor.tick();
+      assert(poor.jobs() == 0 && poor.districts().size() == 1);
+      std::printf("construction homes=1000 health=1000 "
+                  "spent=16000 partial=125000\n");
     }
     std::printf("budget tax=%lld upkeep=%lld balance=%lld\n",
                 (long long)m.tax_revenue, (long long)m.upkeep,

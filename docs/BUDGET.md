@@ -24,11 +24,26 @@ Monthly step, after wage income assignment:
 - Maintenance spending: commands 12-18 restore service
   condition from the treasury, capped at max(treasury, 0)
   (ADR 0006 slice 2).
-- Not yet: property/business/consumption taxes,
-  loans/interest, construction costs.
+- Construction costs (ADR 0007 slice 3): a new city starts
+  with a founding treasury of 500,000 [GT]. Building one
+  unit costs homes 4, jobs 6, food 3, health 12, education
+  8, leisure 5, safety 7, transport 9, green 2 [GT]. A
+  build the treasury cannot fully fund builds only the
+  affordable whole units (partial build, exact spend,
+  construction never drives the treasury negative; upkeep
+  still can). Demolition is free and refunds nothing.
+  `Sim::last_construction()` reports requested/built/spent
+  so a shortfall is visible, never silent. Restored saves
+  keep their saved treasury (no second grant).
+- Property tax (ADR 0007 slice 4): flat 1 per home per
+  month [GT], due even on empty homes, no policy knob yet.
+  `BudgetMonth.property_tax` is reported separately from
+  income-tax revenue.
+- Not yet: business/consumption taxes,
+  loans/interest, salvage refunds, construction queue/time.
 
 Host evidence (placeholder rates, not balance tuning):
-taxed city (100 per mille) treasury 131100 after 3 months
-vs untaxed -3900; headless seed 42 / 100k ticks treasury
-4972950, pop 2854, hash a71b82253d62a809 (condition decay +
-tax burden re-baseline, local, CI pending).
+headless seed 42 / 100k ticks treasury 5348950, pop 2854,
+hash c90ffbcbe0b7238a (founding grant minus construction
+plus property tax, population path unchanged, local, CI
+pending).

@@ -65,17 +65,23 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
     const float centre = 1.0f - (cx * cx + cz * cz) * 0.5f;
     const float u = static_cast<float>(h % 1000) / 1000.0f;
     const float u2 = static_cast<float>((h >> 10) % 1000) / 1000.0f;
-    float raw_height = (8.0f + u * 82.0f) *
-                       (0.15f + 0.85f * centre * centre);
-    if (centre > 0.8f)  // downtown towers up to ~+80 m
-      raw_height += (centre - 0.8f) * 400.0f * u2;
-    // Presentation height exaggeration x2.2: at true scale the
-    // whole 2.6 km grid read as a flat diamond with no visible
-    // verticality from the orbit camera (emulator run
-    // 53141238925, camera 3400/1600). Sim heights do not exist
-    // yet; when real building heights land, this factor is the
-    // single knob to revisit.
-    raw_height *= 2.2f;
+    // Skewed height distribution (diagnosis 2027-01-01, host
+    // stats at 12k: old formula median 57.6 m, mean 74 m --
+    // the whole city was a uniformly tall slab; at 33 deg
+    // camera elevation a 100 m building occludes ~7 rows
+    // behind it, so only roofs read and the skyline never
+    // silhouetted). Real cities are mostly low with rare
+    // towers: u^3 skew + cubic centre falloff keeps suburbs
+    // 2-6 floors, downtown towers stay tall. Presentation
+    // only; sim heights do not exist yet.
+    const float shape = u * u * u;
+    const float base = 6.0f + shape * 70.0f;  // 6..76 m
+    const float fall = 0.10f + 0.90f * centre * centre * centre;
+    float raw_height = base * fall;
+    if (centre > 0.8f)  // downtown towers, rare and tall
+      raw_height += (centre - 0.8f) * 900.0f * u2 * u2;
+    raw_height *= 1.6f;  // presentation exaggeration
+    if (raw_height > 380.0f) raw_height = 380.0f;
     const uint32_t floors = raw_height < 6.4f
         ? 2u
         : static_cast<uint32_t>(raw_height / 3.2f + 0.5f);
