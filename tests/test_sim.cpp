@@ -3271,8 +3271,10 @@ int main() {
                                      0, 10, 1, 64, 0));
     assert(!sim::make_player_command(PlayerTool::kBuildHomes,
                                      0, 10, 1, 3, -1));
-    assert(!sim::make_player_command(PlayerTool::kDemolishHomes,
-                                     0, 10, 1, 3, 3));
+    auto demo_cell_cmd = sim::make_player_command(
+        PlayerTool::kDemolishHomes, 0, 10, 1, 3, 3);
+    assert(demo_cell_cmd && demo_cell_cmd->amount == -10 &&
+           demo_cell_cmd->cell_x == 3);
     assert(!sim::make_player_command(PlayerTool::kZoneCivic,
                                      0, 10, 1, 3, 3));
     assert(!sim::make_player_command(PlayerTool::kSetIncomeTax,
@@ -3487,8 +3489,23 @@ int main() {
     plain.tick();
     assert(plain.queued_units() == 100);
     assert(plain.placement().district_count() == 0);
+    // Demolish-at-cell frees the occupied cell; a placed
+    // demolition on a free cell fails closed (no change).
+    sim::Command demo_free{7202, sim::CommandType::kBuildHomes,
+                           -50, 0, 9, 9};
+    placed.enqueue(demo_free);
+    placed.tick();
+    assert(placed.homes() == 100);
+    assert(placed.placement().occupied(0, 3, 4));
+    sim::Command demo_cell{7203, sim::CommandType::kBuildHomes,
+                           -100, 0, 3, 4};
+    placed.enqueue(demo_cell);
+    placed.tick();
+    assert(placed.homes() == 0);
+    assert(!placed.placement().occupied(0, 3, 4));
+    assert(placed.placement().total_occupied() == 0);
     std::printf("placement wiring ok reserved->occupied "
-                "cancel-frees fail-closed\n");
+                "cancel/demolish-frees fail-closed\n");
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

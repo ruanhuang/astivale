@@ -92,6 +92,15 @@ sleep 15
 PID="$("$ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r')"
 "$ADB" exec-out screencap -p > "$OUT/screenshot.png" || true
 "$ADB" logcat -d > "$OUT/logcat.txt" || true
+# Streak isolation: ground-only third launch. Streaks in
+# screenshot-ground.png => ground/shader; absent =>
+# instances. Evidence only, compared next session.
+"$ADB" shell am force-stop "$PKG" || true
+sleep 2
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 1 | tee "$OUT/launch3.log"
+sleep 10
+"$ADB" exec-out screencap -p > "$OUT/screenshot-ground.png" || true
+"$ADB" logcat -d > "$OUT/logcat-ground.txt" || true
 ls -l "$OUT"
 
 FAIL=0
@@ -120,10 +129,16 @@ grep -q "astivale district info district=" "$OUT/logcat.txt" \
   || { echo "FAIL district pick not logged"; FAIL=1; }
 grep -q "astivale tool applied count=1" "$OUT/logcat.txt" \
   || { echo "FAIL scripted player tool never applied"; FAIL=1; }
+grep -qE "astivale placement scene instances=[1-9]" "$OUT/logcat.txt" \
+  || { echo "FAIL placed cell never reached renderer scene"; FAIL=1; }
 grep -q "astivale objective 1:" "$OUT/logcat.txt" \
   || { echo "FAIL objective line never logged"; FAIL=1; }
 grep -qE "astivale district info district=0 len=[1-9]" "$OUT/logcat.txt" \
   || { echo "FAIL district info empty at cam intent"; FAIL=1; }
+grep -q "astivale debug draw mode=1" "$OUT/logcat-ground.txt" \
+  || { echo "FAIL ground-only debug launch not logged"; FAIL=1; }
+[ -s "$OUT/screenshot-ground.png" ] \
+  || { echo "FAIL ground screenshot empty"; FAIL=1; }
 if grep -E "FATAL EXCEPTION|ANR in $PKG|Process: $PKG, PID" \
      "$OUT/logcat.txt" >/dev/null; then
   echo "FAIL crash/ANR markers in logcat"; FAIL=1

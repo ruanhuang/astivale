@@ -3,9 +3,13 @@
 Status: slices 1+2a+2b-i CI-verified (9ed510a, a1d938e,
 018c7bb). Slice 2b-ii snapshot v17 + slice 3a tool cell
 pushed faca071 2027-01-02, CI pending at write time.
-Slice 3b shell tap-to-place (queue/JNI/Kotlin cell,
-intent cell_x/cell_z smoke) + slice 4 placement
-projection core written locally, unverified until CI.
+Slice 3b + slice 4/4b pushed 9f102a5 2027-01-02, CI
+pending at write time. Slice 4c renderer wiring
+(placement overlay into instance buffer, refresh on
+grid-hash change, smoke asserts placement scene log)
++ demolish-at-cell (tool cell on demolish, occupied
+cell frees on actual demolition, free cell fails
+closed) written locally, unverified until CI.
 Slice 2b-i wiring: Command
 cell_x/cell_z, reserve at enqueue / occupied on finish /
 release on cancel, fail-closed occupied+invalid cells,

@@ -7,6 +7,8 @@
 #include <memory>
 
 #include "astivale/render/camera.hpp"
+#include "astivale/render/scene.hpp"
+#include <vector>
 
 struct ANativeWindow;
 
@@ -41,6 +43,23 @@ class VulkanRenderer {
   // caller (JNI shell) owns gesture state.
   bool draw_frame(float time_sec, const Camera* player_cam = nullptr);
   void mark_resize() { resize_pending_ = true; }
+  // ADR 0021 slice 4c: placement instances overlay the
+  // decorative city tail (same instance budget, ground slot
+  // untouched). Called on the render/sim thread when the
+  // placement grid changes; applied before the next frame,
+  // and re-applied on re-init after window loss.
+  void set_placement_instances(std::vector<Instance> v) {
+    placement_ = std::move(v);
+    placement_dirty_ = true;
+  }
+  size_t placement_instance_count() const {
+    return placement_.size();
+  }
+  // Streak isolation: 0 normal, 1 ground only,
+  // 2 instances only. Presentation debug, never sim.
+  void set_debug_draw_mode(int mode) {
+    debug_draw_mode_ = mode < 0 || mode > 2 ? 0 : mode;
+  }
   bool ready() const { return ready_; }
   FrameStats frame_stats() const;
 
@@ -49,6 +68,9 @@ class VulkanRenderer {
   std::unique_ptr<Impl> impl_;
   bool ready_ = false;
   bool resize_pending_ = false;
+  std::vector<Instance> placement_;
+  bool placement_dirty_ = false;
+  int debug_draw_mode_ = 0;
 };
 
 }  // namespace astivale::render

@@ -234,6 +234,19 @@ void Sim::tick() {
             districts_.append_row(c.district);
           break;
         }
+        // Demolish-at-cell (ADR 0021): a placed demolition
+        // must name an occupied cell, else fail closed with
+        // no capacity change and no salvage. The cell frees
+        // only when units actually demolished (below).
+        const bool demolish_cell =
+            c.cell_x >= 0 || c.cell_z >= 0;
+        if (demolish_cell &&
+            !placement_.occupied(c.district, c.cell_x,
+                                 c.cell_z)) {
+          last_construction_ = {c.type, c.district, c.amount,
+                                0, 0, 0, 0};
+          break;
+        }
         size_t idx = districts_.find(c.district);
         if (idx == districts_.size()) {
           if (effective <= 0) break;
@@ -273,6 +286,8 @@ void Sim::tick() {
           treasury_ = balance > kMaxBalance
                           ? kMaxBalance
                           : static_cast<int64_t>(balance);
+          if (demolish_cell && demolished > 0)
+            placement_.clear(c.district, c.cell_x, c.cell_z);
           last_construction_ = {c.type, c.district, c.amount,
                                 -demolished, 0, refund};
         }

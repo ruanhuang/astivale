@@ -48,17 +48,16 @@ inline std::optional<Command> make_player_command(
     PlayerTool tool, int32_t district, int64_t amount,
     uint64_t tick, int32_t cell_x = -1, int32_t cell_z = -1) {
   if (district < 0) return std::nullopt;
-  // ADR 0021 slice 3a: a tapped placement cell rides only
-  // on positive build tools; every other tool with a cell
-  // fails closed (demolish-at-cell is a later slice, the
-  // sim does not free occupied cells yet).
+  // ADR 0021 slice 3a + demolish-at-cell: a tapped cell
+  // rides only on build/demolish tools; every other tool
+  // with a cell fails closed.
   const bool unplaced = cell_x == -1 && cell_z == -1;
   const bool placed = cell_x >= 0 && cell_x < 64 &&
                       cell_z >= 0 && cell_z < 64;
   if (!unplaced && !placed) return std::nullopt;
   const bool build_tool =
       static_cast<uint32_t>(tool) >= 1 &&
-      static_cast<uint32_t>(tool) <= 12;
+      static_cast<uint32_t>(tool) <= 14;
   if (placed && !build_tool) return std::nullopt;
   auto build = [&](CommandType type) -> std::optional<Command> {
     if (amount <= 0 || amount > kMaxToolUnits)

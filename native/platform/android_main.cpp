@@ -17,6 +17,7 @@
 
 #include "astivale/render/camera.hpp"
 #include "astivale/render/p3_config.hpp"
+#include "astivale/render/scene.hpp"
 #include "astivale/render/vulkan_renderer.hpp"
 #include "astivale/save/sqlite_store.hpp"
 #include "astivale/sim/game_clock.hpp"
@@ -34,6 +35,7 @@ namespace {
 
 // Set from Kotlin (intent extra) before the window exists; snapped to
 // the P3 measurement points. Atomic: JNI thread vs render thread.
+std::atomic<int> g_debug_draw_mode{0};
 std::atomic<uint32_t> g_instance_count{
     astivale::render::kP3DefaultInstances};
 // Live renderer for the JNI stats overlay; set/cleared by android_main.
@@ -433,6 +435,26 @@ extern "C" void android_main(struct android_app* app) {
   publish_district_info(sim);
 
   Shell shell;
+  // ADR 0021 slice 4c: publish placement instances whenever
+  // the grid hash changes (reserve/complete/cancel), capped
+  // at 1024 [GT] inside the decorative instance budget.
+  uint64_t placement_hash_seen = ~0ull;
+  auto publish_placement = [&]() {
+    const uint64_t h = sim.placement().hash();
+    if (h == placement_hash_seen) return;
+    placement_hash_seen = h;
+    auto inst = astivale::render::make_placement_scene(
+        sim.placement(), 1024);
+    LOGI("astivale placement scene instances=%zu "
+         "occupied=%lld reserved=%lld",
+         inst.size(),
+         static_cast<long long>(
+             sim.placement().total_occupied()),
+         static_cast<long long>(
+             sim.placement().total_reserved()));
+    shell.renderer.set_placement_instances(std::move(inst));
+  };
+  publish_placement();
   g_renderer.store(&shell.renderer);
   app->userData = &shell;
   app->onAppCmd = on_app_cmd;
@@ -470,6 +492,7 @@ extern "C" void android_main(struct android_app* app) {
                static_cast<long long>(sim.tick_count() + 1));
         }
         for (int64_t i = 0; i < ticks; ++i) sim.tick();
+        publish_placement();
         ticks_since_save += ticks;
         ticks_since_log += ticks;
         g_live_tick.store(
@@ -526,6 +549,8 @@ extern "C" void android_main(struct android_app* app) {
           }
         }
       }
+      shell.renderer.set_debug_draw_mode(
+          g_debug_draw_mode.load());
       float t = std::chrono::duration<float>(
                     std::chrono::steady_clock::now() - shell.start)
                     .count();
@@ -621,6 +646,14 @@ Java_com_astivale_citybuilder_MainActivity_nativeSetSpeed(
           : 1u;
   g_speed.store(snapped);
   LOGI("astivale speed requested=%d snapped=%u", speed, snapped);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeSetDebugDraw(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint mode) {
+  const int snapped = mode == 1 || mode == 2 ? mode : 0;
+  g_debug_draw_mode.store(snapped);
+  LOGI("astivale debug draw mode=%d", snapped);
 }
 
 extern "C" JNIEXPORT void JNICALL

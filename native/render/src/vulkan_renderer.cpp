@@ -158,6 +158,8 @@ struct VulkanRenderer::Impl {
   VkDeviceMemory index_mem = VK_NULL_HANDLE;
   VkBuffer instance_buf = VK_NULL_HANDLE;
   VkDeviceMemory instance_mem = VK_NULL_HANDLE;
+  void* instance_ptr = nullptr;  // persistently mapped (4c)
+  std::vector<Instance> base_scene;  // decorative, no ground
   VkCommandPool cmd_pool = VK_NULL_HANDLE;
   VkCommandBuffer cmd[kFrames]{};
   VkSemaphore img_avail[kFrames]{};
@@ -674,19 +676,28 @@ bool VulkanRenderer::init(ANativeWindow* window, uint32_t instance_count) {
                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT, m.index_buf,
                        m.index_mem))
     return false;
-  std::vector<Instance> scene = make_city_scene(m.instance_count, 42);
+  m.base_scene = make_city_scene(m.instance_count, 42);
+  std::vector<Instance> scene =
+      overlay_placement(m.base_scene, placement_);
   // Ground slab appended as one extra instance (drawn first).
   Instance ground{};
   ground.pos[0] = -1425.0f; ground.pos[1] = -1.0f; ground.pos[2] = -1425.0f;
   ground.scale[0] = 2850.0f; ground.scale[1] = 1.0f; ground.scale[2] = 2850.0f;
   ground.seed = 7;
   scene.push_back(ground);
-  LOGI("scene checksum=%016llx",
-       static_cast<unsigned long long>(scene_checksum(scene)));
-  if (!m.upload_buffer(scene.data(), scene.size() * sizeof(Instance),
-                       VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, m.instance_buf,
-                       m.instance_mem))
+  LOGI("scene checksum=%016llx placement=%zu",
+       static_cast<unsigned long long>(scene_checksum(scene)),
+       placement_.size());
+  // Persistently mapped so slice 4c placement updates rewrite
+  // the decorative part in place (host-coherent memory).
+  if (!m.make_buffer(scene.size() * sizeof(Instance),
+                     VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                     m.instance_buf, m.instance_mem,
+                     &m.instance_ptr))
     return false;
+  std::memcpy(m.instance_ptr, scene.data(),
+              scene.size() * sizeof(Instance));
+  placement_dirty_ = false;
 
   VkCommandPoolCreateInfo cpi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
   cpi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -728,6 +739,19 @@ bool VulkanRenderer::draw_frame(float time_sec,
   m.have_last = true;
   if (++m.frame_total % 60 == 0) m.log_stats();
 
+  if (placement_dirty_ && m.instance_ptr != nullptr) {
+    // Rare (player placement / construction completion):
+    // wait idle, rewrite decorative instances with the
+    // placement overlay, ground slot at the tail untouched.
+    placement_dirty_ = false;
+    vkDeviceWaitIdle(m.device);
+    std::vector<Instance> scene =
+        overlay_placement(m.base_scene, placement_);
+    std::memcpy(m.instance_ptr, scene.data(),
+                scene.size() * sizeof(Instance));
+    LOGI("placement scene applied instances=%zu",
+         placement_.size());
+  }
   if (resize_pending_) {
     resize_pending_ = false;
     vkDeviceWaitIdle(m.device);
@@ -791,8 +815,10 @@ bool VulkanRenderer::draw_frame(float time_sec,
   VkDeviceSize offs[2] = {0, 0};
   vkCmdBindVertexBuffers(cmd, 0, 2, bufs, offs);
   vkCmdBindIndexBuffer(cmd, m.index_buf, 0, VK_INDEX_TYPE_UINT16);
-  vkCmdDrawIndexed(cmd, 36, 1, 0, 0, m.instance_count);  // ground
-  vkCmdDrawIndexed(cmd, 36, m.instance_count, 0, 0, 0);
+  if (debug_draw_mode_ != 2)
+    vkCmdDrawIndexed(cmd, 36, 1, 0, 0, m.instance_count);
+  if (debug_draw_mode_ != 1)
+    vkCmdDrawIndexed(cmd, 36, m.instance_count, 0, 0, 0);
   vkCmdEndRenderPass(cmd);
   vkEndCommandBuffer(cmd);
 
@@ -848,6 +874,9 @@ void VulkanRenderer::shutdown() {
   };
   drop(m.vertex_buf, m.vertex_mem);
   drop(m.index_buf, m.index_mem);
+  if (m.instance_ptr != nullptr && m.device)
+    vkUnmapMemory(m.device, m.instance_mem);
+  m.instance_ptr = nullptr;
   drop(m.instance_buf, m.instance_mem);
   if (m.desc_pool) vkDestroyDescriptorPool(m.device, m.desc_pool, nullptr);
   if (m.pipeline) vkDestroyPipeline(m.device, m.pipeline, nullptr);

@@ -31,6 +31,7 @@ class MainActivity : GameActivity() {
     private external fun nativeGetStats(): String
     private external fun nativePlayerTool(tool: Int, district: Int, amount: Long, cellX: Int, cellZ: Int): Boolean
     private external fun nativeSetSpeed(speed: Int)
+    private external fun nativeSetDebugDraw(mode: Int)
     private external fun nativeSetThermalSevere(severe: Boolean)
     private external fun nativeCameraGesture(kind: Int, a: Float, b: Float): Boolean
     private external fun nativePickDistrict(ndcX: Float, ndcY: Float, aspect: Float): Int
@@ -189,6 +190,8 @@ class MainActivity : GameActivity() {
         if (loadError == null) try {
             val speed = intent?.getIntExtra("speed", 1) ?: 1
             nativeSetSpeed(speed)
+            nativeSetDebugDraw(
+                intent?.getIntExtra("debug_draw", 0) ?: 0)
             // Fresh launch only: recreate() must not re-apply
             // the scripted tool from the original intent.
             val tool = if (savedInstanceState == null)
@@ -459,7 +462,7 @@ class MainActivity : GameActivity() {
                         val ndcX = event.x / w * 2f - 1f
                         val ndcY = event.y / h * 2f - 1f
                         val entry = palette[paletteIndex]
-                        if (entry.tool in 1..12) {
+                        if (entry.tool in 1..14) {
                             // ADR 0021 slice 3b: tap places the
                             // selected build tool at the tapped
                             // cell; palette Apply stays
