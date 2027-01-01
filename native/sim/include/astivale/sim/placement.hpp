@@ -474,16 +474,20 @@ inline bool placed_building_valid(const PlacedBuilding& b,
 // kind desc so selection is device-independent), at most
 // `units` entries (one unit per placed row). Hostile
 // use/units/district -> empty, never a partial guess.
-inline std::vector<size_t> select_abandonment(
+inline std::vector<size_t> select_abandonment_impl(
     const std::vector<PlacedBuilding>& registry,
-    int64_t district, int64_t use, int64_t units) {
+    int64_t district, int64_t use, int64_t kind,
+    int64_t units) {
   std::vector<size_t> out;
-  if (district < 0 || use < 0 || use > 2 || units <= 0)
-    return out;
+  if (district < 0 || units <= 0) return out;
+  if (kind < 0 && (use < 0 || use > 2)) return out;
+  if (kind > 11) return out;
   for (size_t i = 0; i < registry.size(); ++i) {
     const PlacedBuilding& b = registry[i];
-    if (b.auto_built && b.district == district &&
-        zoning_use_of_kind(b.kind) == use &&
+    const bool match =
+        kind >= 0 ? b.kind == kind
+                  : zoning_use_of_kind(b.kind) == use;
+    if (b.auto_built && b.district == district && match &&
         placed_building_valid(b, district + 1))
       out.push_back(i);
   }
@@ -499,6 +503,21 @@ inline std::vector<size_t> select_abandonment(
   if (static_cast<int64_t>(out.size()) > units)
     out.resize(static_cast<size_t>(units));
   return out;
+}
+
+inline std::vector<size_t> select_abandonment(
+    const std::vector<PlacedBuilding>& registry,
+    int64_t district, int64_t use, int64_t units) {
+  return select_abandonment_impl(registry, district, use,
+                                 -1, units);
+}
+// Kind-exact variant (slice 4c civic removal splits by
+// service, so freed rects must match the removed kind).
+inline std::vector<size_t> select_abandonment_kind(
+    const std::vector<PlacedBuilding>& registry,
+    int64_t district, int64_t kind, int64_t units) {
+  return select_abandonment_impl(registry, district, -1,
+                                 kind, units);
 }
 
 inline constexpr int64_t kMaxPlacedBuildings = 262144;
@@ -571,6 +590,24 @@ inline uint64_t placed_registry_hash(
     mix(b.auto_built ? 1 : 0);
   }
   return h;
+}
+
+// Order-independent registry hash for Sim/snapshot state:
+// insertion (completion) order in memory vs canonical
+// order on disk must hash identically.
+inline uint64_t placed_registry_hash_canonical(
+    const std::vector<PlacedBuilding>& registry) {
+  std::vector<PlacedBuilding> sorted = registry;
+  std::sort(sorted.begin(), sorted.end(),
+            [](const PlacedBuilding& a,
+               const PlacedBuilding& b) {
+              if (a.district != b.district)
+                return a.district < b.district;
+              if (a.cell_z != b.cell_z)
+                return a.cell_z < b.cell_z;
+              return a.cell_x < b.cell_x;
+            });
+  return placed_registry_hash(sorted);
 }
 
 inline std::vector<uint8_t> encode_placed_registry(

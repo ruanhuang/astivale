@@ -303,10 +303,22 @@ void Sim::tick() {
           treasury_ = balance > kMaxBalance
                           ? kMaxBalance
                           : static_cast<int64_t>(balance);
-          if (demolish_cell && demolished > 0 && dfp)
+          if (demolish_cell && demolished > 0 && dfp) {
             placement_.clear_rect(c.district, c.cell_x,
                                   c.cell_z, dfp->width,
                                   dfp->depth);
+            // Registry entry at this anchor is gone with
+            // the building (ADR 0022 slice 4b-ii).
+            registry_.erase(
+                std::remove_if(
+                    registry_.begin(), registry_.end(),
+                    [&](const PlacedBuilding& b) {
+                      return b.district == c.district &&
+                             b.cell_x == c.cell_x &&
+                             b.cell_z == c.cell_z;
+                    }),
+                registry_.end());
+          }
           last_construction_ = {c.type, c.district, c.amount,
                                 -demolished, 0, refund};
         }
@@ -349,10 +361,27 @@ void Sim::tick() {
              adv.completions) {
           if (done.finished && done.cell_x >= 0) {
             const auto fp = footprint_for_kind(done.kind);
-            if (fp)
-              placement_.complete_rect(done.district,
-                                       done.cell_x, done.cell_z,
-                                       fp->width, fp->depth);
+            if (fp &&
+                placement_.complete_rect(done.district,
+                                         done.cell_x, done.cell_z,
+                                         fp->width, fp->depth)) {
+              // Record ownership for dezone abandonment
+              // (ADR 0022 slice 4b-ii); replace any stale
+              // entry at the anchor defensively.
+              registry_.erase(
+                  std::remove_if(
+                      registry_.begin(), registry_.end(),
+                      [&](const PlacedBuilding& b) {
+                        return b.district == done.district &&
+                               b.cell_x == done.cell_x &&
+                               b.cell_z == done.cell_z;
+                      }),
+                  registry_.end());
+              registry_.push_back({done.district, done.kind,
+                                   done.cell_x, done.cell_z,
+                                   static_cast<int64_t>(tick_),
+                                   done.auto_built});
+            }
           }
           if (done.units <= 0) continue;
           size_t idx = districts_.find(
@@ -670,6 +699,7 @@ void Sim::tick() {
               zoning_abandon_month(ceilings, built);
           if (ab.applied) {
             int64_t refund = 0;
+            int64_t civic_remove[7] = {};
             if (ab.abandoned[0] > 0) {
               districts_.homes[row] -= ab.abandoned[0];
               refund += salvage_refund(0, ab.abandoned[0]);
@@ -712,6 +742,32 @@ void Sim::tick() {
                 }
               built[2] -= ab.abandoned[2];
             }
+            if (ab.abandoned[2] > 0 && civic_built > 0) {
+              // Recompute the split for rect freeing below
+              // (same proportional rule as capacity removal).
+              int64_t assigned = 0;
+              const int64_t caps0[7] = {
+                  built_svc.food_capacity,
+                  built_svc.health_capacity,
+                  built_svc.education_capacity,
+                  built_svc.leisure_capacity,
+                  built_svc.safety_capacity,
+                  built_svc.transport_capacity,
+                  built_svc.green_capacity};
+              for (int svc = 0; svc < 7; ++svc) {
+                civic_remove[svc] = static_cast<int64_t>(
+                    static_cast<__int128>(ab.abandoned[2]) *
+                    caps0[svc] / civic_built);
+                assigned += civic_remove[svc];
+              }
+              for (int svc = 0;
+                   assigned < ab.abandoned[2] && svc < 7;
+                   ++svc)
+                if (civic_remove[svc] < caps0[svc]) {
+                  ++civic_remove[svc];
+                  ++assigned;
+                }
+            }
             const int64_t units = ab.abandoned[0] +
                                   ab.abandoned[1] +
                                   ab.abandoned[2];
@@ -723,6 +779,44 @@ void Sim::tick() {
                               : static_cast<int64_t>(bal);
               last_abandonment_.units += units;
               last_abandonment_.refund += refund;
+            }
+            // Slice 4c: free the newest auto-built rects
+            // matching this month's abandoned units (civic
+            // by exact service kind). Player entries are
+            // never selected; unplaced abandonment simply
+            // has no rect to free.
+            {
+              std::vector<PlacedBuilding> freeing;
+              auto collect = [&](std::vector<size_t> idx) {
+                for (size_t i : idx)
+                  freeing.push_back(registry_[i]);
+              };
+              collect(select_abandonment(registry_, d, 0,
+                                         ab.abandoned[0]));
+              collect(select_abandonment(registry_, d, 1,
+                                         ab.abandoned[1]));
+              for (int svc = 0; svc < 7; ++svc)
+                collect(select_abandonment_kind(
+                    registry_, d, 2 + svc,
+                    civic_remove[svc]));
+              for (const PlacedBuilding& b : freeing) {
+                const auto fp = footprint_for_kind(
+                    static_cast<int>(b.kind));
+                if (!fp ||
+                    !placement_.clear_rect(
+                        b.district, b.cell_x, b.cell_z,
+                        fp->width, fp->depth))
+                  continue;
+                registry_.erase(
+                    std::remove_if(
+                        registry_.begin(), registry_.end(),
+                        [&](const PlacedBuilding& e) {
+                          return e.district == b.district &&
+                                 e.cell_x == b.cell_x &&
+                                 e.cell_z == b.cell_z;
+                        }),
+                    registry_.end());
+              }
             }
           }
           const ZoningMonth dev = zoning_develop_month(
@@ -779,7 +873,8 @@ void Sim::tick() {
                 }
                 if (construction_.enqueue(
                         d, kind, 1, anchor->local_x,
-                        anchor->local_z) == 0) {
+                        anchor->local_z,
+                        /*auto_built=*/true) == 0) {
                   placement_.release_rect(
                       d, anchor->local_x, anchor->local_z,
                       fp->width, fp->depth);
@@ -906,6 +1001,9 @@ uint64_t Sim::state_hash() const {
   h = core::hash_mix(h, placement_.hash());
   h = core::hash_mix(
       h, static_cast<uint64_t>(placement_.district_count()));
+  // ADR 0022 slice 4b-ii: placed-building registry.
+  h = core::hash_mix(
+      h, placed_registry_hash_canonical(registry_));
   return h;
 }
 

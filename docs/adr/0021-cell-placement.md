@@ -86,3 +86,14 @@ preview (they need an occupied rect, checked in Sim).
 Zoning auto-builder is ADR 0022 (development claims real
 cells, manual placement keeps priority via the grid).
 Final-only unchanged: no intermediate APK to Nam.
+
+Preview ghost core (local 2027-01-02, unverified until
+CI): render::make_preview_scene projects the tapped
+footprint rect as 2-floor instances (above 1-floor queued
+ghosts), amber seed when can_place_tool, red seed
+0xfffffffe when blocked, clipped at the district edge,
+empty for unknown tool/district. Shell wiring queued:
+JNI tap state -> sim loop rebuilds preview on change ->
+renderer merges preview after placement instances ->
+Kotlin sets it on tap pick and clears on commit/tool
+change. Advisory only, Sim stays the authority.

@@ -3621,6 +3621,7 @@ int main() {
       if (r.cell_x >= 0) {
         ++placed_rows;
         assert(r.units_total == 1);
+        assert(r.auto_built);  // zoning claim ownership
         assert(r.kind >= 0 && r.kind < 9);
         kind_seen[r.kind] = true;
         const auto fp = sim::footprint_for_kind(r.kind);
@@ -3667,6 +3668,8 @@ int main() {
     assert(sim::decode_snapshot(bytes.data(), bytes.size(),
                                 &back));
     assert(back.state_hash == zc.state_hash());
+    for (const auto& r : back.construction.rows)
+      if (r.cell_x >= 0) assert(r.auto_built);
     // Full grid: development still enqueues, all unplaced.
     sim::PlacementGrid full_grid(1);
     for (int64_t gz = 0; gz < 64; gz += 8)
@@ -3868,6 +3871,38 @@ int main() {
     assert(!sim::registry_consistent(wrong, g));
     std::printf("registry cross-check ok overlap/free "
                 "fail-closed\n");
+  }
+  // ADR 0022 slice 4c: dezone abandonment frees newest
+  // auto-built rects only; the player building and its
+  // registry entry survive, capacity still shrinks.
+  {
+    sim::PlacementGrid grid(1);
+    std::vector<sim::PlacedBuilding> reg;
+    for (int64_t i = 0; i < 5; ++i) {
+      assert(grid.place(0, 10 + i, 10));
+      reg.push_back({0, 0, 10 + i, 10, 100 + i, true});
+    }
+    assert(grid.place(0, 20, 10));
+    reg.push_back({0, 0, 20, 10, 999, false});  // player
+    sim::DistrictTable dt;
+    dt.append_row(0);
+    dt.homes[0] = 100;
+    sim::ZoningTable zt;
+    zt.rows.push_back({0, {0, 0, 0}});  // fully dezoned
+    sim::Sim dz = sim::Sim::restore(
+        7, 0, sim::CohortTable{}, dt, 500000, 100, 1000,
+        sim::ConstructionQueue{}, zt, grid, reg);
+    assert(dz.placed_registry().size() == 6);
+    for (int i = 0; i < 3600; ++i) dz.tick();  // month 1
+    // Excess 100, abandon 50 permille = 5 units: all five
+    // auto rects freed, player rect/entry untouched.
+    assert(dz.homes() == 95);
+    assert(dz.placed_registry().size() == 1 &&
+           !dz.placed_registry()[0].auto_built);
+    assert(dz.placement().occupied(0, 20, 10));
+    assert(dz.placement().total_occupied() == 1);
+    std::printf("dezone frees auto rects ok player "
+                "survives\n");
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;

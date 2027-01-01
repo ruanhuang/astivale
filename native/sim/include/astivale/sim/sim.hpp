@@ -88,7 +88,8 @@ class Sim {
                      int64_t property_tax_milli_per_home = 1000,
                      ConstructionQueue construction = {},
                      ZoningTable zoning = {},
-                     PlacementGrid placement = PlacementGrid(0)) {
+                     PlacementGrid placement = PlacementGrid(0),
+                     std::vector<PlacedBuilding> registry = {}) {
     Sim sim(seed);
     sim.tick_ = tick;
     sim.cohorts_ = std::move(cohorts);
@@ -111,6 +112,10 @@ class Sim {
     if (zoning.invariants_hold())
       sim.zoning_ = std::move(zoning);
     sim.placement_ = std::move(placement);
+    // Fail closed: an inconsistent registry restores empty
+    // (hash check then rejects a corrupt snapshot load).
+    if (registry_consistent(registry, sim.placement_))
+      sim.registry_ = std::move(registry);
     return sim;
   }
   // Scalar restore: pre-v5 snapshot migration path only
@@ -192,6 +197,10 @@ class Sim {
   const ZoningTable& zoning() const { return zoning_; }
   // Cell placement markers (ADR 0021 slice 2b).
   const PlacementGrid& placement() const { return placement_; }
+  // Completed placed buildings (ADR 0022 slice 4b-ii).
+  const std::vector<PlacedBuilding>& placed_registry() const {
+    return registry_;
+  }
   int64_t employed() const {
     int64_t t = 0;
     for (int64_t v : cohorts_.employed) t += v;
@@ -250,6 +259,7 @@ class Sim {
   ConstructionQueue construction_;
   ZoningTable zoning_;
   PlacementGrid placement_{0};
+  std::vector<PlacedBuilding> registry_;
   // Grow the placement grid to cover a district id,
   // preserving existing words; false past the AVPL cap.
   bool ensure_placement(int64_t district) {

@@ -2,7 +2,9 @@
 
 Status: slices 1-3 CI-verified (slice 2/3 commit
 5d26963, run 53206283393 all success incl. emulator,
-loaded generation=3). Slice 4a registry core written
+loaded generation=3). Slice 4a registry core + 4b-i AVPB codec CI-verified
+(commit c68d98e). Slice 4b-ii (snapshot v18 + Sim
+registry wiring, AVCQ v3 auto_built) written locally
 2027-01-02, unverified until CI.
 Final-only unchanged: no intermediate APK to Nam.
 

@@ -303,6 +303,29 @@ int main() {
         return 77;
     std::printf("footprint ghost ok 2x2=4 amber\n");
   }
+  // Tap preview ghost: valid amber 2-floor, blocked red,
+  // edge-clipped, unknown tool/district empty.
+  {
+    astivale::sim::PlacementGrid g(1);
+    auto ok = make_preview_scene(g, 0, 10, 10, 3);  // 2x2
+    if (ok.size() != 4) return 80;
+    for (const auto& in : ok)
+      if (in.seed != 0xffffffffu || in.scale[1] != 6.4f)
+        return 81;
+    if (!g.place(0, 11, 11)) return 82;
+    auto blocked = make_preview_scene(g, 0, 10, 10, 3);
+    if (blocked.size() != 4) return 83;
+    for (const auto& in : blocked)
+      if (in.seed != 0xfffffffeu) return 84;
+    auto edge = make_preview_scene(g, 0, 63, 63, 3);
+    if (edge.size() != 1 || edge[0].seed != 0xfffffffeu)
+      return 85;
+    if (!make_preview_scene(g, 0, 0, 0, 99).empty())
+      return 86;
+    if (!make_preview_scene(g, 5, 0, 0, 1).empty())
+      return 87;
+    std::printf("preview ghost ok valid/blocked/edge\n");
+  }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),
               a.size() * sizeof(Instance));

@@ -214,6 +214,46 @@ inline std::vector<Instance> overlay_placement(
   return scene;
 }
 
+// Tap preview ghost (ADR 0021): footprint rect at the
+// tapped cell, 2 floors so it reads above queued ghosts
+// (1 floor). Valid placement = amber ghost seed; blocked
+// (occupied/reserved/edge) = red seed 0xfffffffe, cells
+// clipped to the district so the overhang is visible as
+// missing. Unknown tool / district -> empty (fail
+// closed). Presentation only, never mutates the grid.
+inline std::vector<Instance> make_preview_scene(
+    const sim::PlacementGrid& grid, int64_t district,
+    int64_t cell_x, int64_t cell_z, uint32_t tool_id) {
+  std::vector<Instance> out;
+  const auto fp = sim::footprint_for_tool_id(tool_id);
+  if (!fp || district < 0 ||
+      district >= grid.district_count())
+    return out;
+  const bool valid = sim::can_place_tool(
+      grid, district, cell_x, cell_z, tool_id);
+  const sim::GridCell cell = sim::spiral_cell(district);
+  const float ox = static_cast<float>(cell.x) * 512.0f - 256.0f;
+  const float oz = static_cast<float>(cell.y) * 512.0f - 256.0f;
+  for (int64_t dz = 0; dz < fp->depth; ++dz)
+    for (int64_t dx = 0; dx < fp->width; ++dx) {
+      const int64_t x = cell_x + dx, z = cell_z + dz;
+      if (x < 0 || z < 0 ||
+          x >= sim::kPlacementCellsPerSide ||
+          z >= sim::kPlacementCellsPerSide)
+        continue;
+      Instance in{};
+      in.pos[0] = ox + static_cast<float>(x) * 8.0f + 1.0f;
+      in.pos[1] = 0.0f;
+      in.pos[2] = oz + static_cast<float>(z) * 8.0f + 1.0f;
+      in.scale[0] = 6.0f;
+      in.scale[1] = 6.4f;
+      in.scale[2] = 6.0f;
+      in.seed = valid ? 0xffffffffu : 0xfffffffeu;
+      out.push_back(in);
+    }
+  return out;
+}
+
 inline uint64_t scene_checksum(const std::vector<Instance>& v) {
   uint64_t h = 1469598103934665603ull;
   for (const Instance& in : v) {

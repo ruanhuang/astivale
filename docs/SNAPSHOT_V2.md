@@ -214,3 +214,19 @@ under v17. AVCQ version is pinned by snapshot version
 (v17 -> v2, v11-v16 -> v1). Decode cross-checks that
 reserved cells are exactly the placed queue rows;
 inconsistent grids fail closed.
+
+## Addendum: snapshot v18
+
+v18 appends the AVPB v1 placed-building registry after
+AVPL and grows AVCQ to v3 (72 B rows carrying
+auto_built: zoning auto-builder ownership); registry +
+queue ownership enter the determinism hash (canonical
+registry order, so completion order in memory and sorted
+order on disk hash identically). v17 and older migrate
+an empty registry after verifying their own hash, then
+re-hash under v18. AVCQ version is pinned by snapshot
+version (v18 -> v3, v17 -> v2, v11-v16 -> v1). Decode
+cross-checks every registry rect is occupied and
+non-overlapping; inconsistent registries fail closed.
+Sim records an entry on placed construction completion
+(player or auto) and drops it on demolish-at-cell.

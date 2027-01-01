@@ -104,6 +104,14 @@ sleep 2
 sleep 10
 "$ADB" exec-out screencap -p > "$OUT/screenshot-steep.png" || true
 "$ADB" logcat -d > "$OUT/logcat-steep.txt" || true
+# Fourth launch: fixed-yaw attract framing (debug_draw 4)
+# for a reproducible streak screenshot at attract pitch.
+"$ADB" shell am force-stop "$PKG" || true
+sleep 2
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 4 | tee "$OUT/launch4.log"
+sleep 10
+"$ADB" exec-out screencap -p > "$OUT/screenshot-fixed.png" || true
+"$ADB" logcat -d > "$OUT/logcat-fixed.txt" || true
 ls -l "$OUT"
 
 FAIL=0
@@ -142,6 +150,10 @@ grep -q "astivale debug draw mode=3" "$OUT/logcat-steep.txt" \
   || { echo "FAIL steep-camera debug launch not logged"; FAIL=1; }
 [ -s "$OUT/screenshot-steep.png" ] \
   || { echo "FAIL steep screenshot empty"; FAIL=1; }
+grep -q "astivale debug draw mode=4" "$OUT/logcat-fixed.txt" \
+  || { echo "FAIL fixed-camera debug launch not logged"; FAIL=1; }
+[ -s "$OUT/screenshot-fixed.png" ] \
+  || { echo "FAIL fixed screenshot empty"; FAIL=1; }
 # Third launch must load the generation-2 save (regression:
 # read_generation chunk-count bug made it fall back).
 grep -q "astivale city=loaded generation=3 saved=1" "$OUT/logcat-steep.txt" \

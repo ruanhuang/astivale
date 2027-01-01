@@ -45,6 +45,9 @@ struct ConstructionRow {
   // unplaced (district-wide build); else both 0..63.
   int64_t cell_x = -1;
   int64_t cell_z = -1;
+  // ADR 0022 slice 4b-ii: true only for zoning auto-builder
+  // rows, so completion can record registry ownership.
+  bool auto_built = false;
 };
 struct ConstructionCompletion {
   uint64_t id = 0;
@@ -54,6 +57,7 @@ struct ConstructionCompletion {
   bool finished = false;
   int64_t cell_x = -1;
   int64_t cell_z = -1;
+  bool auto_built = false;
 };
 struct ConstructionCancel {
   bool applied = false;
@@ -106,7 +110,8 @@ struct ConstructionQueue {
   // input or broken queue); rejection mutates nothing.
   uint64_t enqueue(int64_t district, int kind,
                    int64_t units, int64_t cell_x = -1,
-                   int64_t cell_z = -1) {
+                   int64_t cell_z = -1,
+                   bool auto_built = false) {
     if (!invariants_hold()) return 0;
     if (district < 0 || kind < 0 || kind > 11 || units <= 0 ||
         units > kMaxQueuedUnits)
@@ -122,15 +127,18 @@ struct ConstructionQueue {
     r.units_total = units;
     r.cell_x = cell_x;
     r.cell_z = cell_z;
+    r.auto_built = auto_built;
     rows.push_back(r);
     return r.id;
   }
-  uint64_t state_hash() const { return hash_impl(true); }
+  uint64_t state_hash() const { return hash_impl(2); }
+  // Cell hash without auto_built (AVCQ v2 / snapshot v17).
+  uint64_t state_hash_v17() const { return hash_impl(1); }
   // Pre-cell hash (AVCQ v1 / snapshot <= v16 verification).
   uint64_t state_hash_pre_cell() const {
-    return hash_impl(false);
+    return hash_impl(0);
   }
-  uint64_t hash_impl(bool with_cell) const {
+  uint64_t hash_impl(int mode) const {
     uint64_t h = core::kHashSeed;
     h = core::hash_mix(h, next_id);
     for (const auto& r : rows) {
@@ -141,12 +149,14 @@ struct ConstructionQueue {
       h = core::hash_mix(h, static_cast<uint64_t>(r.units_done));
       h = core::hash_mix(
           h, static_cast<uint64_t>(r.milli_progress));
-      if (with_cell) {
+      if (mode >= 1) {
         h = core::hash_mix(
             h, static_cast<uint64_t>(r.cell_x));
         h = core::hash_mix(
             h, static_cast<uint64_t>(r.cell_z));
       }
+      if (mode >= 2)
+        h = core::hash_mix(h, r.auto_built ? 1 : 0);
     }
     return h;
   }
@@ -210,6 +220,7 @@ struct ConstructionQueue {
       c.finished = finished;
       c.cell_x = r.cell_x;
       c.cell_z = r.cell_z;
+      c.auto_built = r.auto_built;
       out.completions.push_back(c);
       out.units_completed += done_now;
       if (!c.finished) kept.push_back(r);

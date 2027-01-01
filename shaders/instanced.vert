@@ -23,6 +23,7 @@ vec3 palette(uint seed) {
     // identity. Seed 7 is reserved for the ground slab.
     if (seed == 7u) return vec3(0.22, 0.26, 0.24);  // dark ground: blocks pop
     if (seed == 0xffffffffu) return vec3(1.0, 0.72, 0.25);  // placement ghost
+    if (seed == 0xfffffffeu) return vec3(0.85, 0.2, 0.16);  // blocked preview
     uint h = seed * 2654435761u;
     vec3 facades[8] = vec3[8](
         vec3(0.82, 0.80, 0.76),  // warm white
