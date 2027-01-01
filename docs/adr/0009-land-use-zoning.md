@@ -1,6 +1,11 @@
 # ADR 0009: Land-use zoning (design)
 
-Status: design only 2027-01-01; no code yet. Picked over
+Status: slice 1 pure core written locally 2027-01-01
+(native/sim/include/astivale/sim/zoning.hpp; A/B 12 months
+utility 900 develops 5917/2957/1181 of 10000/5000/2000
+ceilings vs utility 100 develops 914/454/178; exact
+accounting, queued counts against gap, hostile fails
+closed). Slices 2-3 not started. Picked over
 construction workforce: zoning is the core city-builder
 verb the player reads (plan: readable causality), and the
 aggregate district table can carry it without per-building

@@ -79,9 +79,15 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
     const float fall = 0.10f + 0.90f * centre * centre * centre;
     float raw_height = base * fall;
     if (centre > 0.8f)  // downtown towers, rare and tall
-      raw_height += (centre - 0.8f) * 900.0f * u2 * u2;
+      raw_height += (centre - 0.8f) * 1800.0f * u2 * u2;
     raw_height *= 1.6f;  // presentation exaggeration
-    if (raw_height > 380.0f) raw_height = 380.0f;
+    // Skyline framing 3200/900 (run 53156494223) still read
+    // as a flat diamond: at ~16 deg each row occludes the
+    // next, so the silhouette is the far edge unless
+    // downtown towers clear the whole occluding slope.
+    // Taller cap + wider tower footprints (below) make
+    // downtown read as vertical bars, presentation only.
+    if (raw_height > 650.0f) raw_height = 650.0f;
     const uint32_t floors = raw_height < 6.4f
         ? 2u
         : static_cast<uint32_t>(raw_height / 3.2f + 0.5f);
@@ -92,6 +98,15 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
     in.scale[0] = 10.0f + static_cast<float>((h >> 8) % 6);
     in.scale[1] = static_cast<float>(floors) * 3.2f;
     in.scale[2] = 10.0f + static_cast<float>((h >> 16) % 6);
+    if (in.scale[1] > 150.0f) {
+      // Tower footprint widens with height (max 19 m, still
+      // inside the 22 m pitch) so towers are not 2 px flecks
+      // at orbit distance.
+      const float widen =
+          (in.scale[1] - 150.0f) / 500.0f * 6.0f;
+      in.scale[0] += widen > 6.0f ? 6.0f : widen;
+      in.scale[2] += widen > 6.0f ? 6.0f : widen;
+    }
     in.seed = h;
     out.push_back(in);
   }

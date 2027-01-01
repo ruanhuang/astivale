@@ -27,8 +27,9 @@ snapshot v11 with treasury + income/property-tax policy,
 construction costs with founding treasury, ADR 0007;
 service condition + maintenance, ADR 0006;
 construction queue wired into Sim with milli-progress
-pacing and snapshot v11 AVCQ persistence, ADR 0008
-slices 1-2); instanced-city
+pacing, snapshot v11 AVCQ persistence and cancel command,
+ADR 0008 slices 1-3; land-use zoning pure core + cost
+quote, ADR 0009 slice 1, docs/ZONING.md); instanced-city
 scene with avenue gaps, skewed floor-quantised heights,
 height tint and aerial fog). First on-device run (v0.0.1, Galaxy
 A32 SM-A325F/DS, Android 13) crashed on launch; v0.0.2 hardens

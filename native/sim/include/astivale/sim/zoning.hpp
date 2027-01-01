@@ -1,0 +1,123 @@
+#pragma once
+#include <array>
+#include <cstdint>
+
+namespace astivale::sim {
+
+// Land-use zoning pure core (ADR 0009 slice 1; no Sim state
+// yet). The player zones a per-district ceiling by use;
+// development each month closes a deterministic share of
+// the unbuilt zoned gap, scaled by district utility
+// (demand), so growth has a readable cause. Slice 2 wires
+// ceilings into Sim/snapshot and enqueues construction
+// rows (ADR 0008) for the developed units instead of
+// instant capacity; that is why already-queued units are
+// an input here: gap = ceiling - built - queued.
+// Built above the ceiling never shrinks here (dezone
+// abandonment is ADR 0009 slice 3). Hostile input fails
+// closed: applied=false and outputs echo the inputs.
+// All rates are hypotheses [GT] until playtest/benchmark.
+inline constexpr int kZoneUses = 3;
+enum ZoneUse : int {
+  kZoneResidential = 0,  // homes
+  kZoneCommercial = 1,   // jobs
+  kZoneCivic = 2,        // services
+};
+inline constexpr int64_t kMaxZonedUnits =
+    int64_t{4'000'000'000LL};
+// Share of the gap developed per month at full demand
+// (utility 1000 milli): 80 permille [GT]. At utility <= 0
+// there is no demand and nothing develops.
+inline constexpr int64_t kZoneDevelopPermille = 80;
+
+struct ZoningMonth {
+  bool applied = false;
+  std::array<int64_t, kZoneUses> developed{};
+  std::array<int64_t, kZoneUses> gap_after{};
+};
+
+inline bool zoning_inputs_valid(
+    const std::array<int64_t, kZoneUses>& ceilings,
+    const std::array<int64_t, kZoneUses>& built,
+    const std::array<int64_t, kZoneUses>& queued,
+    int64_t utility_milli) {
+  if (utility_milli < -1000 || utility_milli > 1000)
+    return false;
+  for (int u = 0; u < kZoneUses; ++u) {
+    if (ceilings[u] < 0 || ceilings[u] > kMaxZonedUnits ||
+        built[u] < 0 || built[u] > kMaxZonedUnits ||
+        queued[u] < 0 || queued[u] > kMaxZonedUnits)
+      return false;
+  }
+  return true;
+}
+
+// One month of development. Exact integer accounting:
+// developed[u] <= gap before, gap_after = gap before -
+// developed (floored at 0 when built+queued already meets
+// or exceeds the ceiling). A positive gap with positive
+// demand always develops at least 1 unit, so small zones
+// cannot stall forever on rounding.
+inline ZoningMonth zoning_develop_month(
+    const std::array<int64_t, kZoneUses>& ceilings,
+    const std::array<int64_t, kZoneUses>& built,
+    const std::array<int64_t, kZoneUses>& queued,
+    int64_t utility_milli) {
+  ZoningMonth out;
+  for (int u = 0; u < kZoneUses; ++u) {
+    int64_t gap = ceilings[u] - built[u] - queued[u];
+    out.gap_after[u] = gap > 0 ? gap : 0;
+  }
+  if (!zoning_inputs_valid(ceilings, built, queued,
+                           utility_milli))
+    return out;
+  out.applied = true;
+  if (utility_milli <= 0) return out;
+  for (int u = 0; u < kZoneUses; ++u) {
+    int64_t gap = out.gap_after[u];
+    if (gap <= 0) continue;
+    // gap <= 4e9, product <= 4e9*80*1000 = 3.2e14: int64-safe.
+    int64_t dev = gap * kZoneDevelopPermille *
+                  utility_milli / 1'000'000;
+    if (dev < 1) dev = 1;
+    if (dev > gap) dev = gap;
+    out.developed[u] = dev;
+    out.gap_after[u] = gap - dev;
+  }
+  return out;
+}
+
+// Zoning cost quote (ADR 0009 slice 2 preparatory, pure):
+// zoning one unit of ceiling costs treasury money, cheaper
+// than building it directly (budget.hpp construction
+// costs homes 4 / jobs 6 / services 2..12): residential 1,
+// commercial 1, civic 2 [GT]. Like construction_quote, an
+// unaffordable request zones only the affordable whole
+// units (exact spend, never into deficit) and reports
+// zoned vs requested so the shortfall is visible.
+struct ZoneQuote {
+  int64_t unit_cost = 0;
+  int64_t zoned = 0;  // whole units actually zoned
+  int64_t spent = 0;  // zoned * unit_cost, exact
+  bool fully_funded = false;
+};
+inline int64_t zone_unit_cost(int use) {
+  static constexpr int64_t kZoneCost[kZoneUses] = {1, 1, 2};
+  return use < 0 || use >= kZoneUses ? 0 : kZoneCost[use];
+}
+inline ZoneQuote zone_quote(int use, int64_t requested,
+                            int64_t treasury) {
+  ZoneQuote q;
+  if (use < 0 || use >= kZoneUses || requested <= 0 ||
+      requested > kMaxZonedUnits)
+    return q;
+  q.unit_cost = zone_unit_cost(use);
+  const int64_t funds = treasury > 0 ? treasury : 0;
+  const int64_t affordable = funds / q.unit_cost;
+  q.zoned = requested < affordable ? requested : affordable;
+  q.spent = q.zoned * q.unit_cost;
+  q.fully_funded = q.zoned == requested;
+  return q;
+}
+
+}  // namespace astivale::sim

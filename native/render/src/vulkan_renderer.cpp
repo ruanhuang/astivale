@@ -120,8 +120,12 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   // 16:9, a 360 m tower ~22% of frame height at centre
   // distance 3.3 km, foreground suburb (~10 m at ~1.9 km)
   // cannot occlude downtown. All instances still draw.
-  const float eye[3] = {std::sin(ang) * 3200.0f, 900.0f,
-                        std::cos(ang) * 3200.0f};
+  // 3200/900 skyline framing still read as a flat diamond
+  // (run 53156494223 screenshot): raise elevation to ~21 deg
+  // and rely on taller/wider downtown towers (scene.hpp)
+  // to silhouette above the occluding rows.
+  const float eye[3] = {std::sin(ang) * 2800.0f, 1100.0f,
+                        std::cos(ang) * 2800.0f};
   float fwd[3] = {-eye[0], -eye[1], -eye[2]};
   float fl = std::sqrt(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
   for (float& v : fwd) v /= fl;

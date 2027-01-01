@@ -7,6 +7,7 @@
 #include "astivale/sim/budget.hpp"
 #include "astivale/sim/condition.hpp"
 #include "astivale/sim/construction.hpp"
+#include "astivale/sim/zoning.hpp"
 #include "astivale/sim/snapshot.hpp"
 
 using namespace astivale;
@@ -1663,6 +1664,121 @@ int main() {
       }
     }
     std::printf("construction queue pacing ok\n");
+  }
+
+  {
+    // ADR 0009 slice 1: zoning pure core. A/B demand:
+    // high-utility district develops strictly faster than
+    // low-utility at equal zoning; exact accounting, never
+    // above ceiling, queued counts against the gap, built
+    // above ceiling never shrinks, hostile fails closed.
+    auto run_zone = [](int64_t utility) {
+      std::array<int64_t, 3> ceil{10000, 5000, 2000};
+      std::array<int64_t, 3> built{0, 0, 0};
+      std::array<int64_t, 3> queued{0, 0, 0};
+      int64_t total_dev = 0;
+      for (int m = 0; m < 12; ++m) {
+        auto z = sim::zoning_develop_month(ceil, built,
+                                           queued, utility);
+        assert(z.applied);
+        for (int u = 0; u < 3; ++u) {
+          assert(z.developed[u] >= 0);
+          built[u] += z.developed[u];
+          total_dev += z.developed[u];
+          assert(built[u] <= ceil[u]);
+          assert(z.gap_after[u] == ceil[u] - built[u]);
+        }
+      }
+      assert(total_dev == built[0] + built[1] + built[2]);
+      return built;
+    };
+    auto hi = run_zone(900);
+    auto lo = run_zone(100);
+    assert(hi[0] > lo[0] && hi[1] > lo[1] && hi[2] > lo[2]);
+    auto none = run_zone(0);
+    assert(none[0] == 0 && none[1] == 0 && none[2] == 0);
+    // Queued units already claim part of the gap.
+    auto zq = sim::zoning_develop_month(
+        {1000, 0, 0}, {0, 0, 0}, {1000, 0, 0}, 1000);
+    assert(zq.applied && zq.developed[0] == 0 &&
+           zq.gap_after[0] == 0);
+    // Built above ceiling: no shrink, no development.
+    auto zo = sim::zoning_develop_month(
+        {100, 0, 0}, {500, 0, 0}, {0, 0, 0}, 1000);
+    assert(zo.applied && zo.developed[0] == 0 &&
+           zo.gap_after[0] == 0);
+    // Small gap cannot stall on rounding.
+    auto zs = sim::zoning_develop_month(
+        {1, 0, 0}, {0, 0, 0}, {0, 0, 0}, 1);
+    assert(zs.applied && zs.developed[0] == 1 &&
+           zs.gap_after[0] == 0);
+    // Hostile input fails closed.
+    for (auto bad : {sim::zoning_develop_month(
+                         {-1, 0, 0}, {0, 0, 0}, {0, 0, 0}, 500),
+                     sim::zoning_develop_month(
+                         {100, 0, 0}, {0, 0, 0}, {0, 0, 0}, 1001),
+                     sim::zoning_develop_month(
+                         {100, 0, 0}, {0, -5, 0}, {0, 0, 0}, 500),
+                     sim::zoning_develop_month(
+                         {INT64_MAX, 0, 0}, {0, 0, 0},
+                         {0, 0, 0}, 500)}) {
+      assert(!bad.applied && bad.developed[0] == 0);
+    }
+    // Property: 200 deterministic random zonings, 24
+    // months each; built+queued never exceeds ceiling when
+    // it starts below it, developed sums exact.
+    {
+      uint64_t zs = 0x9e3779b97f4a7c15ULL;
+      auto znext = [&]() {
+        zs ^= zs << 13; zs ^= zs >> 7; zs ^= zs << 17;
+        return zs;
+      };
+      for (int trial = 0; trial < 200; ++trial) {
+        std::array<int64_t, 3> ceil, built, queued;
+        for (int u = 0; u < 3; ++u) {
+          ceil[u] = static_cast<int64_t>(znext() % 20000);
+          built[u] = ceil[u] == 0
+              ? 0
+              : static_cast<int64_t>(znext() %
+                                     (uint64_t)ceil[u]);
+          queued[u] = 0;
+        }
+        int64_t utility =
+            static_cast<int64_t>(znext() % 1001);
+        int64_t dev_sum = 0, start_sum = 0;
+        for (int u = 0; u < 3; ++u) start_sum += built[u];
+        for (int m = 0; m < 24; ++m) {
+          auto z = sim::zoning_develop_month(ceil, built,
+                                             queued, utility);
+          assert(z.applied);
+          for (int u = 0; u < 3; ++u) {
+            built[u] += z.developed[u];
+            dev_sum += z.developed[u];
+            assert(built[u] <= ceil[u]);
+            assert(z.gap_after[u] == ceil[u] - built[u]);
+          }
+        }
+        int64_t end_sum = built[0] + built[1] + built[2];
+        assert(end_sum - start_sum == dev_sum);
+      }
+    }
+    // Zone quote: cheaper than building, partial exact.
+    auto zquote = sim::zone_quote(sim::kZoneResidential,
+                                  1000, 100000);
+    assert(zquote.zoned == 1000 && zquote.spent == 1000 &&
+           zquote.fully_funded);
+    zquote = sim::zone_quote(sim::kZoneCivic, 1000, 500);
+    assert(zquote.zoned == 250 && zquote.spent == 500 &&
+           !zquote.fully_funded);
+    zquote = sim::zone_quote(9, 1000, 100000);
+    assert(zquote.zoned == 0 && zquote.spent == 0);
+    zquote = sim::zone_quote(sim::kZoneCommercial,
+                             INT64_MAX, 100000);
+    assert(zquote.zoned == 0 && zquote.spent == 0);
+    std::printf("zoning hi=%lld/%lld/%lld lo=%lld/%lld/%lld\n",
+                (long long)hi[0], (long long)hi[1],
+                (long long)hi[2], (long long)lo[0],
+                (long long)lo[1], (long long)lo[2]);
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;
