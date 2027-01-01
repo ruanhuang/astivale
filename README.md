@@ -8,14 +8,18 @@ fixed-point, command log per tick) and platform-independent.
 
 Status: Phase 0 prototypes mostly written; Phase 1 foundations
 started (log ring, headless runner, command-log/snapshot/save
-codecs with corruption tests, save-store schema/generation rules).
-First on-device run (v0.0.1, Galaxy A32 SM-A325F/DS, Android 13)
-crashed on launch; v0.0.2 hardens the Vulkan/shell failure paths
-and shows any remaining error on screen instead of dying. CI builds host tests (ASan/UBSan +
-TSan) plus a debug APK (GameActivity shell, arm64-v8a, 16 KB
-alignment checked, Vulkan instanced-city prototype with on-screen
-frame stats). Nothing here is a playable game yet; device
-performance is unverified until the P3 on-device soak returns.
+codecs with corruption tests, save store on pinned SQLite 3.55.0
+fetched+hash-verified in CI, radix-heap traffic bench with
+identical flow checksum). First on-device run (v0.0.1, Galaxy
+A32 SM-A325F/DS, Android 13) crashed on launch; v0.0.2 hardens
+the Vulkan/shell failure paths and shows any remaining error on
+screen instead of dying. Delivery is final-only: no intermediate
+builds go to the owner; development self-verifies via CI host
+tests (ASan/UBSan + TSan), a debug APK (GameActivity shell,
+arm64-v8a, 16 KB alignment checked, Vulkan instanced-city
+prototype), and an x86_64 emulator smoke gate
+(docs/EMULATOR_GATE.md). Nothing here is a playable game yet;
+real-device performance is unverified until final.
 
 Layout follows the master plan: `native/core`, `native/sim`,
 `native/save`, `native/presentation`, `native/render`,

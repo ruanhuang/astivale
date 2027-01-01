@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cstdint>
 #include <cstdio>
 #include "astivale/sim/sim.hpp"
 #include "astivale/sim/cohorts.hpp"
@@ -37,9 +38,30 @@ int main() {
   cohorts.residents = {100, 250, 50};
   cohorts.employed = {40, 120, 10};
   assert(cohorts.total_residents() == 400);
+  assert(cohorts.invariants_hold());
+  cohorts.employed[0] = cohorts.residents[0] + 1;  // I3 violation
+  assert(!cohorts.invariants_hold());
+  cohorts.employed[0] = 40;
+  cohorts.residents[1] = -1;
+  assert(!cohorts.invariants_hold());
+  cohorts.residents[1] = 250;
+  assert(cohorts.invariants_hold());
   uint64_t ch = cohorts.state_hash();
   cohorts.residents[1] += 1;
   assert(cohorts.state_hash() != ch);
+
+  // Hostile amounts clamp, never negative/overflow (deterministic).
+  sim::Sim hostile(1);
+  hostile.enqueue({1, sim::CommandType::kAddResidents, -500});
+  hostile.enqueue({1, sim::CommandType::kBuildHomes, -10});
+  hostile.tick();
+  assert(hostile.population() == 0 && hostile.homes() == 0);
+  hostile.enqueue({2, sim::CommandType::kAddResidents, INT64_MAX});
+  hostile.enqueue({2, sim::CommandType::kBuildHomes, INT64_MAX});
+  hostile.tick();
+  assert(hostile.population() > 0 && hostile.homes() > 0);
+  assert(hostile.population() <= 4000000000000LL);
+  assert(hostile.homes() <= 4000000000000LL);
 
   std::printf("ALL TESTS PASSED\n");
   return 0;

@@ -15,8 +15,12 @@ android {
         versionName = "0.0.2"
 
         ndk {
-            // Release ABI per master plan; x86_64 emulator builds come later.
-            abiFilters += "arm64-v8a"
+            // Release/shipping ABI is arm64-v8a (master plan). The
+            // emulator smoke gate (docs/EMULATOR_GATE.md) builds a
+            // separate x86_64 APK via -PastivaleAbi=x86_64; that
+            // build is never sent to Nam or released.
+            abiFilters += (project.findProperty("astivaleAbi") as String?)
+                ?: "arm64-v8a"
         }
         externalNativeBuild {
             cmake {

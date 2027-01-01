@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -84,13 +85,26 @@ inline int64_t travel_ms(const Graph& g, int arc) {
   return g.arc_free_ms[arc] * (1000 + term) / 1000;
 }
 
-void dijkstra(const Graph& g, int dest, std::vector<int64_t>& dist,
-              std::vector<int>& parent_arc, std::vector<int32_t>& arc_time) {
-  // Flows only change between trees, so price every arc once here
-  // instead of dividing on every relaxation.
+
+// Price every arc once per tree (flows change only between trees).
+// Returns pricing milliseconds so tree_ms can be split: at P2 size
+// pricing ~60k arcs may dominate heap cost (see P2 doc).
+struct TreeStats { int64_t relaxations = 0, improvements = 0; };
+TreeStats g_tree_stats;  // bench-only counters, reset per assignment
+
+double price_arcs(const Graph& g, std::vector<int32_t>& arc_time) {
+  auto t0 = std::chrono::steady_clock::now();
   arc_time.resize(g.arc_to.size());
   for (size_t arc = 0; arc < g.arc_to.size(); ++arc)
     arc_time[arc] = (int32_t)travel_ms(g, (int)arc);
+  auto t1 = std::chrono::steady_clock::now();
+  return std::chrono::duration<double, std::milli>(t1 - t0).count();
+}
+
+double dijkstra(const Graph& g, int dest, std::vector<int64_t>& dist,
+                std::vector<int>& parent_arc,
+                std::vector<int32_t>& arc_time) {
+  double pricing_ms = price_arcs(g, arc_time);
   const int64_t kInf = (int64_t)4e14;
   dist.assign(g.nodes(), kInf);
   parent_arc.assign(g.nodes(), -1);  // arc from node toward destination
@@ -141,9 +155,11 @@ void dijkstra(const Graph& g, int dest, std::vector<int64_t>& dist,
     }
     int64_t d = dist[u];
     for (int arc = g.head[u]; arc < g.head[u + 1]; ++arc) {
+      ++g_tree_stats.relaxations;
       int v = g.arc_to[arc];
       int64_t nd = d + arc_time[arc];
       if (nd < dist[v]) {
+        ++g_tree_stats.improvements;
         dist[v] = nd;
         parent_arc[v] = g.arc_rev[arc];  // arc v -> u
         if (pos[v] == -1) {
@@ -154,17 +170,87 @@ void dijkstra(const Graph& g, int dest, std::vector<int64_t>& dist,
       }
     }
   }
+  return pricing_ms;
 }
 
+// Radix-heap Dijkstra on the same graph/pricing. Composite 64-bit
+// key (dist<<32 | node) makes extraction order identical to the
+// 4-ary heap's (dist, node) order, so parent choices on ties match
+// exactly and the flow checksum must be identical, not just dist.
+struct RadixHeap64 {
+  std::vector<uint64_t> buckets[65];
+  uint64_t last = 0;
+  size_t size = 0;
+  static int bucket_of(uint64_t x, uint64_t last) {
+    uint64_t d = x ^ last;
+    return d == 0 ? 0 : 64 - __builtin_clzll(d);
+  }
+  void push(uint64_t key) { buckets[bucket_of(key, last)].push_back(key); ++size; }
+  uint64_t pop() {
+    if (buckets[0].empty()) {
+      int i = 1;
+      while (buckets[i].empty()) ++i;
+      auto& b = buckets[i];
+      uint64_t mn = UINT64_MAX;
+      for (uint64_t k : b) mn = std::min(mn, k);
+      last = mn;
+      for (uint64_t k : b) buckets[bucket_of(k, last)].push_back(k);
+      b.clear();
+    }
+    uint64_t top = buckets[0].back();
+    buckets[0].pop_back();
+    --size;
+    return top;
+  }
+  bool empty() const { return size == 0; }
+};
+
+double dijkstra_radix(const Graph& g, int dest,
+                      std::vector<int64_t>& dist,
+                      std::vector<int>& parent_arc,
+                      std::vector<int32_t>& arc_time) {
+  double pricing_ms = price_arcs(g, arc_time);
+  const int64_t kInf = (int64_t)4e14;
+  dist.assign(g.nodes(), kInf);
+  parent_arc.assign(g.nodes(), -1);
+  std::vector<char> settled(g.nodes(), 0);
+  RadixHeap64 heap;
+  dist[dest] = 0;
+  heap.push((uint64_t)(uint32_t)dest);
+  while (!heap.empty()) {
+    uint64_t key = heap.pop();
+    int u = (int)(uint32_t)key;
+    int64_t d = (int64_t)(key >> 32);
+    if (d != dist[u] || settled[u]) continue;  // stale lazy entry
+    settled[u] = 1;
+    for (int arc = g.head[u]; arc < g.head[u + 1]; ++arc) {
+      ++g_tree_stats.relaxations;
+      int v = g.arc_to[arc];
+      if (settled[v]) continue;
+      int64_t nd = d + arc_time[arc];
+      if (nd < dist[v]) {
+        ++g_tree_stats.improvements;
+        dist[v] = nd;
+        parent_arc[v] = g.arc_rev[arc];
+        heap.push(((uint64_t)(uint32_t)nd << 32) | (uint32_t)v);
+      }
+    }
+  }
+  return pricing_ms;
+}
+
+enum class HeapKind { k4Ary, kRadix };
+
 struct Result {
-  double tree_ms = 0, assign_ms = 0;
+  double tree_ms = 0, assign_ms = 0, pricing_ms = 0;
+  int64_t relaxations = 0, improvements = 0;
   int64_t total_flow = 0;
   uint64_t checksum = 0;
   int unreachable = 0;
 };
 
 Result run_assignment(Graph& g, int origins, int dests, int iterations,
-                      uint64_t seed) {
+                      uint64_t seed, HeapKind heap_kind) {
   uint64_t s = seed;
   std::vector<int> dest_nodes, origin_nodes;
   std::vector<int64_t> demand;
@@ -175,6 +261,7 @@ Result run_assignment(Graph& g, int origins, int dests, int iterations,
     demand.push_back(20 + (int64_t)(rng_next(s) % 180));
   }
   Result r;
+  g_tree_stats = {};
   std::vector<int64_t> dist;
   std::vector<int> parent_arc;
   std::vector<int32_t> arc_time;
@@ -182,7 +269,9 @@ Result run_assignment(Graph& g, int origins, int dests, int iterations,
     std::fill(g.arc_flow.begin(), g.arc_flow.end(), 0);
     for (int d = 0; d < dests; ++d) {
       auto t0 = std::chrono::steady_clock::now();
-      dijkstra(g, dest_nodes[d], dist, parent_arc, arc_time);
+      r.pricing_ms += heap_kind == HeapKind::kRadix
+          ? dijkstra_radix(g, dest_nodes[d], dist, parent_arc, arc_time)
+          : dijkstra(g, dest_nodes[d], dist, parent_arc, arc_time);
       auto t1 = std::chrono::steady_clock::now();
       r.tree_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
       for (int o = 0; o < origins; ++o) {
@@ -210,6 +299,9 @@ Result run_assignment(Graph& g, int origins, int dests, int iterations,
   }
   r.checksum = h;
   r.tree_ms /= (iterations * dests);
+  r.pricing_ms /= (iterations * dests);
+  r.relaxations = g_tree_stats.relaxations / (iterations * dests);
+  r.improvements = g_tree_stats.improvements / (iterations * dests);
   r.assign_ms /= iterations;
   return r;
 }
@@ -224,15 +316,29 @@ int main(int argc, char** argv) {
   Graph g = make_grid(w, h, 0xA5717A1EULL);
   std::printf("nodes=%d undirected_edges=%zu origins=%d dests=%d iters=%d\n",
               g.nodes(), g.undirected_edges(), origins, dests, iterations);
-  Result r1 = run_assignment(g, origins, dests, iterations, 12345);
+  Result r1 = run_assignment(g, origins, dests, iterations, 12345,
+                             HeapKind::k4Ary);
   Graph g2 = make_grid(w, h, 0xA5717A1EULL);
-  Result r2 = run_assignment(g2, origins, dests, iterations, 12345);
-  std::printf("tree_ms_avg=%.3f assign_ms_per_iter=%.3f total_flow=%lld "
+  Result r2 = run_assignment(g2, origins, dests, iterations, 12345,
+                             HeapKind::kRadix);
+  std::printf("tree_ms_avg=%.3f pricing_ms_avg=%.3f assign_ms_per_iter=%.3f total_flow=%lld "
               "unreachable=%d checksum=%016llx\n",
-              r1.tree_ms, r1.assign_ms, (long long)r1.total_flow,
+              r1.tree_ms, r1.pricing_ms, r1.assign_ms,
+              (long long)r1.total_flow,
               r1.unreachable, (unsigned long long)r1.checksum);
   if (r1.unreachable != 0) { std::printf("FAIL unreachable\n"); return 1; }
-  if (r1.checksum != r2.checksum) { std::printf("FAIL nondeterministic\n"); return 1; }
+  std::printf("relaxations/tree=%lld improvements/tree=%lld\n",
+              (long long)r1.relaxations, (long long)r1.improvements);
+  std::printf("radix tree_ms_avg=%.3f pricing_ms_avg=%.3f checksum=%016llx total_flow=%lld\n",
+              r2.tree_ms, r2.pricing_ms, (unsigned long long)r2.checksum,
+              (long long)r2.total_flow);
+  if (r1.relaxations != r2.relaxations ||
+      r1.improvements != r2.improvements) {
+    std::printf("FAIL radix counter mismatch\n"); return 1;
+  }
+  if (r1.checksum != r2.checksum || r1.total_flow != r2.total_flow) {
+    std::printf("FAIL radix checksum mismatch\n"); return 1;
+  }
   std::printf("P2 BENCH OK (host only; A55 target <=2 ms/tree unverified)\n");
   return 0;
 }

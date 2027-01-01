@@ -43,3 +43,26 @@ graph. Distance checksums identical (c8ccb2cd447a97db); host
 Next: wire the radix heap into the real traffic bench graph and
 compare against the P2 tree checksum before adopting; device
 timing still needs an on-device gate.
+
+## Radix in the real traffic bench (2027-01-01, host only, local)
+
+`bench/traffic_bench.cpp` now runs the full assignment twice:
+indexed 4-ary vs radix heap with composite 64-bit key
+(dist<<32 | node), so extraction order and parent tie-breaks are
+identical. Full-size grid (15,006 nodes, 29,767 edges): flow
+checksum identical (6b8f68f435aa8235), total_flow identical;
+host tree 2.875 ms (4-ary) vs 2.794 ms (radix), ranking only.
+Pricing split (same session): pricing_ms_avg ~0.45 ms of the
+~2.9 ms tree (~15%), so pricing does not dominate; heap +
+relaxation is the bulk and radix only wins slightly on this
+grid. Next P2 unit: profile relaxation vs heap ops, and try
+incremental repricing (only arcs whose flow changed) as a
+smaller win. Device timing still unverified.
+
+Counters (same session): 59,534 relaxations/tree (every arc),
+17,903 improvements/tree on 15,006 nodes, identical for both
+heaps (asserted). Only ~2.9k re-improvements beyond first
+discovery, so decrease-key/lazy-reinsertion volume is small;
+heap choice is not the bottleneck at P2 size. Bigger wins, if
+needed, are fewer trees (destination grouping) or incremental
+repricing, both Phase 3 query-shape decisions.

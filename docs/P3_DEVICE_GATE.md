@@ -1,4 +1,10 @@
-# P3 device gate — checklist (internal, prepare before messaging Nam)
+# P3 device gate — checklist (internal)
+
+> SUPERSEDED 2027-01-01 16:41: Nam ordered final-only delivery.
+> Do not send intermediate APKs or ask Nam to install/screenshot/
+> soak. Self-verify via CI + emulator smoke (EMULATOR_GATE.md);
+> real-device P3 measurement happens only at final. The draft
+> below is historical.
 
 Precondition: CI green on the commit that contains thermal listener +
 instance-count extra; debug APK artifact downloaded by Muse and sent

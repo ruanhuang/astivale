@@ -24,6 +24,23 @@ struct CohortTable {
     employed.assign(n, 0);
     income.assign(n, 0);
   }
+  // Invariants (master plan 11.5, I1-I3 subset for this table):
+  // consistent column lengths, non-negative counts, employed is a
+  // subset of residents. Checked in debug/property tests; a false
+  // result means a transfer bug, never a state to save or render.
+  bool invariants_hold() const {
+    if (district.size() != residents.size() ||
+        employed.size() != residents.size() ||
+        income.size() != residents.size())
+      return false;
+    for (size_t i = 0; i < size(); ++i) {
+      if (district[i] < 0 || residents[i] < 0 || employed[i] < 0 ||
+          income[i] < 0)
+        return false;
+      if (employed[i] > residents[i]) return false;
+    }
+    return true;
+  }
   int64_t total_residents() const {
     int64_t t = 0;
     for (int64_t v : residents) t += v;

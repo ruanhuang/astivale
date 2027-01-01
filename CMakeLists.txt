@@ -137,4 +137,34 @@ else()
   # Phase 0 P4: SQLite save kill-safety harness (stdlib sqlite3).
   add_test(NAME astivale_save_kill_safety_quick
            COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/save_kill_safety.py --quick)
+  # Pinned SQLite amalgamation (tools/fetch_sqlite.py; public
+  # domain, SHA3-256 verified). Optional locally, fetched in CI.
+  if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite/sqlite3.c)
+    enable_language(C)
+    add_library(astivale_sqlite STATIC third_party/sqlite/sqlite3.c)
+    target_include_directories(astivale_sqlite PUBLIC third_party/sqlite)
+    target_compile_definitions(astivale_sqlite PRIVATE
+      SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION
+      SQLITE_DEFAULT_WAL_SYNCHRONOUS=FULL)
+    add_executable(astivale_save_sqlite_tests tests/test_save_sqlite.cpp)
+    target_include_directories(astivale_save_sqlite_tests PRIVATE
+      native/save/include)
+    target_link_libraries(astivale_save_sqlite_tests PRIVATE
+      astivale_sqlite Threads::Threads ${CMAKE_DL_LIBS})
+    add_test(NAME astivale_save_sqlite_tests
+             COMMAND astivale_save_sqlite_tests)
+    add_executable(astivale_save_sqlite_kill tests/save_sqlite_kill.cpp)
+    target_include_directories(astivale_save_sqlite_kill PRIVATE
+      native/save/include)
+    target_link_libraries(astivale_save_sqlite_kill PRIVATE
+      astivale_sqlite Threads::Threads ${CMAKE_DL_LIBS})
+    add_test(NAME astivale_save_sqlite_kill_quick
+             COMMAND python3
+               ${CMAKE_CURRENT_SOURCE_DIR}/tests/save_sqlite_kill.py
+               $<TARGET_FILE:astivale_save_sqlite_kill> --quick)
+  else()
+    message(STATUS "SQLite amalgamation absent: run tools/fetch_sqlite.py")
+  endif()
+  add_test(NAME astivale_fetch_sqlite_selftest
+           COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/fetch_sqlite.py --self-test)
 endif()

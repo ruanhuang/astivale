@@ -1,0 +1,32 @@
+# Emulator smoke gate (owner-approved 2027-01-01 16:39)
+
+Rule (updated 2027-01-01 16:41, final-only): Nam does not test
+intermediate builds. No APK is sent to Nam until the final
+build; Muse self-verifies during development with CI + this
+emulator smoke gate, and real-device checking happens only at
+final. The final APK sent to Nam / released stays arm64-v8a
+and is sent only when emulator smoke is green on the same
+commit. The Muse VM has no hardware acceleration, so no
+local emulator.
+
+## How it runs
+
+- CI job `emulator-smoke` (ubuntu-latest, KVM): builds
+  `gradle :app:assembleDebug -PastivaleAbi=x86_64`, then
+  `tools/emulator_smoke.sh` installs it on a headless
+  android-34 google_apis x86_64 emulator (swiftshader), launches
+  MainActivity, waits 15 s, captures screenshot + logcat
+  (artifact `emulator-smoke`, retention 3 days).
+- FAIL (Muse fixes it; nothing goes to Nam): install failure,
+  process not alive after launch, empty screenshot, or
+  FATAL EXCEPTION / ANR markers for the package in logcat.
+
+## Limits
+
+- Emulator evidence never replaces the real-device gate on
+  Nam's Galaxy A32 (SM-A325F/DS) for Vulkan GPU/driver behaviour,
+  FPS, or thermal. Swiftshader Vulkan may take error paths a
+  real GPU does not (and vice versa); an on-screen error line
+  with the process alive passes smoke but must be recorded.
+- v0.0.2 was sent before this gate existed, is not recalled,
+  and Nam does not need to test it.

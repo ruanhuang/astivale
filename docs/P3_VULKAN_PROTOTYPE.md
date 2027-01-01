@@ -10,7 +10,8 @@ as numbers from Kotlin; names in p3_config.hpp (3 = SEVERE).
 Question (master plan 1.4): can a 12,000-20,000 instance city scene
 hold the tier-L frame budget (30 FPS) for 30 minutes without thermal
 collapse on a low-end phone? Only Nam's real phone can answer the
-FPS/thermal part (owner gate); CI can only prove the code builds,
+FPS/thermal part (final-only: measured at final, not via
+intermediate owner testing); CI + emulator smoke prove builds,
 shaders compile, and the APK packages.
 
 ## Scene
@@ -40,12 +41,12 @@ shaders compile, and the APK packages.
    P3 dependency-free; adopt volk+VMA (MIT, provenance first) in
    Phase 2 if the prototype passes.
 3. Instance buffer upload + orbit camera + stats overlay via logcat;
-   debug APK to Nam at the owner gate with exact install steps.
+   self-verified by emulator smoke (docs/EMULATOR_GATE.md).
 
 ## Acceptance criteria
 
 - CI: shaders compile to SPIR-V, APK builds, 16 KB check passes.
-- Device (owner gate, Nam's phone): 20k instances, 30 min soak,
+- Device (final only, Nam's phone): 20k instances, 30 min soak,
   p95 frame <= 33 ms at tier L settings, no THERMAL_STATUS_SEVERE,
   stats captured. Emulator numbers are never evidence.
 - Fail path per plan: if Vulkan P3 fails on device, Phase 2 gate

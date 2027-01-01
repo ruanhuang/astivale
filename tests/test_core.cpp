@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include "astivale/core/apportion.hpp"
 #include "astivale/core/arena.hpp"
 #include "astivale/core/fixed.hpp"
 #include "astivale/core/jobs.hpp"
@@ -95,6 +96,42 @@ int main() {
   assert(gov.over_budget(MemTag::kPresentation));
   gov.sub(MemTag::kSim, 10000);  // saturates at zero
   assert(gov.used(MemTag::kSim) == 0);
+
+  // Stochastic rounding: exact for integers, unbiased-ish bounds,
+  // deterministic per RNG key, negative clamps to 0.
+  assert(stochastic_round(Fixed::from_int(5), 123) == 5);
+  assert(stochastic_round(Fixed::from_raw(-1), 123) == 0);
+  {
+    Fixed half = Fixed::from_raw((int64_t{3} << 32) | (int64_t{1} << 31));
+    int ups = 0;
+    for (uint64_t k = 0; k < 10000; ++k) {
+      int64_t v = stochastic_round(half, rng_next(99, k));
+      assert(v == 3 || v == 4);
+      ups += v == 4;
+      assert(v == stochastic_round(half, rng_next(99, k)));
+    }
+    assert(ups > 4500 && ups < 5500);  // ~50% for frac=0.5
+  }
+  // Largest remainder: exact conservation + index tie-break.
+  {
+    std::vector<int64_t> out;
+    assert(largest_remainder(10, {1, 1, 1}, &out));
+    assert((out == std::vector<int64_t>{4, 3, 3}));
+    assert(largest_remainder(0, {0, 0}, &out));
+    assert((out == std::vector<int64_t>{0, 0}));
+    assert(!largest_remainder(5, {0, 0}, &out));
+    assert(!largest_remainder(-1, {1}, &out));
+    for (uint64_t seed = 0; seed < 200; ++seed) {
+      std::vector<int64_t> w(17);
+      for (size_t i = 0; i < w.size(); ++i)
+        w[i] = (int64_t)(rng_next(seed, i) % 1000);
+      int64_t total = (int64_t)(rng_next(seed, 999) % 100000);
+      assert(largest_remainder(total, w, &out));
+      int64_t sum = 0;
+      for (int64_t v : out) { assert(v >= 0); sum += v; }
+      assert(sum == total);  // conservation, property-style
+    }
+  }
 
   std::printf("ALL CORE TESTS PASSED\n");
   return 0;

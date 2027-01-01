@@ -31,7 +31,7 @@ def main() -> int:
         if path.suffix not in (".hpp", ".h", ".cpp", ".cc"):
             continue
         rel = path.relative_to(root).as_posix()
-        if rel.startswith(("build/", "app/build/")):
+        if rel.startswith(("build/", "app/build/", "third_party/")):
             continue
         checked += 1
         forbidden = list(RULES.get("/".join(rel.split("/")[:2]), ()))

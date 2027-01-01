@@ -19,15 +19,21 @@
 
 ## SQLite vendoring checklist (before code lands)
 
-- [ ] Pin an exact amalgamation release from sqlite.org; record
-      version + sha256 + public-domain status in PROVENANCE.md.
-      Candidate seen 2027-01-01: 3.55.0 (2026-12-07) is the latest
-      release; verify the zip SHA3-256 on the official download
-      page at vendoring time, do not trust secondary hashes.
-- [ ] Vendor `sqlite3.c/.h` under `third_party/sqlite/` unmodified;
-      compile as its own target with `-fno-exceptions` compatible
-      flags, `SQLITE_THREADSAFE=1`, `SQLITE_OMIT_LOAD_EXTENSION`,
-      `SQLITE_DEFAULT_WAL_SYNCHRONOUS=FULL` evaluated explicitly.
+- [x] Pin verified 2027-01-01 on official sqlite.org/changes.html:
+      SQLite 3.55.0 (2026-12-07), SQLITE_SOURCE_ID
+      2026-12-07 14:18:39 c63252be...e56a985, SHA3-256(sqlite3.c)
+      0ec0baba5c3f7d2a1b50193495f90d4336bf218d7d10ee29af0c7dedf16d3156.
+      Public domain; recorded in PROVENANCE.md.
+- [x] Fetch instead of committing ~9 MB amalgamation (push-dir
+      re-uploads the full tree): `tools/fetch_sqlite.py` downloads
+      the pinned official zip in CI, verifies SHA3-256(sqlite3.c)
+      against the pin, extracts only sqlite3.c/.h unmodified to
+      `third_party/sqlite/` (fail-closed, self-tested offline).
+      CMake builds it as its own target with
+      `SQLITE_THREADSAFE=1`, `SQLITE_OMIT_LOAD_EXTENSION`,
+      `SQLITE_DEFAULT_WAL_SYNCHRONOUS=FULL` when present; host
+      save-store test runs against it in CI. Android linking +
+      APK size delta still pending.
 - [ ] Host kill-safety harness re-run against the vendored build
       (not only Python stdlib) in CI.
 - [ ] APK size delta measured; 16 KB alignment re-checked.

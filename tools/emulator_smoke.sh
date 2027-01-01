@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Emulator smoke gate (owner-approved 2027-01-01, docs/EMULATOR_GATE.md):
+# install the x86_64 debug APK on a headless emulator, launch it,
+# screenshot + logcat, and FAIL on crash/ANR/process death so a
+# broken build is fixed internally (final-only delivery: Nam
+# never tests intermediate builds). Emulator evidence never
+# replaces real-device (Galaxy A32) Vulkan/FPS/thermal at final.
+# Usage: emulator_smoke.sh <apk> <out-dir>
+set -u
+APK="${1:?apk path required}"
+OUT="${2:?out dir required}"
+PKG="com.astivale.citybuilder"
+mkdir -p "$OUT"
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+[ -n "$SDK" ] || { echo "FAIL ANDROID_HOME unset"; exit 1; }
+ADB="$SDK/platform-tools/adb"
+EMU="$SDK/emulator/emulator"
+SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+[ -x "$SDKMANAGER" ] || SDKMANAGER="$(find "$SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -1)"
+AVDMANAGER="$(dirname "$SDKMANAGER")/avdmanager"
+[ -x "$SDKMANAGER" ] || { echo "FAIL sdkmanager not found under $SDK"; ls "$SDK"; exit 1; }
+echo "sdk=$SDK sdkmanager=$SDKMANAGER"
+AVD="astivale_smoke"
+IMAGE="system-images;android-34;google_apis;x86_64"
+
+echo "== install emulator + system image =="
+yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+"$SDKMANAGER" "platform-tools" "emulator" "$IMAGE" \
+  >"$OUT/sdkmanager.log" 2>&1 || { tail -20 "$OUT/sdkmanager.log"; exit 1; }
+
+echo "== create AVD =="
+echo no | "$AVDMANAGER" create avd \
+  -n "$AVD" -k "$IMAGE" --force >"$OUT/avdmanager.log" 2>&1 \
+  || { tail -20 "$OUT/avdmanager.log"; exit 1; }
+
+echo "== boot emulator (headless, swiftshader) =="
+"$EMU" -avd "$AVD" -no-window -no-audio -no-boot-anim \
+  -gpu swiftshader_indirect -accel on -memory 2048 -cores 2 \
+  >"$OUT/emulator.log" 2>&1 &
+EMU_PID=$!
+cleanup() { "$ADB" emu kill >/dev/null 2>&1 || kill "$EMU_PID" 2>/dev/null || true; }
+trap cleanup EXIT
+
+"$ADB" wait-for-device
+BOOTED=0
+for _ in $(seq 1 90); do
+  if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+    BOOTED=1; break
+  fi
+  sleep 4
+done
+[ "$BOOTED" = 1 ] || { echo "FAIL emulator did not boot"; tail -30 "$OUT/emulator.log"; exit 1; }
+echo "emulator booted"
+
+echo "== install + launch =="
+"$ADB" install -r "$APK" | tee "$OUT/install.log"
+grep -q Success "$OUT/install.log" || { echo "FAIL adb install"; exit 1; }
+"$ADB" logcat -c
+"$ADB" shell am start -W -n "$PKG/.MainActivity" | tee "$OUT/launch.log"
+grep -q "^Error" "$OUT/launch.log" && { echo "FAIL am start error"; exit 1; }
+sleep 15
+
+PID="$("$ADB" shell pidof "$PKG" 2>/dev/null | tr -d '\r')"
+"$ADB" exec-out screencap -p > "$OUT/screenshot.png" || true
+"$ADB" logcat -d > "$OUT/logcat.txt" || true
+ls -l "$OUT"
+
+FAIL=0
+[ -n "$PID" ] || { echo "FAIL process not alive after launch (crash?)"; FAIL=1; }
+[ -s "$OUT/screenshot.png" ] || { echo "FAIL screenshot empty"; FAIL=1; }
+grep -E "astivale shell up|P3 renderer|P3 draw_frame" "$OUT/logcat.txt" || true
+grep -q "astivale shell up" "$OUT/logcat.txt" \
+  || { echo "FAIL native shell never came up"; FAIL=1; }
+if grep -E "FATAL EXCEPTION|ANR in $PKG|Process: $PKG, PID" \
+     "$OUT/logcat.txt" >/dev/null; then
+  echo "FAIL crash/ANR markers in logcat"; FAIL=1
+fi
+if [ "$FAIL" != 0 ]; then
+  echo "EMULATOR SMOKE FAIL - fix internally, nothing to Nam"
+  grep -E -A5 "FATAL|AndroidRuntime|astivale" "$OUT/logcat.txt" | head -60 || true
+  exit 1
+fi
+echo "EMULATOR SMOKE OK pid=$PID (launch alive, screenshot+logcat in $OUT)"
