@@ -2475,6 +2475,15 @@ int main() {
     geo.grid_x[1] = 0;
     geo.grid_y[1] = 0;  // collide with district 0
     assert(!geo.invariants_hold());
+    // spiral_index inverts spiral_cell (tap picking).
+    for (int64_t i = 0; i < 10000; ++i)
+      assert(sim::spiral_index(sim::spiral_cell(i)) == i);
+    for (int32_t r : {1, 2, 5, 50, 500}) {
+      assert(sim::spiral_index({r, -r}) ==
+             (2LL*r+1)*(2LL*r+1)-1);
+      assert(sim::spiral_index({r, r}) ==
+             (2LL*r-1)*(2LL*r-1) + (2LL*r-1));
+    }
     std::printf("geography slice1 cell99=%d,%d dist=%lld\n",
                 geo.grid_x[99], geo.grid_y[99],
                 (long long)sim::grid_distance({0,0},{3,-4}));

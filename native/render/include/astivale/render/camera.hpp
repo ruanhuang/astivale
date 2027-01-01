@@ -1,0 +1,189 @@
+#pragma once
+// ADR 0019 slice 1: touch camera core (presentation only).
+// Pure state + gesture math, host-testable; the renderer and
+// Kotlin touch layer wire to it in later slices. Floats are
+// fine here: camera never feeds sim state or saves.
+// Every gesture fails closed: non-finite input mutates
+// nothing, so a bad touch event can never NaN the view.
+#include <cmath>
+#include <optional>
+#include <utility>
+
+namespace astivale::render {
+
+struct Camera {
+  float target_x = 0.0f;   // world metres, ground plane
+  float target_z = 0.0f;
+  float yaw = 0.6f;        // radians around Y, wraps
+  float pitch = 0.62f;     // elevation radians above horizon
+  float distance = 2600.0f;  // metres from target to eye
+
+  static constexpr float kMinDistance = 250.0f;
+  static constexpr float kMaxDistance = 6000.0f;
+  static constexpr float kMinPitch = 0.25f;   // ~14 deg: skyline
+  static constexpr float kMaxPitch = 1.35f;   // ~77 deg: plan view
+  static constexpr float kMaxTargetRadius = 4000.0f;
+  // One full-screen drag pans roughly one view width at the
+  // target depth [GT, tune on device at final].
+  static constexpr float kPanPerScreen = 1.6f;
+
+  void reset() { *this = Camera{}; }
+
+  // One-finger drag: grab-the-world pan. Dragging right
+  // moves the target along camera-left, so the city follows
+  // the finger. dx/dy are fractions of screen width/height.
+  bool pan(float dx_frac, float dy_frac) {
+    if (!std::isfinite(dx_frac) || !std::isfinite(dy_frac))
+      return false;
+    const float scale = distance * kPanPerScreen;
+    // Camera forward on the ground points from eye to target:
+    // (-sin yaw, -cos yaw); camera right is (cos yaw, -sin yaw)
+    // in (x, z). Screen-down drag pulls the world toward the
+    // viewer, i.e. target moves along +forward ground dir.
+    const float rx = std::cos(yaw), rz = -std::sin(yaw);
+    const float fx = -std::sin(yaw), fz = -std::cos(yaw);
+    target_x += (-dx_frac * rx + dy_frac * fx) * scale;
+    target_z += (-dx_frac * rz + dy_frac * fz) * scale;
+    clamp_target();
+    return true;
+  }
+
+  // Pinch: factor > 1 (fingers apart) zooms in.
+  bool zoom(float factor) {
+    if (!std::isfinite(factor) || factor <= 0.0f) return false;
+    distance = clamp(distance / factor, kMinDistance,
+                     kMaxDistance);
+    return true;
+  }
+
+  // Two-finger rotate / twist, radians; yaw wraps to (-pi, pi].
+  bool rotate(float dyaw) {
+    if (!std::isfinite(dyaw)) return false;
+    yaw = wrap(yaw + dyaw);
+    return true;
+  }
+
+  // Two-finger vertical drag tilts between skyline and plan.
+  bool tilt(float dpitch) {
+    if (!std::isfinite(dpitch)) return false;
+    pitch = clamp(pitch + dpitch, kMinPitch, kMaxPitch);
+    return true;
+  }
+
+  // Eye position for the renderer; target height is a
+  // presentation choice (downtown aim) passed by the caller.
+  void eye(float out[3], float target_height) const {
+    const float horiz = distance * std::cos(pitch);
+    out[0] = target_x + std::sin(yaw) * horiz;
+    out[1] = target_height + distance * std::sin(pitch);
+    out[2] = target_z + std::cos(yaw) * horiz;
+  }
+
+ private:
+  static float clamp(float v, float lo, float hi) {
+    return v < lo ? lo : (v > hi ? hi : v);
+  }
+  static float wrap(float a) {
+    constexpr float kPi = 3.14159265358979323846f;
+    while (a > kPi) a -= 2.0f * kPi;
+    while (a <= -kPi) a += 2.0f * kPi;
+    return a;
+  }
+  void clamp_target() {
+    const float r2 = target_x * target_x + target_z * target_z;
+    if (r2 > kMaxTargetRadius * kMaxTargetRadius) {
+      const float s = kMaxTargetRadius / std::sqrt(r2);
+      target_x *= s;
+      target_z *= s;
+    }
+  }
+};
+
+
+// Column-major view-projection (Vulkan clip space, y
+// flipped), fovY 0.55 rad telephoto from the skyline
+// framing evidence in vulkan_renderer.cpp. Host-tested:
+// target projects to NDC centre, above-target projects up
+// (negative NDC y), behind-eye has w < 0.
+inline void camera_view_proj(const Camera& cam, float aspect,
+                             float target_height, float out[16]) {
+  float eye[3];
+  cam.eye(eye, target_height);
+  float fwd[3] = {cam.target_x - eye[0],
+                  target_height - eye[1],
+                  cam.target_z - eye[2]};
+  const float fl = std::sqrt(fwd[0]*fwd[0] + fwd[1]*fwd[1] +
+                             fwd[2]*fwd[2]);
+  for (float& v : fwd) v /= fl;
+  // right = normalize(cross(fwd, world_up)) = (-fwd.z, 0, fwd.x)
+  float right[3] = {-fwd[2], 0.0f, fwd[0]};
+  const float rl = std::sqrt(right[0]*right[0] + right[2]*right[2]);
+  right[0] /= rl; right[2] /= rl;
+  const float up[3] = {right[1]*fwd[2] - right[2]*fwd[1],
+                       right[2]*fwd[0] - right[0]*fwd[2],
+                       right[0]*fwd[1] - right[1]*fwd[0]};
+  float view[16] = {};
+  view[0] = right[0]; view[4] = right[1]; view[8] = right[2];
+  view[1] = up[0];    view[5] = up[1];    view[9] = up[2];
+  view[2] = -fwd[0];  view[6] = -fwd[1];  view[10] = -fwd[2];
+  view[12] = -(right[0]*eye[0] + right[1]*eye[1] + right[2]*eye[2]);
+  view[13] = -(up[0]*eye[0] + up[1]*eye[1] + up[2]*eye[2]);
+  view[14] = fwd[0]*eye[0] + fwd[1]*eye[1] + fwd[2]*eye[2];
+  view[15] = 1.0f;
+  const float f = 1.0f / std::tan(0.5f * 0.55f);
+  const float near_z = 10.0f, far_z = 9000.0f;
+  float proj[16] = {};
+  proj[0] = f / aspect;
+  proj[5] = -f;
+  proj[10] = far_z / (near_z - far_z);
+  proj[11] = -1.0f;
+  proj[14] = (near_z * far_z) / (near_z - far_z);
+  for (int c = 0; c < 4; ++c)
+    for (int r = 0; r < 4; ++r) {
+      float sum = 0.0f;
+      for (int k = 0; k < 4; ++k) sum += proj[k*4+r] * view[c*4+k];
+      out[c*4+r] = sum;
+    }
+}
+
+// ADR 0019 slice 3 preparatory: screen NDC -> ground-plane
+// point (y=0) for tap picking. NDC x right, y down-positive
+// as delivered by touch (Vulkan flip undone here). Fails
+// closed (nullopt) on non-finite input, a ray that never
+// descends to the ground, or a hit behind the eye.
+inline std::optional<std::pair<float, float>> camera_ground_point(
+    const Camera& cam, float aspect, float target_height,
+    float ndc_x, float ndc_y) {
+  if (!std::isfinite(aspect) || aspect <= 0.0f ||
+      !std::isfinite(ndc_x) || !std::isfinite(ndc_y))
+    return std::nullopt;
+  float eye[3];
+  cam.eye(eye, target_height);
+  float fwd[3] = {cam.target_x - eye[0], target_height - eye[1],
+                  cam.target_z - eye[2]};
+  const float fl = std::sqrt(fwd[0]*fwd[0] + fwd[1]*fwd[1] +
+                             fwd[2]*fwd[2]);
+  for (float& v : fwd) v /= fl;
+  float right[3] = {-fwd[2], 0.0f, fwd[0]};
+  const float rl = std::sqrt(right[0]*right[0] + right[2]*right[2]);
+  right[0] /= rl; right[2] /= rl;
+  const float up[3] = {right[1]*fwd[2] - right[2]*fwd[1],
+                       right[2]*fwd[0] - right[0]*fwd[2],
+                       right[0]*fwd[1] - right[1]*fwd[0]};
+  const float f = 1.0f / std::tan(0.5f * 0.55f);
+  // Clip: x_ndc = (f/aspect) * (p.right)/(p.-fwd) etc. with
+  // y flipped; invert: dir = fwd + right*(ndc_x*aspect/f)
+  // + up*(-ndc_y/f) for touch y down-positive.
+  const float ax = ndc_x * aspect / f;
+  const float ay = -ndc_y / f;
+  const float dir[3] = {fwd[0] + right[0]*ax + up[0]*ay,
+                        fwd[1] + right[1]*ax + up[1]*ay,
+                        fwd[2] + right[2]*ax + up[2]*ay};
+  if (dir[1] >= -1e-6f) return std::nullopt;
+  const float t = -eye[1] / dir[1];
+  if (t <= 0.0f || !std::isfinite(t)) return std::nullopt;
+  return std::pair<float, float>{eye[0] + dir[0]*t,
+                                 eye[2] + dir[2]*t};
+}
+
+}  // namespace astivale::render

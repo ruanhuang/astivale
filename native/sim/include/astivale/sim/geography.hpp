@@ -65,6 +65,33 @@ inline int64_t grid_distance(GridCell a, GridCell b) {
   return (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
 }
 
+// Inverse of spiral_cell: cell -> creation index. Ring
+// r = max(|x|,|y|); walk the same four sides. Exact for all
+// int32 cells (index fits int64). Host-tested round-trip
+// against spiral_cell for the first 10000 indices plus
+// ring corners. Used by tap picking (ADR 0019 slice 3):
+// ground point -> cell -> district id, fail closed when
+// the index is beyond the districts that exist.
+inline int64_t spiral_index(GridCell c) {
+  const int64_t x = c.x, y = c.y;
+  const int64_t ax = x < 0 ? -x : x;
+  const int64_t ay = y < 0 ? -y : y;
+  const int64_t r = ax > ay ? ax : ay;
+  if (r == 0) return 0;
+  const int64_t ring_start = (2 * r - 1) * (2 * r - 1);
+  int64_t step;
+  if (x == r && y > -r) {
+    step = y + (r - 1);                    // right side, up
+  } else if (y == r) {
+    step = (2 * r - 1) + (r - x);          // top side, left
+  } else if (x == -r) {
+    step = (2 * r - 1) + 2 * r + (r - y);  // left side, down
+  } else {
+    step = (2 * r - 1) + 4 * r + (x + r);  // bottom, right
+  }
+  return ring_start + step;
+}
+
 // ADR 0013 slice 2: commute discount by distance band [GT]:
 // 1000/(1+d) milli, so local jobs count full, a neighbour
 // cell half, two cells a third. Employment access reads

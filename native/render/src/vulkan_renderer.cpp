@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "astivale/render/camera.hpp"
 #include "astivale/render/scene.hpp"
 #include "instanced_frag_spv.h"
 #include "instanced_vert_spv.h"
@@ -80,14 +81,6 @@ const uint16_t kBoxIdx[] = {0, 1, 2, 0, 2, 3,   4, 5, 6, 4, 6, 7,
                             8, 9, 10, 8, 10, 11, 12, 13, 14, 12, 14, 15,
                             16, 17, 18, 16, 18, 19, 20, 21, 22, 20, 22, 23};
 
-void mat_mul(const float a[16], const float b[16], float out[16]) {
-  for (int c = 0; c < 4; ++c)
-    for (int r = 0; r < 4; ++r) {
-      float s = 0;
-      for (int k = 0; k < 4; ++k) s += a[k * 4 + r] * b[c * 4 + k];
-      out[c * 4 + r] = s;
-    }
-}
 
 // Orbit camera view-projection (Vulkan clip space, y flipped).
 void orbit_view_proj(float t, float aspect, float out[16]) {
@@ -138,36 +131,15 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   // screenshot: tilted slab, horizon streaks, towers
   // merged). Pull back to 3900/1100, target y=150: grid
   // fits width, towers top near NDC y -0.35 against sky.
-  const float eye[3] = {std::sin(ang) * 3900.0f, 1100.0f,
-                        std::cos(ang) * 3900.0f};
-  float fwd[3] = {-eye[0], 150.0f - eye[1], -eye[2]};
-  float fl = std::sqrt(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
-  for (float& v : fwd) v /= fl;
-  // right = normalize(cross(fwd, world_up(0,1,0))) = (-fwd.z, 0, fwd.x)
-  float right[3] = {-fwd[2], 0, fwd[0]};
-  float rl = std::sqrt(right[0] * right[0] + right[2] * right[2]);
-  right[0] /= rl;
-  right[2] /= rl;
-  const float up[3] = {right[1] * fwd[2] - right[2] * fwd[1],
-                       right[2] * fwd[0] - right[0] * fwd[2],
-                       right[0] * fwd[1] - right[1] * fwd[0]};
-  float view[16] = {};
-  view[0] = right[0]; view[4] = right[1]; view[8] = right[2];
-  view[1] = up[0];    view[5] = up[1];    view[9] = up[2];
-  view[2] = -fwd[0];  view[6] = -fwd[1];  view[10] = -fwd[2];
-  view[12] = -(right[0] * eye[0] + right[1] * eye[1] + right[2] * eye[2]);
-  view[13] = -(up[0] * eye[0] + up[1] * eye[1] + up[2] * eye[2]);
-  view[14] = fwd[0] * eye[0] + fwd[1] * eye[1] + fwd[2] * eye[2];
-  view[15] = 1;
-  const float f = 1.0f / std::tan(0.5f * 0.55f);  // ~32 deg fovY
-  const float near_z = 10.0f, far_z = 9000.0f;
-  float proj[16] = {};
-  proj[0] = f / aspect;
-  proj[5] = -f;
-  proj[10] = far_z / (near_z - far_z);
-  proj[11] = -1;
-  proj[14] = (near_z * far_z) / (near_z - far_z);
-  mat_mul(proj, view, out);
+  // ADR 0019 slice 2: attract orbit expressed as a Camera
+  // (eye 3900 horiz / 1100 high, target y=150) through the
+  // shared host-tested view-projection; player gestures
+  // replace the timed yaw in slice 3.
+  Camera cam;
+  cam.yaw = ang;
+  cam.pitch = std::atan2(950.0f, 3900.0f);
+  cam.distance = std::sqrt(3900.0f * 3900.0f + 950.0f * 950.0f);
+  camera_view_proj(cam, aspect, 150.0f, out);
 }
 
 }  // namespace

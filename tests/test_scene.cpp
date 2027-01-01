@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "astivale/render/camera.hpp"
 #include "astivale/render/scene.hpp"
 
 int main() {
@@ -66,6 +67,102 @@ int main() {
     float sx = max_x - min_x, sz = max_z - min_z;
     if (sx < 0.75f * sz || sz < 0.75f * sx) return 16;
     std::printf("scene extents x=%.0f z=%.0f\n", sx, sz);
+  }
+
+  // ADR 0019 slice 1 camera core.
+  {
+    Camera c;
+    float e0[3]; c.eye(e0, 150.0f);
+    float d = std::sqrt((e0[0]-c.target_x)*(e0[0]-c.target_x) +
+                        (e0[1]-150.0f)*(e0[1]-150.0f) +
+                        (e0[2]-c.target_z)*(e0[2]-c.target_z));
+    if (std::fabs(d - c.distance) > 1.0f) return 20;
+    // Grab-world pan: drag right at yaw 0 moves target -x,
+    // scaled by distance; drag down moves target -z (forward).
+    Camera p; p.yaw = 0.0f;
+    if (!p.pan(0.5f, 0.0f)) return 21;
+    if (std::fabs(p.target_x + 0.5f * p.distance * 1.6f) > 1.0f)
+      return 22;
+    if (std::fabs(p.target_z) > 0.01f) return 23;
+    Camera q; q.yaw = 0.0f;
+    if (!q.pan(0.0f, 0.25f)) return 24;
+    if (std::fabs(q.target_z + 0.25f * q.distance * 1.6f) > 1.0f)
+      return 25;
+    // Target clamp radius.
+    Camera r; r.yaw = 0.0f;
+    for (int i = 0; i < 50; ++i) r.pan(-1.0f, -1.0f);
+    float rr = std::sqrt(r.target_x*r.target_x +
+                         r.target_z*r.target_z);
+    if (rr > Camera::kMaxTargetRadius + 0.1f) return 26;
+    // Zoom clamps both ends; pinch-in factor<1 zooms out.
+    Camera z;
+    if (!z.zoom(100.0f) || z.distance != Camera::kMinDistance)
+      return 27;
+    if (!z.zoom(0.001f) || z.distance != Camera::kMaxDistance)
+      return 28;
+    // Yaw wraps; pitch clamps.
+    Camera w; w.yaw = 3.0f;
+    if (!w.rotate(1.0f) || w.yaw > 3.1416f || w.yaw < -3.1416f)
+      return 29;
+    if (!w.tilt(10.0f) || w.pitch != Camera::kMaxPitch) return 30;
+    if (!w.tilt(-10.0f) || w.pitch != Camera::kMinPitch) return 31;
+    // Hostile input: no mutation, returns false.
+    Camera h; const Camera before = h;
+    const float nan = std::nan("");
+    if (h.pan(nan, 0.0f) || h.zoom(0.0f) || h.zoom(-2.0f) ||
+        h.rotate(nan) || h.tilt(nan) || h.zoom(nan)) return 32;
+    if (h.target_x != before.target_x || h.yaw != before.yaw ||
+        h.pitch != before.pitch || h.distance != before.distance)
+      return 33;
+    h.pan(0.5f, 0.5f); h.reset();
+    if (h.target_x != 0.0f || h.distance != Camera{}.distance)
+      return 34;
+
+    // View-projection: target at NDC centre, above = up
+    // (negative NDC y, Vulkan flip), behind eye w < 0.
+    float vp[16];
+    camera_view_proj(c, 16.0f/9.0f, 150.0f, vp);
+    auto project = [&](float x, float y, float z, float o[4]) {
+      const float v[4] = {x, y, z, 1.0f};
+      for (int row = 0; row < 4; ++row) {
+        o[row] = 0;
+        for (int col = 0; col < 4; ++col) o[row] += vp[col*4+row]*v[col];
+      }
+    };
+    float o[4];
+    project(c.target_x, 150.0f, c.target_z, o);
+    if (o[3] <= 0 || std::fabs(o[0]/o[3]) > 0.001f ||
+        std::fabs(o[1]/o[3]) > 0.001f) return 35;
+    project(c.target_x, 750.0f, c.target_z, o);
+    if (o[1]/o[3] > -0.1f) return 36;
+    float eye[3]; c.eye(eye, 150.0f);
+    project(eye[0]*2 - c.target_x, 150.0f, eye[2]*2 - c.target_z, o);
+    if (o[3] >= 0) return 37;
+
+    // Ground picking: centre tap hits ground beyond the
+    // raised target along view direction; left/right taps
+    // land symmetric around centre hit; sky tap (top of
+    // screen at low pitch) and NaN fail closed.
+    auto centre = camera_ground_point(c, 16.0f/9.0f, 150.0f, 0, 0);
+    if (!centre) return 38;
+    auto left = camera_ground_point(c, 16.0f/9.0f, 150.0f, -0.5f, 0);
+    auto right = camera_ground_point(c, 16.0f/9.0f, 150.0f, 0.5f, 0);
+    if (!left || !right) return 39;
+    float mid_x = (left->first + right->first) * 0.5f;
+    float mid_z = (left->second + right->second) * 0.5f;
+    if (std::fabs(mid_x - centre->first) > 1.0f ||
+        std::fabs(mid_z - centre->second) > 1.0f) return 40;
+    Camera low; low.pitch = Camera::kMinPitch;
+    if (camera_ground_point(low, 16.0f/9.0f, 150.0f, 0, -1.0f))
+      return 41;
+    if (camera_ground_point(c, 16.0f/9.0f, 150.0f,
+                            std::nan(""), 0)) return 42;
+    // Round-trip: projecting the centre ground hit returns
+    // NDC ~0 (picking and rendering agree).
+    project(centre->first, 0.0f, centre->second, o);
+    if (o[3] <= 0 || std::fabs(o[0]/o[3]) > 0.001f ||
+        std::fabs(o[1]/o[3]) > 0.001f) return 43;
+    std::printf("camera ok eye=%.0f,%.0f,%.0f\n", e0[0], e0[1], e0[2]);
   }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),

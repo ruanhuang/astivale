@@ -19,7 +19,11 @@ ASan tests pass); Kotlin palette rendering written locally 2027-01-02
 Apply with OK/REJECTED feedback, speed pause/1x/2x/4x;
 entries mirror tool_palette.hpp ids/defaults, verified by
 script; VI/EN by locale) plus treasury in the live HUD
-overlay. Pending CI/emulator verification on next push.
+overlay. VERIFIED 2027-01-02 commit 3db3790, CI run
+53187437457 all success; emulator screenshot shows
+palette bar (HOMES X100 @D0, D0, X100, APPLY, 1X) +
+income/property tax row + treasury HUD; scripted tool
+accepted/applied, save ok, renderer ready (SwiftShader).
 The sim has 26 command types but no player-facing path to
 them: the shell only shows stats. A playable vertical
 slice needs touch tools -> commands without UI code ever
