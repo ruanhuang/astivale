@@ -102,16 +102,16 @@ void Sim::tick() {
         if (c.district < 0) break;
         // Construction costs (ADR 0007 slice 3): positive
         // builds spend treasury, partial when unaffordable;
-        // demolition free, no refund. A build that can
-        // afford zero units creates no district row.
+        // demolition refunds salvage (slice 6). A build that
+        // can afford zero units creates no district row.
+        const int kind =
+            c.type == CommandType::kBuildHomes ? 0
+            : c.type == CommandType::kAddJobs ? 1
+            : 2 + (static_cast<int>(c.type) -
+                   static_cast<int>(
+                       CommandType::kAddFoodCapacity));
         int64_t effective = c.amount;
         if (c.amount > 0) {
-          const int kind =
-              c.type == CommandType::kBuildHomes ? 0
-              : c.type == CommandType::kAddJobs ? 1
-              : 2 + (static_cast<int>(c.type) -
-                     static_cast<int>(
-                         CommandType::kAddFoodCapacity));
           const ConstructionQuote q =
               construction_quote(kind, c.amount, treasury_);
           effective = q.built;
@@ -142,7 +142,20 @@ void Sim::tick() {
           field = &districts_.transport_capacity[idx];
         else if (c.type == CommandType::kAddGreenCapacity)
           field = &districts_.green_capacity[idx];
+        const int64_t before_field = *field;
         *field = clamped_add(*field, effective);
+        if (effective < 0) {
+          // Salvage on actually-demolished units only.
+          const int64_t demolished = before_field - *field;
+          const int64_t refund = salvage_refund(kind, demolished);
+          __int128 balance =
+              static_cast<__int128>(treasury_) + refund;
+          treasury_ = balance > kMaxBalance
+                          ? kMaxBalance
+                          : static_cast<int64_t>(balance);
+          last_construction_ = {c.type, c.district, c.amount,
+                                -demolished, 0, refund};
+        }
         break;
       }
     }
@@ -151,6 +164,9 @@ void Sim::tick() {
   // Monthly demographic step over cohorts, housing-capped. Integer
   // only; seed/tick-keyed stochastic rounding (cohorts.hpp).
   if (tick_ % 3600 == 0) {
+    // Deficit austerity (ADR 0007 slice 5) reads the treasury
+    // at month entry, before this month's budget step.
+    const int64_t austerity = deficit_austerity_milli(treasury_);
     // Service condition decay (ADR 0006 slice 2): built
     // services wear monthly before needs/demography read
     // effective coverage; unbuilt services stay as-built.
@@ -189,11 +205,12 @@ void Sim::tick() {
              demographic_multipliers_for(
                  effective_coverage_milli(svc.health_capacity,
                                           t.residents,
-                                          staffing.health, cond.v[1]),
+                                          staffing.health, cond.v[1],
+                                          austerity),
                  effective_coverage_milli(svc.education_capacity,
                                           t.residents,
                                           staffing.education,
-                                          cond.v[2]))});
+                                          cond.v[2], austerity))});
       }
       cohort_monthly_step(&cohorts_, seed_, tick_, kBirthPerMille,
                           kDeathPerMille, capacity, &rates);
@@ -255,7 +272,8 @@ void Sim::tick() {
       const DistrictNeeds needs = needs_from_services_staffed(
           housing_milli, d_services, residents, employed_d,
           row < districts_.size() ? districts_.condition_of(row)
-                                  : DistrictCondition{});
+                                  : DistrictCondition{},
+          austerity);
       int64_t employment_milli = -500;
       if (residents > 0) {
         __int128 ratio = static_cast<__int128>(d_jobs) * 1000 /

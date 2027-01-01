@@ -1192,11 +1192,23 @@ int main() {
       assert(town.treasury() ==
              sim::kFoundingTreasury - 4000 - 12000);
       assert(town.last_construction().spent == 12000);
-      // Demolition: free, no refund.
+      // Demolition: salvage refund 1/4 of unit cost (slice 6):
+      // 400 homes * 4 / 4 = 400 back, report carries it.
       const int64_t before = town.treasury();
       town.enqueue({2, sim::CommandType::kBuildHomes, -400, 0});
       town.tick();
-      assert(town.homes() == 600 && town.treasury() == before);
+      assert(town.homes() == 600 &&
+             town.treasury() == before + 400);
+      assert(town.last_construction().refund == 400 &&
+             town.last_construction().built == -400);
+      assert(sim::salvage_refund(3, 100) == 300);
+      assert(sim::salvage_refund(9, 100) == 0);
+      assert(sim::salvage_refund(0, -5) == 0);
+      // Over-demolition refunds only what existed.
+      town.enqueue({3, sim::CommandType::kBuildHomes, -100000, 0});
+      town.tick();
+      assert(town.homes() == 0 &&
+             town.last_construction().refund == 600);
       // Unaffordable build: partial, treasury never negative
       // from construction, shortfall in report.
       sim::Sim poor(6);
@@ -1212,6 +1224,58 @@ int main() {
       assert(poor.jobs() == 0 && poor.districts().size() == 1);
       std::printf("construction homes=1000 health=1000 "
                   "spent=16000 partial=125000\n");
+    }
+    // Deficit consequences (ADR 0007 slice 5): austerity
+    // bands, effective coverage scaling, debt interest exact,
+    // and a deficit city grows slower than a solvent twin.
+    {
+      assert(sim::deficit_austerity_milli(0) == 1000);
+      assert(sim::deficit_austerity_milli(-1) == 750);
+      assert(sim::deficit_austerity_milli(-100000) == 750);
+      assert(sim::deficit_austerity_milli(-100001) == 500);
+      assert(sim::deficit_austerity_milli(-500001) == 250);
+      assert(sim::effective_coverage_milli(1000, 1000, 1000,
+                                           1000, 500) == 500);
+      assert(sim::effective_coverage_milli(1000, 1000, 1000) ==
+             1000);
+      sim::DistrictTable empty;
+      auto owed = sim::monthly_budget(-200000, 0, empty);
+      assert(owed.applied && owed.debt_interest == 1000 &&
+             owed.net == -1000 &&
+             owed.balance_after == -201000 && owed.deficit);
+      auto solvent = sim::monthly_budget(200000, 0, empty);
+      assert(solvent.debt_interest == 0 && solvent.net == 0);
+      auto run_city = [](int64_t treasury) {
+        sim::CohortTable cohorts;
+        cohorts.resize(1);
+        cohorts.residents[0] = 500;
+        sim::DistrictTable districts;
+        districts.append_row(0);
+        districts.homes[0] = 1000;
+        districts.jobs[0] = 300;
+        districts.food_capacity[0] = 1000;
+        districts.health_capacity[0] = 1000;
+        districts.education_capacity[0] = 1000;
+        districts.leisure_capacity[0] = 1000;
+        districts.safety_capacity[0] = 1000;
+        districts.transport_capacity[0] = 1000;
+        districts.green_capacity[0] = 1000;
+        sim::Sim city = sim::Sim::restore(42, 0, cohorts,
+                                          districts, treasury,
+                                          100);
+        for (int i = 0; i < 3600 * 12; ++i) city.tick();
+        return city;
+      };
+      auto rich = run_city(500000);
+      auto broke_city = run_city(-600000);
+      assert(broke_city.population() < rich.population());
+      assert(broke_city.last_budget().debt_interest > 0);
+      std::printf("deficit pop solvent=%lld broke=%lld "
+                  "interest=%lld\n",
+                  (long long)rich.population(),
+                  (long long)broke_city.population(),
+                  (long long)broke_city.last_budget()
+                      .debt_interest);
     }
     std::printf("budget tax=%lld upkeep=%lld balance=%lld\n",
                 (long long)m.tax_revenue, (long long)m.upkeep,

@@ -149,7 +149,9 @@ extern "C" void android_main(struct android_app* app) {
     std::string line = "astivale districts:";
     char buf[112];
     for (const auto& d : astivale::sim::district_summaries(
-             sim.cohorts(), sim.districts())) {
+             sim.cohorts(), sim.districts(),
+             astivale::sim::deficit_austerity_milli(
+                 sim.treasury()))) {
       std::snprintf(buf, sizeof(buf),
                     " %d:%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld/%lld",
                     d.district,

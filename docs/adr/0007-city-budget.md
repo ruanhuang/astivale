@@ -1,7 +1,8 @@
 # ADR 0007: City budget
 
-Status: slices 1-2 CI-verified (run 53146268440); slice 3
-(construction costs) written locally, pending CI.
+Status: slices 1-4 CI-verified (construction + property tax
+run 53149619575, shell treasury 481900); slices 5-6 written
+locally, pending CI.
 
 Plan 13.4: taxes fund public-service wages, maintenance and
 investment; player policy is a command. ADR 0006 slice 2
@@ -29,13 +30,23 @@ investment; player policy is a command. ADR 0006 slice 2
   unaffordable builds partially build affordable whole
   units with exact spend and a visible shortfall report
   (`last_construction`), never into deficit; demolition
-  free, no refund. No snapshot change (treasury already
+  free (salvage in slice 6). No snapshot change (treasury already
   persisted). Acceptance: exact quotes, partial/zero-
   affordable cases, demolition, hostile INT64_MAX.
 - Tax burden landed with condition state (utility
   -tax_per_mille/2, A/B pop 2452 vs 1836).
 - Slice 4 (property tax): flat 1/home/month [GT] in
   monthly_budget, reported separately; rate policy later.
-- Later: business/consumption taxes, loans and
-  interest, salvage, construction queue/time; each its own
-  slice with A/B evidence.
+- Slice 5 (deficit consequences): debt interest 5 per
+  mille/month [GT] on negative opening balance; austerity
+  factor by debt band (750/500/250) scales effective
+  coverage in needs/demography/tiers/summaries, derived
+  from treasury at month entry, no new saved state.
+  Acceptance: exact interest, band edges, deficit twin
+  grows slower (pop 1112 vs 1469 / 12 months, host).
+- Slice 6 (salvage): demolition refunds 1/4 unit cost per
+  actually-demolished unit, floored, in the construction
+  report; over-demolition refunds only what existed.
+- Later: business/consumption taxes, loan principal/credit
+  limits, construction queue/time; each its own slice with
+  A/B evidence.

@@ -767,18 +767,34 @@ struct DistrictCondition {
     return w;
   }
 };
+// Deficit austerity (ADR 0007 slice 5, derived from treasury,
+// no new state): a city in deficit cannot fund full service
+// delivery, so effective coverage scales by a factor that
+// deepens with the debt [GT bands]: solvent 1000, debt up to
+// 100k -> 750, up to 500k -> 500, beyond -> 250. Applied in
+// needs/demography/tiers/summaries alike so HUD and sim agree.
+inline int64_t deficit_austerity_milli(int64_t treasury) {
+  if (treasury >= 0) return 1000;
+  if (treasury >= -100'000) return 750;
+  if (treasury >= -500'000) return 500;
+  return 250;
+}
 inline int64_t effective_coverage_milli(int64_t capacity,
                                         int64_t residents,
                                         int64_t staffing_milli,
-                                        int64_t condition_milli = 1000) {
+                                        int64_t condition_milli = 1000,
+                                        int64_t austerity_milli = 1000) {
   const int64_t staff = staffing_milli < 0 ? 0
       : (staffing_milli > 1000 ? 1000 : staffing_milli);
   const int64_t raw = service_coverage_milli(capacity, residents);
   const int64_t staffed = static_cast<int64_t>(
       static_cast<__int128>(raw) * (500 + staff / 2) / 1000);
+  const int64_t aust = austerity_milli < 0 ? 0
+      : (austerity_milli > 1000 ? 1000 : austerity_milli);
   return static_cast<int64_t>(
       static_cast<__int128>(staffed) *
-      condition_factor_milli(condition_milli) / 1000);
+      condition_factor_milli(condition_milli) / 1000 * aust /
+      1000);
 }
 
 // Effective service tiers (ADR 0006): same 0-4 scale as the
@@ -790,11 +806,13 @@ inline int64_t effective_coverage_milli(int64_t capacity,
 inline int64_t effective_service_tier(int64_t capacity,
                                       int64_t residents,
                                       int64_t staffing_milli,
-                                      int64_t condition_milli = 1000) {
+                                      int64_t condition_milli = 1000,
+                                      int64_t austerity_milli = 1000) {
   if (capacity <= 0) return 0;
   if (residents <= 0) return 3;
   const int64_t eff = effective_coverage_milli(
-      capacity, residents, staffing_milli, condition_milli);
+      capacity, residents, staffing_milli, condition_milli,
+      austerity_milli);
   if (eff >= 1000)
     return static_cast<__int128>(capacity) * 2 >=
                    static_cast<__int128>(residents) * 3
@@ -806,24 +824,25 @@ inline int64_t effective_service_tier(int64_t capacity,
 inline DistrictServiceTiers effective_service_tiers_of(
     const DistrictServices& s, int64_t residents,
     int64_t employed_pool,
-    const DistrictCondition& condition = {}) {
+    const DistrictCondition& condition = {},
+    int64_t austerity_milli = 1000) {
   const DistrictStaffing st = service_staffing_of(s, employed_pool);
   DistrictServiceTiers t;
-  t.food = effective_service_tier(s.food_capacity, residents, st.food, condition.v[0]);
+  t.food = effective_service_tier(s.food_capacity, residents, st.food, condition.v[0], austerity_milli);
   t.health =
-      effective_service_tier(s.health_capacity, residents, st.health, condition.v[1]);
+      effective_service_tier(s.health_capacity, residents, st.health, condition.v[1], austerity_milli);
   t.education = effective_service_tier(s.education_capacity,
                                        residents, st.education,
-                                       condition.v[2]);
+                                       condition.v[2], austerity_milli);
   t.leisure =
-      effective_service_tier(s.leisure_capacity, residents, st.leisure, condition.v[3]);
+      effective_service_tier(s.leisure_capacity, residents, st.leisure, condition.v[3], austerity_milli);
   t.safety =
-      effective_service_tier(s.safety_capacity, residents, st.safety, condition.v[4]);
+      effective_service_tier(s.safety_capacity, residents, st.safety, condition.v[4], austerity_milli);
   t.transport = effective_service_tier(s.transport_capacity,
-                                       residents, st.transport, condition.v[5]);
+                                       residents, st.transport, condition.v[5], austerity_milli);
   t.environment =
       effective_service_tier(s.green_capacity, residents,
-                             st.environment, condition.v[6]);
+                             st.environment, condition.v[6], austerity_milli);
   return t;
 }
 
@@ -994,23 +1013,24 @@ inline DistrictNeeds needs_from_services(int64_t housing_milli,
 inline DistrictNeeds needs_from_services_staffed(
     int64_t housing_milli, const DistrictServices& s,
     int64_t residents, int64_t employed_pool,
-    const DistrictCondition& condition = {}) {
+    const DistrictCondition& condition = {},
+    int64_t austerity_milli = 1000) {
   const DistrictStaffing st = service_staffing_of(s, employed_pool);
   DistrictNeeds n;
   n.housing = housing_milli;
-  n.food = effective_coverage_milli(s.food_capacity, residents, st.food, condition.v[0]);
+  n.food = effective_coverage_milli(s.food_capacity, residents, st.food, condition.v[0], austerity_milli);
   n.health =
-      effective_coverage_milli(s.health_capacity, residents, st.health, condition.v[1]);
+      effective_coverage_milli(s.health_capacity, residents, st.health, condition.v[1], austerity_milli);
   n.education = effective_coverage_milli(s.education_capacity,
-                                         residents, st.education, condition.v[2]);
+                                         residents, st.education, condition.v[2], austerity_milli);
   n.leisure =
-      effective_coverage_milli(s.leisure_capacity, residents, st.leisure, condition.v[3]);
+      effective_coverage_milli(s.leisure_capacity, residents, st.leisure, condition.v[3], austerity_milli);
   n.safety =
-      effective_coverage_milli(s.safety_capacity, residents, st.safety, condition.v[4]);
+      effective_coverage_milli(s.safety_capacity, residents, st.safety, condition.v[4], austerity_milli);
   n.transport = effective_coverage_milli(s.transport_capacity,
-                                         residents, st.transport, condition.v[5]);
+                                         residents, st.transport, condition.v[5], austerity_milli);
   n.environment =
-      effective_coverage_milli(s.green_capacity, residents, st.environment, condition.v[6]);
+      effective_coverage_milli(s.green_capacity, residents, st.environment, condition.v[6], austerity_milli);
   return n;
 }
 
@@ -1051,7 +1071,8 @@ struct DistrictSummary {
   int64_t utility_milli = 500;
 };
 inline std::vector<DistrictSummary> district_summaries(
-    const CohortTable& cohorts, const DistrictTable& districts) {
+    const CohortTable& cohorts, const DistrictTable& districts,
+    int64_t austerity_milli = 1000) {
   std::vector<DistrictSummary> out;
   if (!cohorts.invariants_hold() || !districts.invariants_hold())
     return out;
@@ -1112,12 +1133,13 @@ inline std::vector<DistrictSummary> district_summaries(
     }
     d.service_tiers = service_tiers_of(d.services, d.residents);
     d.effective_tiers = effective_service_tiers_of(
-        d.services, d.residents, d.employed, d.condition);
+        d.services, d.residents, d.employed, d.condition,
+        austerity_milli);
     d.staffing = service_staffing_of(d.services, d.employed);
     d.utility_milli = district_utility_milli_resident_weighted(
         needs_from_services_staffed(housing, d.services,
                                     d.residents, d.employed,
-                                    d.condition),
+                                    d.condition, austerity_milli),
         cohorts, d.district);
   }
   return out;

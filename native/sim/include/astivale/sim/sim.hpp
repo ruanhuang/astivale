@@ -142,6 +142,7 @@ class Sim {
     int64_t requested = 0;
     int64_t built = 0;
     int64_t spent = 0;
+    int64_t refund = 0;  // salvage on demolition, slice 6
   };
   const ConstructionReport& last_construction() const {
     return last_construction_;

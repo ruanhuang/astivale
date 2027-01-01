@@ -22,6 +22,7 @@ struct BudgetMonth {
   int64_t tax_revenue = 0;       // income tax only
   int64_t property_tax = 0;      // per-home levy, see below
   int64_t upkeep = 0;
+  int64_t debt_interest = 0;  // on negative balance, slice 5
   int64_t net = 0;
   int64_t balance_after = 0;
   bool deficit = false;
@@ -70,13 +71,22 @@ inline BudgetMonth monthly_budget(int64_t balance,
     if (v < -kMaxBalance) return -kMaxBalance;
     return static_cast<int64_t>(v);
   };
+  // Debt interest (ADR 0007 slice 5): 5 per mille per month
+  // [GT] on a negative opening balance, so a deficit left
+  // alone deepens visibly instead of sitting free. Solvent
+  // cities pay none; interest is reported separately.
+  __int128 interest = balance < 0
+      ? -static_cast<__int128>(clamp_money(balance)) * 5 / 1000
+      : 0;
+  out.debt_interest = clamp_money(interest);
   out.tax_revenue = clamp_money(tax);
   out.property_tax = clamp_money(property_tax);
   out.upkeep = clamp_money(upkeep);
-  out.net = clamp_money(tax + property_tax - upkeep);
+  out.net = clamp_money(tax + property_tax - upkeep -
+                        interest);
   out.balance_after = clamp_money(
       static_cast<__int128>(clamp_money(balance)) + tax +
-      property_tax - upkeep);
+      property_tax - upkeep - interest);
   out.deficit = out.balance_after < 0;
   out.applied = true;
   return out;
@@ -116,6 +126,21 @@ inline ConstructionQuote construction_quote(int kind,
   q.spent = q.built * q.unit_cost;
   q.fully_funded = q.built == requested;
   return q;
+}
+
+// Salvage (ADR 0007 slice 6, pure): demolishing built units
+// refunds one quarter of the unit construction cost per
+// actually-demolished unit [GT], floored. Refund < cost, so
+// build-demolish cycles always lose money. Hostile kinds or
+// non-positive counts refund nothing.
+inline int64_t salvage_refund(int kind, int64_t demolished) {
+  static constexpr int64_t kUnitCost[9] = {4, 6, 3, 12, 8,
+                                           5, 7, 9, 2};
+  if (kind < 0 || kind > 8 || demolished <= 0) return 0;
+  __int128 refund =
+      static_cast<__int128>(demolished) * kUnitCost[kind] / 4;
+  return refund > kMaxBalance ? kMaxBalance
+                              : static_cast<int64_t>(refund);
 }
 
 }  // namespace astivale::sim

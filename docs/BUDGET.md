@@ -31,7 +31,9 @@ Monthly step, after wage income assignment:
   build the treasury cannot fully fund builds only the
   affordable whole units (partial build, exact spend,
   construction never drives the treasury negative; upkeep
-  still can). Demolition is free and refunds nothing.
+  still can). Demolition refunds salvage of 1/4 unit cost per actually-
+  demolished unit (slice 6, floored; refund < cost so cycles
+  lose money), reported in `last_construction().refund`.
   `Sim::last_construction()` reports requested/built/spent
   so a shortfall is visible, never silent. Restored saves
   keep their saved treasury (no second grant).
@@ -39,8 +41,17 @@ Monthly step, after wage income assignment:
   month [GT], due even on empty homes, no policy knob yet.
   `BudgetMonth.property_tax` is reported separately from
   income-tax revenue.
-- Not yet: business/consumption taxes,
-  loans/interest, salvage refunds, construction queue/time.
+- Deficit consequences (ADR 0007 slice 5): debt interest
+  5 per mille/month [GT] on a negative opening balance,
+  reported as `BudgetMonth.debt_interest`; service austerity
+  scales effective coverage by debt band (solvent 1000,
+  debt <=100k 750, <=500k 500, beyond 250 [GT]) in needs,
+  demography, effective tiers and summaries alike, reading
+  the treasury at month entry. No new saved state (derived
+  from treasury). A deficit twin city grows slower than a
+  solvent one (host test).
+- Not yet: business/consumption taxes, loan principal/
+  credit limits, construction queue/time.
 
 Host evidence (placeholder rates, not balance tuning):
 headless seed 42 / 100k ticks treasury 5348950, pop 2854,
