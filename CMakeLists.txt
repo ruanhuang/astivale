@@ -26,4 +26,7 @@ else()
   add_executable(astivale_tests tests/test_sim.cpp)
   target_link_libraries(astivale_tests PRIVATE astivale_sim)
   add_test(NAME astivale_tests COMMAND astivale_tests)
+  add_executable(astivale_bench_traffic bench/traffic_bench.cpp)
+  add_test(NAME astivale_bench_traffic_quick
+           COMMAND astivale_bench_traffic --quick)
 endif()

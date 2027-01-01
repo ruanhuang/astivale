@@ -61,4 +61,7 @@ android {
 
 dependencies {
     implementation("androidx.games:games-activity:4.4.2")
+    // GameActivity extends AppCompatActivity; the AppCompat theme in
+    // the manifest needs the library declared explicitly.
+    implementation("androidx.appcompat:appcompat:1.7.0")
 }
