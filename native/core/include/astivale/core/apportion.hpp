@@ -4,6 +4,7 @@
 // Every population/economy move is an integer transfer between
 // cells, so totals conserve exactly and results are deterministic
 // for a given counter-RNG key on every device/thread count.
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -50,15 +51,19 @@ inline bool largest_remainder(int64_t total,
     remainder[i] = exact % wsum;
     assigned += result[i];
   }
-  // Hand out the leftover (< n) one by one, largest remainder
-  // first, index tie-break: deterministic, no sort needed at
-  // cohort-table sizes and stable across platforms.
-  for (int64_t left = total - assigned; left > 0; --left) {
-    size_t best = 0;
-    for (size_t i = 1; i < weights.size(); ++i)
-      if (remainder[i] > remainder[best]) best = i;
-    result[best] += 1;
-    remainder[best] = -1;  // each cell gains at most one leftover
+  // Hand out the leftover (< n), largest remainder first, index
+  // tie-break. Sort indices once: O(n log n). (The naive rescan
+  // was O(n^2): cohort bench 8192 cohorts x 12 months took
+  // 3.2 s host vs 9 ms for the demographic step alone.)
+  const int64_t left = total - assigned;
+  if (left > 0) {
+    std::vector<size_t> order(weights.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](size_t x, size_t y) {
+      if (remainder[x] != remainder[y]) return remainder[x] > remainder[y];
+      return x < y;
+    });
+    for (int64_t k = 0; k < left; ++k) result[order[static_cast<size_t>(k)]] += 1;
   }
   *out = result;
   return true;

@@ -137,4 +137,39 @@ inline CohortStepResult cohort_monthly_step(CohortTable* table,
   return out;
 }
 
+// Employment assignment (Phase 1): distribute available jobs over
+// cohorts proportional to residents (largest-remainder, exact
+// conservation), capped by labour participation. assigned ==
+// min(jobs, floor(total_residents * participation_per_mille/1000))
+// exactly; per-cohort employed never exceeds residents (I3).
+// Deterministic, index-ordered; hostile inputs clamp; a broken
+// table is left untouched (fail closed).
+struct EmploymentResult {
+  int64_t assigned = 0;
+  bool applied = false;
+};
+inline EmploymentResult assign_employment(CohortTable* table,
+                                          int64_t jobs_available,
+                                          int64_t participation_per_mille) {
+  EmploymentResult out;
+  if (!table || !table->invariants_hold()) return out;
+  const int64_t part = participation_per_mille < 0 ? 0
+      : (participation_per_mille > 1000 ? 1000 : participation_per_mille);
+  const int64_t total = table->total_residents();
+  __int128 eligible = static_cast<__int128>(total) * part / 1000;
+  int64_t target = jobs_available < 0 ? 0 : jobs_available;
+  if (static_cast<__int128>(target) > eligible)
+    target = static_cast<int64_t>(eligible);
+  std::vector<int64_t> shares;
+  if (!core::largest_remainder(target, table->residents, &shares))
+    return out;  // only when total==0 and target>0 (impossible: capped)
+  for (size_t i = 0; i < table->size(); ++i) {
+    if (shares[i] > table->residents[i]) shares[i] = table->residents[i];
+    table->employed[i] = shares[i];
+    out.assigned += shares[i];
+  }
+  out.applied = table->invariants_hold() && out.assigned == target;
+  return out;
+}
+
 }  // namespace astivale::sim

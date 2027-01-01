@@ -125,6 +125,36 @@ int main() {
     assert(t.total_residents() == 200000 + r.births - r.deaths);
   }
 
+  // Employment assignment: exact conservation, participation cap.
+  {
+    auto t = make_cohorts();  // 88110 residents
+    auto r = sim::assign_employment(&t, 40000, 600);
+    assert(r.applied && r.assigned == 40000 && t.invariants_hold());
+    int64_t sum = 0; for (int64_t e : t.employed) sum += e;
+    assert(sum == 40000);
+    // Jobs beyond participation cap at floor(88110*0.6)=52866.
+    auto r2 = sim::assign_employment(&t, INT64_MAX, 600);
+    assert(r2.applied && r2.assigned == 52866 && t.invariants_hold());
+    // Zero/negative jobs and participation; hostile clamps.
+    assert(sim::assign_employment(&t, -5, 600).assigned == 0);
+    assert(sim::assign_employment(&t, 1000, -1).assigned == 0);
+    auto r3 = sim::assign_employment(&t, 1000, INT64_MAX);
+    assert(r3.applied && r3.assigned == 1000);
+    // Deterministic: same input, same hash.
+    auto a = make_cohorts(); auto b = make_cohorts();
+    sim::assign_employment(&a, 12345, 550);
+    sim::assign_employment(&b, 12345, 550);
+    assert(a.state_hash() == b.state_hash());
+    // Broken table fails closed untouched; empty table ok.
+    a.employed[0] = a.residents[0] + 1;
+    uint64_t bh = a.state_hash();
+    assert(!sim::assign_employment(&a, 10, 500).applied);
+    assert(a.state_hash() == bh);
+    sim::CohortTable empty; empty.resize(2);
+    auto re = sim::assign_employment(&empty, 10, 500);
+    assert(re.applied && re.assigned == 0);
+  }
+
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }

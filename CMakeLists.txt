@@ -68,10 +68,18 @@ if(ANDROID)
     ${ASTIVALE_SHADER_DIR}/instanced_frag_spv.h)
   target_include_directories(astivale PRIVATE
     native/render/include native/save/include ${ASTIVALE_SHADER_DIR})
+  # whole-archive: GameActivity JNI entry points
+  # (initializeNativeCode etc.) are looked up by name at runtime,
+  # so the linker otherwise strips them from the static lib and
+  # the app dies in GameActivity.onCreate with
+  # UnsatisfiedLinkError (emulator evidence run 53127228577;
+  # likely also the v0.0.1/v0.0.2 device crash).
   target_link_libraries(astivale PRIVATE
     astivale_sim
     astivale_sqlite
+    "-Wl,--whole-archive"
     game-activity::game-activity_static
+    "-Wl,--no-whole-archive"
     android
     log
     vulkan)

@@ -30,3 +30,21 @@ local emulator.
   with the process alive passes smoke but must be recorded.
 - v0.0.2 was sent before this gate existed, is not recalled,
   and Nam does not need to test it.
+
+## Evidence log
+
+- Run 53123202459 (f12e105): cancelled at 25-min timeout; AVD
+  home mismatch, emulator exited, adb hung. Fixed: pinned
+  ANDROID_AVD_HOME, ini check, timeouts, image cache.
+- Run 53126206003 (c60ac5e): host + android success,
+  emulator-smoke FAILURE: process crash markers in logcat,
+  native shell/save self-check lines absent. Cause not yet
+  identified; smoke script now prints tag-filtered logcat
+  (astivale/AndroidRuntime/DEBUG/libc) and startup breadcrumbs
+  (JNI_OnLoad, android_main, onCreate) so the next run names
+  the failing stage. Not green yet; nothing sent to Nam.
+- Run 53127228577 (93768e7): root cause found via tag logcat:
+  UnsatisfiedLinkError GameActivity.initializeNativeCode --
+  game-activity static lib JNI symbols stripped by linker.
+  Fix: --whole-archive around game-activity_static. Likely
+  also the v0.0.1/v0.0.2 Galaxy A32 launch crash.

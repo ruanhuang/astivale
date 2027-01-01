@@ -40,6 +40,12 @@ bool run_year(CohortTable* t, double* ms_out) {
     if (!r.applied || !t->invariants_hold()) return false;
     if (t->total_residents() != before + r.births - r.deaths)
       return false;
+    // Employment at scale: jobs = 45% of residents, participation
+    // 600 permille, exact assigned count every month.
+    int64_t jobs = t->total_residents() * 45 / 100;
+    auto e = assign_employment(t, jobs, 600);
+    if (!e.applied || e.assigned != jobs || !t->invariants_hold())
+      return false;
   }
   *ms_out = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - start)
