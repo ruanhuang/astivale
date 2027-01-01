@@ -24,6 +24,9 @@ class MainActivity : GameActivity() {
 
     private external fun nativeSetInstanceCount(count: Int)
     private external fun nativeGetStats(): String
+    private external fun nativePlayerTool(tool: Int, district: Int, amount: Long): Boolean
+    private external fun nativeSetSpeed(speed: Int)
+    private external fun nativeSetThermalSevere(severe: Boolean)
 
     private fun safeSetInstanceCount(count: Int) {
         if (loadError != null) return
@@ -73,6 +76,25 @@ class MainActivity : GameActivity() {
         }
         safeSetInstanceCount(instanceChoice)
         Log.i(TAG, "P3 requested instances=$requested (0=default 12000)")
+        // ADR 0018 shell wiring: scripted tool/speed via intent
+        // extras (emulator smoke proof; touch palette is slice 3).
+        // Native validates fail-closed; Kotlin never builds commands.
+        if (loadError == null) try {
+            val speed = intent?.getIntExtra("speed", 1) ?: 1
+            nativeSetSpeed(speed)
+            // Fresh launch only: recreate() must not re-apply
+            // the scripted tool from the original intent.
+            val tool = if (savedInstanceState == null)
+                intent?.getIntExtra("tool", 0) ?: 0 else 0
+            if (tool != 0) {
+                val district = intent?.getIntExtra("district", 0) ?: 0
+                val amount = (intent?.getIntExtra("amount", 0) ?: 0).toLong()
+                val accepted = nativePlayerTool(tool, district, amount)
+                Log.i(TAG, "astivale tool intent tool=$tool district=$district amount=$amount accepted=$accepted")
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "native tool/speed call failed", t)
+        }
 
         val pm = try {
             getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -80,9 +102,15 @@ class MainActivity : GameActivity() {
         if (pm != null) try {
             thermalStatus = pm.currentThermalStatus
             Log.i(TAG, "P3 thermal status=$thermalStatus")
+            if (loadError == null) try {
+                nativeSetThermalSevere(thermalStatus >= 3)
+            } catch (t: Throwable) { Log.e(TAG, "native thermal call failed", t) }
             val listener = PowerManager.OnThermalStatusChangedListener { status ->
                 thermalStatus = status
                 Log.i(TAG, "P3 thermal status changed=$status")
+                if (loadError == null) try {
+                    nativeSetThermalSevere(status >= 3)
+                } catch (t: Throwable) { Log.e(TAG, "native thermal call failed", t) }
             }
             thermalListener = listener
             pm.addThermalStatusListener(mainExecutor, listener)

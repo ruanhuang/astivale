@@ -15,6 +15,8 @@
 #include "astivale/render/p3_config.hpp"
 #include "astivale/render/vulkan_renderer.hpp"
 #include "astivale/save/sqlite_store.hpp"
+#include "astivale/sim/game_clock.hpp"
+#include "astivale/sim/player_tools.hpp"
 #include "astivale/sim/sim.hpp"
 #include "astivale/sim/snapshot.hpp"
 
@@ -32,6 +34,15 @@ std::atomic<uint32_t> g_instance_count{
 std::atomic<astivale::render::VulkanRenderer*> g_renderer{nullptr};
 // Save self-check result for the overlay: 0 pending, 1 ok, 2 fail.
 std::atomic<int> g_save_state{0};
+// ADR 0018 shell wiring: UI/JNI thread stages validated player
+// tools here; the sim thread drains at its next tick. Speed and
+// thermal state cross threads as atomics, read once per frame.
+astivale::sim::PlayerCommandQueue g_player_queue;
+std::atomic<uint32_t> g_speed{1};
+std::atomic<bool> g_thermal_severe{false};
+std::atomic<int64_t> g_live_tick{0};
+std::atomic<int64_t> g_live_population{0};
+std::atomic<int64_t> g_applied_tools{0};
 
 // Defensive startup probe of the real save path (SQLite WAL store
 // in internal storage): write one generation holding the sim
@@ -170,7 +181,8 @@ extern "C" void android_main(struct android_app* app) {
     if (previous_generation >= 0) {
       astivale::save::GenerationInfo info;
       std::vector<astivale::save::ChunkRow> rows;
-      if (city_store.read_generation(1, &info, &rows) &&
+      if (city_store.read_generation(previous_generation, &info,
+                                       &rows) &&
           rows.size() == 1) {
         saved_bytes = rows[0].blob;
         saved_blob = &saved_bytes;
@@ -291,6 +303,23 @@ extern "C" void android_main(struct android_app* app) {
     LOGE("astivale save self-check FAILED; shell stays alive");
   }
 
+  // ADR 0018 slice 2+4 shell wiring: live sim loop. Startup
+  // month + generation save above stay the deterministic
+  // smoke evidence; from here GameClock converts real frame
+  // time to ticks (pause/1x/2x/4x, thermal-severe halves,
+  // stall backlog dropped visibly), staged player tools
+  // drain before ticks, and the city saves once per game
+  // month (3600 ticks = 60 s at 1x) with generations pruned
+  // to 3, so save cadence is bounded. A 15 s smoke launch
+  // advances ~900 ticks and writes no extra generation.
+  astivale::sim::GameClock clock;
+  auto last_frame = std::chrono::steady_clock::now();
+  int64_t ticks_since_save = 0;
+  int64_t ticks_since_log = 0;
+  int64_t live_generation = next_generation;
+  g_live_tick.store(static_cast<int64_t>(sim.tick_count()));
+  g_live_population.store(sim.population());
+
   Shell shell;
   g_renderer.store(&shell.renderer);
   app->userData = &shell;
@@ -308,6 +337,79 @@ extern "C" void android_main(struct android_app* app) {
       source->process(app, source);
     }
     if (shell.window_ready) {
+      const auto now = std::chrono::steady_clock::now();
+      const int64_t frame_micros =
+          std::chrono::duration_cast<std::chrono::microseconds>(
+              now - last_frame)
+              .count();
+      last_frame = now;
+      clock.set_speed(static_cast<astivale::sim::GameSpeed>(
+          g_speed.load()));
+      clock.set_thermal_severe(g_thermal_severe.load());
+      const int64_t ticks = clock.advance(frame_micros);
+      if (ticks > 0) {
+        const size_t applied = g_player_queue.drain_into(
+            sim, sim.tick_count() + 1);
+        if (applied > 0) {
+          g_applied_tools.fetch_add(
+              static_cast<int64_t>(applied));
+          LOGI("astivale tool applied count=%zu tick=%lld",
+               applied,
+               static_cast<long long>(sim.tick_count() + 1));
+        }
+        for (int64_t i = 0; i < ticks; ++i) sim.tick();
+        ticks_since_save += ticks;
+        ticks_since_log += ticks;
+        g_live_tick.store(
+            static_cast<int64_t>(sim.tick_count()));
+        g_live_population.store(sim.population());
+        if (ticks_since_log >= 300) {
+          ticks_since_log = 0;
+          LOGI("astivale live tick=%lld pop=%lld treasury=%lld "
+               "speed=%u thermal_severe=%d dropped=%lld "
+               "applied_tools=%lld hash=%016llx",
+               static_cast<long long>(sim.tick_count()),
+               static_cast<long long>(sim.population()),
+               static_cast<long long>(sim.treasury()),
+               g_speed.load(),
+               g_thermal_severe.load() ? 1 : 0,
+               static_cast<long long>(clock.dropped_ticks()),
+               static_cast<long long>(g_applied_tools.load()),
+               static_cast<unsigned long long>(
+                   sim.state_hash()));
+        }
+        if (ticks_since_save >= 3600) {
+          ticks_since_save = 0;
+          if (city_store_open) {
+            const std::vector<uint8_t> blob =
+                astivale::sim::encode_snapshot(
+                    astivale::sim::snapshot_of(sim, sim.seed()));
+            bool saved = false;
+            if (!blob.empty()) {
+              astivale::save::ChunkRow row;
+              row.morton = 0;
+              row.blob = blob;
+              saved = city_store.write_generation(
+                  live_generation + 1,
+                  static_cast<int64_t>(sim.tick_count()),
+                  {row});
+            }
+            if (saved) {
+              ++live_generation;
+              if (!city_store.prune_generations(3))
+                LOGE("astivale city prune FAILED; shell "
+                     "stays alive");
+              LOGI("astivale live save generation=%lld "
+                   "tick=%lld",
+                   static_cast<long long>(live_generation),
+                   static_cast<long long>(sim.tick_count()));
+            } else {
+              LOGE("astivale live save FAILED; shell stays "
+                   "alive");
+            }
+          }
+        }
+      }
       float t = std::chrono::duration<float>(
                     std::chrono::steady_clock::now() - shell.start)
                     .count();
@@ -336,14 +438,15 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
                                                           jobject) {
   auto* r = g_renderer.load();
-  char buf[320];
+  char buf[448];
   if (r == nullptr) {
     std::snprintf(buf, sizeof(buf), "Astivale P3: starting...");
   } else {
     const auto f = r->frame_stats();
     std::snprintf(buf, sizeof(buf),
                   "Astivale P3 v0.0.3 instances=%u frames=%llu\n"
-                  "frame ms p50=%.1f p95=%.1f p99=%.1f save=%s\n%s",
+                  "frame ms p50=%.1f p95=%.1f p99=%.1f save=%s\n"
+                  "tick=%lld pop=%lld speed=%u tools=%lld\n%s",
                   f.instances,
                   static_cast<unsigned long long>(f.total_frames),
                   static_cast<double>(f.p50_ms),
@@ -352,7 +455,46 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
                   g_save_state.load() == 1   ? "ok"
                   : g_save_state.load() == 2 ? "FAIL"
                                              : "pending",
+                  static_cast<long long>(g_live_tick.load()),
+                  static_cast<long long>(
+                      g_live_population.load()),
+                  g_speed.load(),
+                  static_cast<long long>(
+                      g_applied_tools.load()),
                   f.status.data());
   }
   return env->NewStringUTF(buf);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativePlayerTool(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint tool, jint district,
+    jlong amount) {
+  const bool accepted = g_player_queue.push_tool(
+      static_cast<astivale::sim::PlayerTool>(
+          static_cast<uint32_t>(tool)),
+      static_cast<int32_t>(district),
+      static_cast<int64_t>(amount));
+  LOGI("astivale tool %s tool=%d district=%d amount=%lld",
+       accepted ? "accepted" : "rejected", tool, district,
+       static_cast<long long>(amount));
+  return accepted ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeSetSpeed(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint speed) {
+  const uint32_t snapped =
+      (speed == 0 || speed == 1 || speed == 2 || speed == 4)
+          ? static_cast<uint32_t>(speed)
+          : 1u;
+  g_speed.store(snapped);
+  LOGI("astivale speed requested=%d snapped=%u", speed, snapped);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeSetThermalSevere(
+    JNIEnv* /*env*/, jobject /*thiz*/, jboolean severe) {
+  g_thermal_severe.store(severe == JNI_TRUE);
+  LOGI("astivale thermal_severe=%d", severe == JNI_TRUE ? 1 : 0);
 }

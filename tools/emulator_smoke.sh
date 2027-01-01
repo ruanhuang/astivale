@@ -75,7 +75,10 @@ sleep 15
 "$ADB" logcat -d > "$OUT/logcat-first.txt" || true
 "$ADB" shell am force-stop "$PKG" || true
 sleep 2
-"$ADB" shell am start -W -n "$PKG/.MainActivity" | tee "$OUT/launch2.log"
+# ADR 0018: scripted player tool on relaunch (build 10 homes,
+# district 0); native must accept, queue, and apply it in the
+# live loop. Live tick lines prove the sim advances in real time.
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei tool 1 --ei district 0 --ei amount 10 | tee "$OUT/launch2.log"
 grep -q "^Error" "$OUT/launch2.log" && { echo "FAIL am start (relaunch) error"; exit 1; }
 sleep 15
 
@@ -98,6 +101,12 @@ grep -q "astivale city=loaded generation=2 saved=1" "$OUT/logcat.txt" \
   || { echo "FAIL relaunch did not load persisted city generation 2"; FAIL=1; }
 grep -q "astivale save self-check ok" "$OUT/logcat.txt" \
   || { echo "FAIL SQLite save self-check not ok on device"; FAIL=1; }
+grep -q "astivale live tick=" "$OUT/logcat.txt" \
+  || { echo "FAIL live sim loop never ticked"; FAIL=1; }
+grep -q "astivale tool accepted tool=1 district=0 amount=10" "$OUT/logcat.txt" \
+  || { echo "FAIL scripted player tool not accepted"; FAIL=1; }
+grep -q "astivale tool applied count=1" "$OUT/logcat.txt" \
+  || { echo "FAIL scripted player tool never applied"; FAIL=1; }
 if grep -E "FATAL EXCEPTION|ANR in $PKG|Process: $PKG, PID" \
      "$OUT/logcat.txt" >/dev/null; then
   echo "FAIL crash/ANR markers in logcat"; FAIL=1

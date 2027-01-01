@@ -30,7 +30,9 @@ ADR 0016 slices 1-4), goods supply (per-district stock,
 production at workplace district, consumption at home,
 snapshot v16, shortage drags food need/utility, surplus trade
 nearest-first, ADR 0017 slices 1-4), player tool -> command
-bridge with fail-closed validation (ADR 0018 slice 1),
+bridge with fail-closed validation + bounded staging queue
++ game clock (ADR 0018 slices 1-2/4 core; live-loop/JNI
+shell wiring written locally, pending CI),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with

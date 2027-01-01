@@ -11,6 +11,7 @@
 #include "astivale/sim/transit.hpp"
 #include "astivale/sim/goods.hpp"
 #include "astivale/sim/player_tools.hpp"
+#include "astivale/sim/tool_palette.hpp"
 #include "astivale/sim/game_clock.hpp"
 #include "astivale/sim/construction.hpp"
 #include "astivale/sim/geography.hpp"
@@ -3188,6 +3189,63 @@ int main() {
     }
     assert(a.total_ticks() == b.total_ticks());
     std::printf("game clock ok 60f=60t cap=240\n");
+  }
+
+  // ADR 0018 slice 3 core: tool palette selection, amount
+  // steps, district bounds, labels, apply counters.
+  {
+    // Every palette entry validates at its default amount
+    // and at every amount step (UI can never stage junk).
+    sim::ToolPalette pal(2);
+    assert(sim::kPaletteEntryCount == 18);
+    for (size_t i = 0; i < sim::kPaletteEntryCount; ++i) {
+      pal.select(i);
+      assert(!pal.selected().label_en.empty());
+      assert(!pal.selected().label_vi.empty());
+      for (int s = 0; s < 5; ++s) {
+        sim::PlayerCommandQueue q;
+        assert(pal.apply(q));
+        pal.cycle_amount(1);
+      }
+    }
+    // Middle step equals the entry default exactly.
+    pal.select(0);
+    assert(pal.amount() == 100);  // homes default, step 100
+    pal.cycle_amount(1);
+    assert(pal.amount() == 500);
+    pal.cycle_amount(-2);
+    assert(pal.amount() == 50);
+    // Tool/district cycling wraps both ways, never escapes.
+    pal.cycle_tool(-1);
+    assert(pal.selected_index() ==
+           sim::kPaletteEntryCount - 1);
+    pal.cycle_tool(1);
+    assert(pal.selected_index() == 0);
+    pal.select(999);  // hostile index ignored
+    assert(pal.selected_index() == 0);
+    pal.cycle_district(1);
+    assert(pal.district() == 1);
+    pal.cycle_district(1);
+    assert(pal.district() == 0);  // wraps at count 2
+    pal.cycle_district(-1);
+    assert(pal.district() == 1);
+    // Shrinking district count clamps selection; hostile
+    // counts clamp to 1.
+    pal.set_district_count(1);
+    assert(pal.district() == 0);
+    sim::ToolPalette hostile(0);
+    assert(hostile.district_count() == 1 &&
+           hostile.district() == 0);
+    // Apply counters: full queue rejects and counts.
+    sim::PlayerCommandQueue full;
+    for (size_t i = 0; i < sim::PlayerCommandQueue::kCapacity;
+         ++i)
+      assert(full.push_tool(sim::PlayerTool::kBuildJobs, 0, 1));
+    const int64_t applied_before = pal.applied_count();
+    assert(!pal.apply(full));
+    assert(pal.applied_count() == applied_before);
+    assert(pal.rejected_count() == 1);
+    std::printf("tool palette ok entries=18 steps=5\n");
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;
