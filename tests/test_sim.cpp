@@ -3946,6 +3946,80 @@ int main() {
                 (long long)roads.total_cells(),
                 (long long)roads.component_count(0));
   }
+  {
+    // ADR 0023 slice 2a: Sim road wiring. Pave charges
+    // 2/fresh cell; re-pave free; partial prefix when
+    // unaffordable; blocked mutates/charges nothing;
+    // demolish exact; hostile amounts ignored.
+    sim::Sim city(42);
+    const int64_t t0 = city.treasury();
+    city.enqueue({1, sim::CommandType::kPaveRoad,
+                  sim::pack_road_segment(2, 5, 6, 8), 0});
+    city.tick();
+    assert(city.roads().total_cells() == 8);
+    assert(city.treasury() == t0 - 16);
+    assert(city.last_construction().requested == 8 &&
+           city.last_construction().built == 8 &&
+           city.last_construction().spent == 16);
+    city.enqueue({2, sim::CommandType::kPaveRoad,
+                  sim::pack_road_segment(2, 5, 6, 8), 0});
+    city.tick();
+    assert(city.treasury() == t0 - 16);  // re-pave free
+    assert(city.last_construction().built == 0);
+    sim::Sim poor = sim::Sim::restore(
+        7, 0, sim::CohortTable{}, sim::DistrictTable{},
+        /*treasury=*/5, 100, 1000);
+    poor.enqueue({1, sim::CommandType::kPaveRoad,
+                  sim::pack_road_segment(2, 5, 6, 8), 0});
+    poor.tick();
+    assert(poor.roads().total_cells() == 2);  // prefix
+    assert(poor.roads().is_road(0, 3, 5) &&
+           !poor.roads().is_road(0, 4, 5));
+    assert(poor.treasury() == 1);
+    assert(poor.last_construction().requested == 8 &&
+           poor.last_construction().built == 2 &&
+           poor.last_construction().spent == 4);
+    sim::PlacementGrid grid(1);
+    assert(grid.place(0, 10, 5));
+    sim::Sim blocked = sim::Sim::restore(
+        7, 0, sim::CohortTable{}, sim::DistrictTable{},
+        /*treasury=*/1000, 100, 1000,
+        sim::ConstructionQueue{}, sim::ZoningTable{}, grid);
+    blocked.enqueue({1, sim::CommandType::kPaveRoad,
+                     sim::pack_road_segment(8, 5, 14, 5), 0});
+    blocked.tick();
+    assert(blocked.roads().total_cells() == 0);
+    assert(blocked.treasury() == 1000);
+    assert(blocked.last_construction().requested == -1);
+    city.enqueue({3, sim::CommandType::kDemolishRoad,
+                  6 + 64 * 8, 0});
+    city.tick();
+    assert(city.roads().total_cells() == 7);
+    assert(city.last_construction().built == -1);
+    city.enqueue({4, sim::CommandType::kPaveRoad, -5, 0});
+    city.enqueue({5, sim::CommandType::kPaveRoad,
+                  int64_t{1} << 40, 0});
+    city.tick();
+    city.tick();
+    assert(city.roads().total_cells() == 7);
+    // Restore: overlapping roads fail closed to empty;
+    // clean roads restore exact.
+    sim::RoadGrid bad(1), good(1);
+    sim::PlacementGrid empty(1);
+    assert(bad.add_segment(empty, 0, 10, 5, 12, 5));
+    assert(good.add_segment(empty, 0, 20, 5, 22, 5));
+    sim::Sim r1 = sim::Sim::restore(
+        7, 0, sim::CohortTable{}, sim::DistrictTable{},
+        0, 100, 1000, sim::ConstructionQueue{},
+        sim::ZoningTable{}, grid, {}, bad);
+    assert(r1.roads().total_cells() == 0);
+    sim::Sim r2 = sim::Sim::restore(
+        7, 0, sim::CohortTable{}, sim::DistrictTable{},
+        0, 100, 1000, sim::ConstructionQueue{},
+        sim::ZoningTable{}, grid, {}, good);
+    assert(r2.roads().total_cells() == 3);
+    std::printf("roads sim wiring ok\n");
+  }
   std::printf("ALL TESTS PASSED\n");
   return 0;
 }

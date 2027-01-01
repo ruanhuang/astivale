@@ -1,6 +1,8 @@
 # ADR 0023: Road cells (design)
 
-Status: slice 1 pure core written locally 2027-01-02,
+Status: slice 1 pure core green in CI 2027-01-02
+(commit ba23c51, run 53214242431, emulator smoke
+success). Slice 2a Sim wiring written locally,
 unverified until CI. Final-only unchanged.
 
 Problem: buildings claim placement cells (ADR 0021/0022)
@@ -22,11 +24,18 @@ with occupied/reserved building cells.
   rect); component_count (4-way flood fill) for HUD
   fragmentation. Acceptance: exact fresh counts, blocked
   segment mutates nothing, frontage/components exact.
-- Slice 2 (Sim wiring): road tool command (segment
-  endpoints), treasury charge per fresh cell (partial
-  paving when unaffordable, never into deficit), roads
-  in state hash, snapshot v19 AVRD payload + v18
-  migration empty roads, demolish-road command.
+- Slice 2a (Sim wiring, local): kPaveRoad packs both
+  endpoints into amount (command-log replayable),
+  treasury charge per fresh cell (partial prefix when
+  unaffordable, never into deficit, blocked segment
+  mutates/charges nothing, report requested=-1),
+  kDemolishRoad no refund, restore fail-closed on
+  overlap/district mismatch. Roads deliberately NOT
+  in state_hash yet: hashing before persistence would
+  break v18 save reload.
+- Slice 2b (persistence): snapshot v19 AVRD payload +
+  v18 migration empty roads, roads join state_hash
+  with snapshot_hash_v18 kept for migration verify.
 - Slice 3 (presentation): road cells project as flat
   dark instances in the placement scene; drag preview
   reuses tap-preview ghost with segment cells; district

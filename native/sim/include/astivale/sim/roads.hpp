@@ -26,6 +26,19 @@ class RoadGrid {
                    kWordsPerDistrict,
                0) {}
 
+  // Rebuild from serialized words (snapshot v19 AVRD);
+  // size mismatch fails closed to an empty grid.
+  static RoadGrid from_words(int64_t district_count,
+                             std::vector<uint64_t> words) {
+    RoadGrid g(district_count);
+    if (words.size() != g.words_.size())
+      return RoadGrid(0);
+    g.words_ = std::move(words);
+    for (uint64_t w : g.words_)
+      g.total_ += __builtin_popcountll(w);
+    return g;
+  }
+
   int64_t district_count() const { return districts_; }
   int64_t total_cells() const { return total_; }
 
@@ -94,6 +107,41 @@ class RoadGrid {
                             }
                           });
     return fresh;
+  }
+
+  // Pave at most max_fresh new cells of the segment, in
+  // segment order (existing road cells are free and never
+  // stop the walk); stops at the first fresh cell past
+  // the budget. Returns newly paved cells, or nullopt
+  // with no mutation when the segment is blocked/invalid
+  // (quote first). Treasury partial paving (ADR 0023
+  // slice 2a) builds on this.
+  std::optional<int64_t> add_segment_upto(
+      const PlacementGrid& buildings, int64_t district,
+      int64_t x0, int64_t z0, int64_t x1, int64_t z1,
+      int64_t max_fresh) {
+    if (!quote_segment(buildings, district, x0, z0, x1, z1))
+      return std::nullopt;
+    if (max_fresh < 0) max_fresh = 0;
+    int64_t paved = 0;
+    bool stopped = false;
+    for_each_segment_cell(district, x0, z0, x1, z1,
+                          [&](int64_t x, int64_t z) {
+                            if (stopped ||
+                                is_road(district, x, z))
+                              return;
+                            if (paved >= max_fresh) {
+                              stopped = true;
+                              return;
+                            }
+                            const auto idx =
+                                index(district, x, z);
+                            words_[*idx / 64] |=
+                                1ULL << (*idx % 64);
+                            ++total_;
+                            ++paved;
+                          });
+    return paved;
   }
 
   // Unpave one road cell; false when not road/invalid.

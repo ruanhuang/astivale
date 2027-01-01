@@ -148,6 +148,50 @@ void Sim::tick() {
                               q.zoned, q.spent, 0, 0};
         break;
       }
+      case CommandType::kPaveRoad: {
+        // ADR 0023 slice 2a: amount packs both endpoints.
+        // Blocked/invalid mutates nothing (report
+        // requested=-1); unaffordable paves a prefix,
+        // exact spend, never into deficit.
+        if (c.district < 0 || c.amount < 0 ||
+            c.amount >= 64 * 64 * 64 * 64)
+          break;
+        const int64_t x0 = c.amount % 64;
+        const int64_t z0 = (c.amount / 64) % 64;
+        const int64_t x1 = (c.amount / 4096) % 64;
+        const int64_t z1 = (c.amount / 262144) % 64;
+        if (!ensure_placement(c.district) ||
+            !ensure_roads(c.district))
+          break;
+        const auto fresh = roads_.quote_segment(
+            placement_, c.district, x0, z0, x1, z1);
+        if (!fresh) {
+          last_construction_ = {c.type, c.district, -1, 0,
+                                0, 0, 0};
+          break;
+        }
+        const int64_t affordable =
+            treasury_ > 0 ? treasury_ / kRoadCostPerCell : 0;
+        const auto paved = roads_.add_segment_upto(
+            placement_, c.district, x0, z0, x1, z1,
+            affordable);
+        const int64_t n = paved ? *paved : 0;
+        const int64_t spent = n * kRoadCostPerCell;
+        treasury_ -= spent;
+        last_construction_ = {c.type, c.district, *fresh, n,
+                              spent, 0, 0};
+        break;
+      }
+      case CommandType::kDemolishRoad: {
+        if (c.district < 0 || c.amount < 0 ||
+            c.amount >= 64 * 64)
+          break;
+        const bool removed = roads_.remove_cell(
+            c.district, c.amount % 64, (c.amount / 64) % 64);
+        last_construction_ = {c.type, c.district, 1,
+                              removed ? -1 : 0, 0, 0, 0};
+        break;
+      }
       case CommandType::kAddResidents: {
         // Residents join the first cohort of the target district;
         // a new district appends one cohort (append order is

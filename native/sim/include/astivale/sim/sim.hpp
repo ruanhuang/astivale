@@ -7,6 +7,7 @@
 #include "astivale/sim/cohorts.hpp"
 #include "astivale/sim/construction.hpp"
 #include "astivale/sim/placement.hpp"
+#include "astivale/sim/roads.hpp"
 #include "astivale/sim/zoning.hpp"
 
 namespace astivale::sim {
@@ -58,7 +59,22 @@ enum class CommandType : uint32_t {
   // Transit (ADR 0016 slice 2): amount may be negative
   // (demolition salvage); positive builds queue kind 11.
   kAddTransitCapacity = 26,
+  // Road cells (ADR 0023 slice 2a): amount packs both
+  // segment endpoints (x0 + 64*z0 + 4096*x1 + 262144*z1,
+  // each 0..63) so the command log replays it without
+  // cell fields; treasury pays kRoadCostPerCell per
+  // fresh cell, partial paving when unaffordable, never
+  // into deficit. Blocked segment mutates nothing.
+  kPaveRoad = 27,
+  // Unpave one road cell: amount = x + 64*z; no refund.
+  kDemolishRoad = 28,
 };
+
+// ADR 0023 slice 2a endpoint packing (see kPaveRoad).
+inline int64_t pack_road_segment(int64_t x0, int64_t z0,
+                                 int64_t x1, int64_t z1) {
+  return x0 + 64 * z0 + 4096 * x1 + 262144 * z1;
+}
 
 struct Command {
   uint64_t tick = 0;
@@ -89,7 +105,8 @@ class Sim {
                      ConstructionQueue construction = {},
                      ZoningTable zoning = {},
                      PlacementGrid placement = PlacementGrid(0),
-                     std::vector<PlacedBuilding> registry = {}) {
+                     std::vector<PlacedBuilding> registry = {},
+                     RoadGrid roads = RoadGrid(0)) {
     Sim sim(seed);
     sim.tick_ = tick;
     sim.cohorts_ = std::move(cohorts);
@@ -116,6 +133,24 @@ class Sim {
     // (hash check then rejects a corrupt snapshot load).
     if (registry_consistent(registry, sim.placement_))
       sim.registry_ = std::move(registry);
+    // Fail closed: roads must match the placement grid's
+    // district count and never overlap a building cell.
+    if (roads.district_count() ==
+        sim.placement_.district_count()) {
+      bool overlap = false;
+      for (int64_t d = 0;
+           d < roads.district_count() && !overlap; ++d)
+        for (int64_t z = 0; z < kPlacementCellsPerSide && !overlap;
+             ++z)
+          for (int64_t x = 0; x < kPlacementCellsPerSide; ++x)
+            if (roads.is_road(d, x, z) &&
+                (sim.placement_.occupied(d, x, z) ||
+                 sim.placement_.reserved(d, x, z))) {
+              overlap = true;
+              break;
+            }
+      if (!overlap) sim.roads_ = std::move(roads);
+    }
     return sim;
   }
   // Scalar restore: pre-v5 snapshot migration path only
@@ -201,6 +236,11 @@ class Sim {
   const std::vector<PlacedBuilding>& placed_registry() const {
     return registry_;
   }
+  // Road cells (ADR 0023 slice 2a). Not in state_hash
+  // until snapshot v19 persists them (slice 2b); until
+  // then roads are session-volatile and tests hash
+  // roads().hash() directly.
+  const RoadGrid& roads() const { return roads_; }
   int64_t employed() const {
     int64_t t = 0;
     for (int64_t v : cohorts_.employed) t += v;
@@ -260,6 +300,23 @@ class Sim {
   ZoningTable zoning_;
   PlacementGrid placement_{0};
   std::vector<PlacedBuilding> registry_;
+  RoadGrid roads_{0};
+  // Grow the road grid alongside the placement grid,
+  // preserving existing words; false past the AVPL cap.
+  bool ensure_roads(int64_t district) {
+    if (district < 0 || district >= kMaxPlacementDistricts)
+      return false;
+    if (district < roads_.district_count()) return true;
+    const int64_t want = district + 1;
+    std::vector<uint64_t> w(
+        static_cast<size_t>(want) *
+            (kPlacementCellsPerDistrict / 64),
+        0);
+    const auto& ow = roads_.words();
+    for (size_t i = 0; i < ow.size(); ++i) w[i] = ow[i];
+    roads_ = RoadGrid::from_words(want, std::move(w));
+    return roads_.district_count() == want;
+  }
   // Grow the placement grid to cover a district id,
   // preserving existing words; false past the AVPL cap.
   bool ensure_placement(int64_t district) {

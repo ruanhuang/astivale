@@ -99,6 +99,23 @@ int main() {
   auto empty = encode_command_log(7, {});
   assert(decode_command_log(empty.data(), empty.size(), &seed, &out));
   assert(seed == 7 && out.empty());
+  // ADR 0023 slice 2a: road commands round-trip
+  // (packed endpoints survive the log exactly).
+  {
+    std::vector<Command> roads = {
+        {10, CommandType::kPaveRoad,
+         pack_road_segment(2, 5, 6, 8), 3},
+        {11, CommandType::kDemolishRoad, 6 + 64 * 8, 3}};
+    auto rb = encode_command_log(9, roads);
+    assert(decode_command_log(rb.data(), rb.size(),
+                              &seed, &out));
+    assert(seed == 9 && out.size() == 2);
+    assert(out[0].type == CommandType::kPaveRoad &&
+           out[0].amount == roads[0].amount &&
+           out[0].district == 3);
+    assert(out[1].type == CommandType::kDemolishRoad &&
+           out[1].amount == roads[1].amount);
+  }
   std::printf("COMMAND CODEC TESTS PASSED\n");
   return 0;
 }
