@@ -753,6 +753,42 @@ extern "C" void android_main(struct android_app* app) {
                static_cast<long long>(
                    sim.last_expansion().reason));
         }
+        // Persist player actions immediately: monthly-only
+        // saving lost a founded district (and its treasury
+        // cost) when the app closed within the month
+        // (CI 53259243906: D2 founded, next launch back to
+        // two districts, D2 build silently refused).
+        publish_district_info(sim);
+        if (city_store_open) {
+          const std::vector<uint8_t> blob =
+              astivale::sim::encode_snapshot(
+                  astivale::sim::snapshot_of(sim, sim.seed()));
+          bool saved = false;
+          if (!blob.empty()) {
+            astivale::save::ChunkRow row;
+            row.morton = 0;
+            row.blob = blob;
+            saved = city_store.write_generation(
+                live_generation + 1,
+                static_cast<int64_t>(sim.tick_count()),
+                {row});
+          }
+          if (saved) {
+            ++live_generation;
+            ticks_since_save = 0;
+            if (!city_store.prune_generations(3))
+              LOGE("astivale city prune FAILED; shell "
+                   "stays alive");
+            LOGI("astivale tool save generation=%lld "
+                 "districts=%zu tick=%lld",
+                 static_cast<long long>(live_generation),
+                 sim.districts().district.size(),
+                 static_cast<long long>(sim.tick_count()));
+          } else {
+            LOGE("astivale tool save FAILED; shell stays "
+                 "alive");
+          }
+        }
         }
         ticks_since_save += ticks;
         ticks_since_log += ticks;

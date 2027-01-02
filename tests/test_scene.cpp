@@ -378,9 +378,8 @@ int main() {
                         cr[2]*a.normal[2];
       if (dot != -1.0f) return 50;
     }
-    // Attract pitch sits above the grazing streak zone;
-    // 1.0 rad since CI 53256784160 (0.85 still foreground-
-    // streaked after near-ring thinning to 10%).
+    // Attract pitch sits above the grazing streak zone
+    // (0.92 rad; 0.85 foreground-streaked, 1.0 flat).
     if (!(Camera::kAttractPitch > 0.62f &&
           Camera::kAttractPitch < 1.1f &&
           Camera::kMinPitch > 0.25f))

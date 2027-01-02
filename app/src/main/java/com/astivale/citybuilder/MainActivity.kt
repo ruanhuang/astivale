@@ -127,6 +127,7 @@ class MainActivity : GameActivity() {
     // stats tick: in onCreate the sim thread has not published
     // district info yet (len=0 in run 53191031768).
     private var camSmokePending = false
+    private var hudDistrictLogged = -1
     private fun paletteAmount(): Long =
         maxOf(1L, palette[paletteIndex].defaultAmount *
             amountSteps[paletteStep] / 100)
@@ -163,6 +164,22 @@ class MainActivity : GameActivity() {
             val expansion = if (loadError == null) try {
                 nativeExpansionLine()
             } catch (t: Throwable) { "" } else ""
+            // Selected-district info in HUD: the palette
+            // district (tap pick / D cycle) drives it, so a
+            // newly founded D2 is inspectable in game, not
+            // only in logcat. Stale selection wraps to 0.
+            val districtInfo = if (loadError == null) try {
+                val count = nativeDistrictCount().coerceIn(1, 64)
+                if (paletteDistrict >= count) paletteDistrict = 0
+                val info = nativeDistrictInfo(paletteDistrict)
+                if (info.isNotEmpty() &&
+                    hudDistrictLogged != paletteDistrict) {
+                    hudDistrictLogged = paletteDistrict
+                    Log.i(TAG, "astivale hud district " +
+                        "d=$paletteDistrict info=$info")
+                }
+                info
+            } catch (t: Throwable) { "" } else ""
             // Completion toast: native announces each objective
             // once; baseline on load is silent.
             if (loadError == null) try {
@@ -188,6 +205,7 @@ class MainActivity : GameActivity() {
             statsView?.text = safeGetStats() +
                 (if (objective.isEmpty()) "" else "\n" + objective) +
                 (if (expansion.isEmpty()) "" else "\n" + expansion) +
+                (if (districtInfo.isEmpty()) "" else "\n" + districtInfo) +
                 "\nthermal=" + thermalStatus + severe +
                 "\ntap overlay: 12k/16k/20k" +
                 if (paletteFeedback.isEmpty()) "" else "\n" + paletteFeedback
@@ -318,8 +336,12 @@ class MainActivity : GameActivity() {
         )
         paletteIndex = savedInstanceState?.getInt("palette", 0)
             ?.coerceIn(0, palette.size - 1) ?: 0
+        // palette_district intent (smoke): preselect the
+        // district the HUD/palette target, e.g. founded D2.
         paletteDistrict = savedInstanceState?.getInt("district", 0)
-            ?.coerceIn(0, 63) ?: 0
+            ?.coerceIn(0, 63)
+            ?: (intent?.getIntExtra("palette_district", 0) ?: 0)
+                .coerceIn(0, 63)
         paletteStep = savedInstanceState?.getInt("step", 2)
             ?.coerceIn(0, amountSteps.size - 1) ?: 2
         buildPaletteBar()

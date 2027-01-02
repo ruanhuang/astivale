@@ -205,3 +205,7 @@ carpet at uniform 65% flatten). Host: near standing
   still shows dark foreground streak bands below a
   readable founding town; steepen one variable, distance
   unchanged 1500 m. Screenshot verdict next CI.
+- Attract pitch 1.0 -> 0.92 rad (local 2027-01-02):
+  CI 53259243906 expansion screenshot at 1.0 reads
+  flat/top-down, backdrop still dominates; back off
+  one variable, screenshot decides.

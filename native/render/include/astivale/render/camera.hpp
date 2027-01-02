@@ -39,10 +39,10 @@ struct Camera {
   // the decorative ring and foreground roofs filled the
   // frame. Steeper + closer (city-builder default view)
   // puts the eye above the ring looking into the clearing.
-  // 1.0 rad since CI 53256784160: near-ring thinning to
-  // 10% still left dark foreground streak bands at 0.85,
-  // so steepen one variable; screenshot decides.
-  static constexpr float kAttractPitch = 1.0f;
+  // 1.0 rad (CI 53258272196) read top-down/flat with
+  // foreground streaks remaining, so back off one variable
+  // to 0.92 rad; screenshot decides.
+  static constexpr float kAttractPitch = 0.92f;
   // 1500 m frames the 512 m founding district (cleared in
   // the decorative scene, scene.hpp) with the backdrop
   // skyline behind it; 2500 m framed the whole 2.6 km

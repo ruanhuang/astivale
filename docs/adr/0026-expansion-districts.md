@@ -103,3 +103,16 @@ no intermediate APK to Nam.
   queued/homes after tool drain so the gate proves
   construction queued in D2, not just queue acceptance.
   Unverified until CI emulator run.
+
+- Slice 4e (persistence fix, local 2027-01-02): CI
+  53259243906 emulator failure root cause -- D2 founded
+  (count=3, treasury -50000) but monthly-only saving
+  lost it on force-stop; next launch loaded two
+  districts and the D2 build was silently guard-refused.
+  Shell now saves a new generation immediately after
+  applied player tools execute (log "tool save ...
+  districts=N", prune 3), and publishes district info
+  for the HUD. Smoke greps tool-save districts=2/3.
+  HUD also shows the selected district's info line
+  (palette district; palette_district intent preselects
+  D2 in smoke, grep "hud district d=2").

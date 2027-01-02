@@ -135,7 +135,7 @@ sleep 12
 # beyond the founding pair, not just the guard.
 "$ADB" shell am force-stop "$PKG" || true
 sleep 2
-"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei tool 1 --ei district 2 --ei amount 10 --ei cell_x 5 --ei cell_z 7 | tee "$OUT/launch-d2build.log"
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei tool 1 --ei district 2 --ei amount 10 --ei cell_x 5 --ei cell_z 7 --ei palette_district 2 | tee "$OUT/launch-d2build.log"
 grep -q "^Error" "$OUT/launch-d2build.log" && { echo "FAIL am start (d2 build) error"; exit 1; }
 sleep 12
 "$ADB" exec-out screencap -p > "$OUT/screenshot-d2build.png" || true
@@ -204,8 +204,10 @@ grep -q "astivale debug draw mode=4" "$OUT/logcat-fixed.txt" \
   || { echo "FAIL fixed screenshot empty"; FAIL=1; }
 # Third launch must load the generation-2 save (regression:
 # read_generation chunk-count bug made it fall back).
-grep -q "astivale city=loaded generation=3 saved=1" "$OUT/logcat-steep.txt" \
-  || { echo "FAIL third launch did not load persisted city generation 3"; FAIL=1; }
+grep -qE "astivale city=loaded generation=[0-9]+ saved=1" "$OUT/logcat-steep.txt" \
+  || { echo "FAIL third launch did not load persisted city"; FAIL=1; }
+grep -qE "astivale tool save generation=[0-9]+ districts=2" "$OUT/logcat.txt" \
+  || { echo "FAIL player tools not persisted immediately"; FAIL=1; }
 grep -q "astivale tool accepted tool=23 district=-1 amount=0" "$OUT/logcat-expansion.txt" \
   || { echo "FAIL expansion tool not accepted"; FAIL=1; }
 grep -q "astivale district founding staged district=2 ok=1" "$OUT/logcat-expansion.txt" \
@@ -224,6 +226,10 @@ grep -qE "astivale district queued d=2 queued=[1-9]" "$OUT/logcat-d2build.txt" \
   || { echo "FAIL no construction queued in district 2"; FAIL=1; }
 [ -s "$OUT/screenshot-d2build.png" ] \
   || { echo "FAIL d2 build screenshot empty"; FAIL=1; }
+grep -q "astivale hud district d=2 info=D2 " "$OUT/logcat-d2build.txt" \
+  || { echo "FAIL HUD selected-district info not D2"; FAIL=1; }
+grep -qE "astivale tool save generation=[0-9]+ districts=3" "$OUT/logcat-expansion.txt" \
+  || { echo "FAIL founded district not persisted"; FAIL=1; }
 grep -q "astivale city=reset generation=1 saved=1" "$OUT/logcat-reset.txt" \
   || { echo "FAIL new_city reset did not re-found generation 1"; FAIL=1; }
 [ -s "$OUT/screenshot-reset.png" ] \
