@@ -1,8 +1,10 @@
 # ADR 0020: City objectives (design)
 
-Status: slices 1-2 CI-verified 2027-01-02 (run
-53189229374 core, gesture/objective HUD push after);
-slice 3 tracker + toast + log written locally, pending CI.
+Status: slices 1-3 CI/emulator-verified 2027-01-02;
+slice 4 progress percent + compact HUD CI/emulator-
+verified 2027-01-02 (commit d2e7705, run 53243422599:
+objective 1 at 60% founding, 76/90% as pop grows,
+objective 2 at 20% past 1k; compact HUD in screenshot).
 
 Readable goals for the player: population milestones from
 1k to 1M with solvency and utility conditions, matching

@@ -143,3 +143,18 @@ founding town tan grid distinct centre-frame; foreground
 still a flat grey carpet texture and the debug HUD covers
 the top-left. Next local pile: objective progress percent
 (ADR 0020 slice 4) + compact HUD (12sp, lighter scrim).
+
+Two-tone superblock ground written locally 2027-01-02
+(next push): thinned backdrop tiles alternate tint seed
+7/10 per 8-block superblock (avenue period) so block
+structure reads instead of one flat grey carpet; shader
+seed 10 lighter green-grey, player seeds now avoid
+7/8/9/10. Host: tones 3386/3502 at 12k, ctest 21/21.
+GLSL + screenshot verdict wait for CI/emulator.
+
+Objective/HUD evidence (CI 53243422599, commit d2e7705,
+all success incl. emulator): compact HUD no longer
+dominates the top-left; founding town tan grid distinct
+centre-frame; foreground still one flat grey carpet --
+the two-tone superblock ground above is the response,
+screenshot verdict after its push.

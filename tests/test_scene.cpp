@@ -14,8 +14,9 @@ int main() {
   if (scene_checksum(make_city_scene(20000, 43)) == scene_checksum(a))
     return 3;
   for (const Instance& in : a) {
-    if (in.seed == 7u || in.seed == 8u || in.seed == 9u) {
-      // Ground tile: backdrop (7) or founding plot (8).
+    if (in.seed == 7u || in.seed == 8u || in.seed == 9u ||
+        in.seed == 10u) {
+      // Ground tile: backdrop (7/10) or founding plot (8).
       if (in.scale[1] != 0.2f) return 4;
       continue;
     }
@@ -58,7 +59,8 @@ int main() {
     if (std::fabs(in.pos[0]) > 2000.0f ||
         std::fabs(in.pos[2]) > 2000.0f)
       return 43;
-    if ((in.seed == 7u || in.seed == 8u || in.seed == 9u) &&
+    if ((in.seed == 7u || in.seed == 8u || in.seed == 9u ||
+         in.seed == 10u) &&
         in.scale[1] != 0.2f) return 44;
     // Ground seed only as a flat tile (clearing or thinned
     // backdrop); never a standing building.
@@ -118,12 +120,22 @@ int main() {
       if (inside && in.seed != 8u) return 112;
       if (!inside && inside_d1 && in.seed != 9u) return 116;
       if (!inside && !inside_d1 && in.scale[1] <= 1.0f &&
-          in.seed != 7u)
+          in.seed != 7u && in.seed != 10u)
         return 113;
       if (inside) ++cleared;
     }
     if (cleared < 100) return 18;
     std::printf("scene clearing tiles=%d\n", cleared);
+    // Two-tone superblock ground: both backdrop tints
+    // appear in quantity outside the plots.
+    int tone7 = 0, tone10 = 0;
+    for (const Instance& in : v) {
+      if (in.seed == 7u) ++tone7;
+      if (in.seed == 10u) ++tone10;
+    }
+    if (tone7 < 200 || tone10 < 200) return 121;
+    std::printf("scene ground tones 7=%d 10=%d\n", tone7,
+                tone10);
     // Backdrop taper: nothing tall beside the clearing;
     // height allowance grows with distance from its edge.
     for (const Instance& in : v) {
@@ -449,7 +461,7 @@ int main() {
     // Player buildings never carry the backdrop flag or a
     // reserved ground seed (full palette colour in shader).
     for (const auto& bi : built)
-      if ((bi.seed & kBackdropSeedBit) != 0u || bi.seed <= 9u)
+      if ((bi.seed & kBackdropSeedBit) != 0u || bi.seed <= 10u)
         return 121;
     std::printf("footprint ghost ok 2x2=4 amber\n");
   }
