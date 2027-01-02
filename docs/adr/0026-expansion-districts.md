@@ -181,3 +181,20 @@ no intermediate APK to Nam.
   and the residents>0 gate read it as inhabited. Seed
   hint/bundle now treat a district as inhabited only
   above kSeedMaxResidents=100 [GT].
+
+- Slice 6c (seeded-D2 pacing probe, 2027-01-02): host
+  test continues the slice-5c city to month 12 and then
+  a second ordinary build round in D2. Seeding alone
+  asymptotes below the D3 gate (D2 480 at month 6, 626
+  at month 12; city pop 1573, D3 gap 427 closing only
+  ~4/month, treasury already 892828 so money is not the
+  pacing constraint). A second seed-sized round
+  (+500 homes/+300 jobs/+500 services) carries the city
+  to pop 2026 by month 18 and founding D3 then succeeds
+  at the exact 100000 quote. So expansion pacing is
+  build-driven, not wait-driven: the HUD expansion line
+  (need pop N) is the right guidance, and no threshold
+  change is made on this evidence. Treasury growth
+  (~40k/month surplus at this size) is recorded as a
+  balance [GT] to revisit with upkeep/goods evidence,
+  not tuned here.

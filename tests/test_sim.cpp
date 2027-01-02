@@ -2868,6 +2868,93 @@ int main() {
                    .empty());
         std::printf("seeded D2 residents=%lld\n",
                     static_cast<long long>(sums[2].residents));
+        // Pacing probe (slice 6c): six more months must
+        // not collapse D2, and the D3 expansion gate must
+        // stay a reachable horizon, not a dead end: quote
+        // fields mirror live pop/treasury exactly and the
+        // population gap does not widen month over month.
+        int64_t prev_gap = -1;
+        for (int month = 0; month < 6; ++month) {
+          for (int i = 0; i < 3600; ++i) seeded.tick();
+          const auto now = sim::district_summaries(
+              seeded.cohorts(), seeded.districts());
+          const auto quote = sim::expansion_quote(
+              3, seeded.population(), seeded.treasury());
+          assert(quote.next_district == 3);
+          assert(quote.population_needed == 2000);
+          assert(quote.cost == 100000);
+          assert(quote.eligible ==
+                 (seeded.population() >= 2000));
+          assert(quote.affordable ==
+                 (seeded.treasury() >= 100000));
+          const int64_t gap =
+              quote.population_needed - seeded.population();
+          if (prev_gap >= 0) assert(gap <= prev_gap);
+          prev_gap = gap;
+          assert(now[2].residents > 0);
+          assert(now[2].residents <= now[2].homes * 3);
+          std::printf(
+              "pacing m%d D2=%lld pop=%lld treasury=%lld "
+              "gap=%lld eligible=%d affordable=%d\n",
+              month + 7,
+              static_cast<long long>(now[2].residents),
+              static_cast<long long>(seeded.population()),
+              static_cast<long long>(seeded.treasury()),
+              static_cast<long long>(gap),
+              quote.eligible ? 1 : 0,
+              quote.affordable ? 1 : 0);
+        }
+        // Seeding alone asymptotes below the D3 gate
+        // (pop 1573 at month 12, gap closing ~4/month):
+        // the gate must still be reachable by ordinary
+        // play, so a second build round in D2 (same
+        // amounts the seed bundle orders) has to carry
+        // the city over 2000 and founding D3 must then
+        // succeed at the exact quoted cost.
+        const int64_t tick_now =
+            static_cast<int64_t>(seeded.tick_count());
+        seeded.enqueue({tick_now + 1,
+                        sim::CommandType::kBuildHomes, 500, 2});
+        seeded.enqueue({tick_now + 1,
+                        sim::CommandType::kAddJobs, 300, 2});
+        seeded.enqueue({tick_now + 1,
+                        sim::CommandType::kAddFoodCapacity,
+                        500, 2});
+        seeded.enqueue({tick_now + 1,
+                        sim::CommandType::kAddHealthCapacity,
+                        500, 2});
+        seeded.enqueue(
+            {tick_now + 1,
+             sim::CommandType::kAddEducationCapacity, 500, 2});
+        seeded.enqueue({tick_now + 1,
+                        sim::CommandType::kAddPowerCapacity,
+                        500, 2});
+        seeded.enqueue({tick_now + 1,
+                        sim::CommandType::kAddWaterCapacity,
+                        500, 2});
+        for (int i = 0; i < 6 * 3600; ++i) seeded.tick();
+        const auto grown = sim::district_summaries(
+            seeded.cohorts(), seeded.districts());
+        const auto d3 = sim::expansion_quote(
+            3, seeded.population(), seeded.treasury());
+        std::printf(
+            "pacing m18 D2=%lld pop=%lld treasury=%lld "
+            "eligible=%d affordable=%d\n",
+            static_cast<long long>(grown[2].residents),
+            static_cast<long long>(seeded.population()),
+            static_cast<long long>(seeded.treasury()),
+            d3.eligible ? 1 : 0, d3.affordable ? 1 : 0);
+        assert(grown[2].residents > 626);
+        assert(d3.eligible && d3.affordable);
+        const int64_t money_before = seeded.treasury();
+        seeded.enqueue({static_cast<int64_t>(
+                            seeded.tick_count()) + 1,
+                        sim::CommandType::kFoundDistrict, 0, 3});
+        seeded.tick();
+        assert(seeded.districts().size() == 4);
+        assert(seeded.last_expansion().reason == 0);
+        assert(seeded.last_expansion().cost == 100000);
+        assert(money_before - seeded.treasury() >= 100000);
       }
       }
       // Grant wiring (slice 5b): twin cities past 1k pop,
