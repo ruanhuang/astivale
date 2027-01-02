@@ -28,6 +28,7 @@ static_assert(sizeof(Instance) == 28, "instance stride must match shader");
 // Sentinel seeds 0xfffffffc..ff sit above this range and
 // are matched first in the shader.
 inline constexpr uint32_t kBackdropSeedBit = 0x80000000u;
+inline constexpr uint32_t kProjectionSeedBit = 0x40000000u;  // 8r, below
 
 inline uint32_t hash32(uint32_t x) {
   x ^= x >> 16;
@@ -336,7 +337,8 @@ inline std::vector<Instance> make_placement_scene(
         // Ghost sentinel (seed 7 is the ground tint).
         // Player buildings clear the backdrop bit and never
         // collide with reserved ground seeds 7/8/9/10/11.
-        uint32_t player_seed = h & ~kBackdropSeedBit;
+        uint32_t player_seed = h & ~kBackdropSeedBit &
+                             ~kProjectionSeedBit;
         if (player_seed <= 11u) player_seed += 16u;
         in.seed = res ? 0xffffffffu : player_seed;
         out.push_back(in);
@@ -392,10 +394,22 @@ inline std::vector<Instance> make_road_scene(
 // reads as streets), then hash order. Count is
 // (homes+jobs)/4 capped 320, minus real occupied+reserved
 // cells, so projection shrinks as real placement grows.
-// Muted sentinel seed 0xfffffffc: projected, not owned.
+// Slice 8r: projection seeds carry bit 30 plus the cell
+// hash (was one flat sentinel colour: 259 identical warm
+// houses on a tan plot read as one carpet in founding
+// screenshots). Shader gives them varied muted warm
+// facades; player seeds clear bits 31+30, backdrop sets
+// bit 31, so the three classes never collide.
 // Presentation only; no sim/save change, fail closed on
 // hostile district/counts.
-inline constexpr uint32_t kProjectionSeed = 0xfffffffc;
+inline constexpr uint32_t kProjectionSeed = kProjectionSeedBit;
+inline bool is_projection_seed(uint32_t seed) {
+  return (seed & kBackdropSeedBit) == 0u &&
+         (seed & kProjectionSeedBit) != 0u;
+}
+inline uint32_t projection_seed(uint32_t h) {
+  return kProjectionSeedBit | (h & 0x3fffffffu);
+}
 // Slice 7u: density-tier projection height. The 7q probe
 // measured 38.25 homes/cell at megacity scale, yet the
 // projection drew founding-scale 2-5 floors at every
@@ -470,17 +484,19 @@ inline std::vector<Instance> make_aggregate_projection(
     const uint32_t h = hash32(static_cast<uint32_t>(
         district * 4096 + c.z * 64 + c.x) * 2654435761u);
     Instance in{};
-    // 6.8 m footprint (slice 8j): projection houses fill
-    // more of the cell so the town reads solid, still
-    // narrower/shorter than player buildings (7.2 m).
-    in.pos[0] = ox + static_cast<float>(c.x) * 8.0f + 0.6f;
+    // Footprint 6.2..7.0 m by hash (8j 6.8 m base, 8s
+    // variation breaks the uniform carpet; still narrower
+    // than player buildings at 7.2 m), centred in cell.
+    const float fp = 6.2f + static_cast<float>(h % 5u) * 0.2f;
+    const float inset = (8.0f - fp) * 0.5f;
+    in.pos[0] = ox + static_cast<float>(c.x) * 8.0f + inset;
     in.pos[1] = 0.0f;
-    in.pos[2] = oz + static_cast<float>(c.z) * 8.0f + 0.6f;
-    in.scale[0] = 6.8f;
-    in.scale[2] = 6.8f;
+    in.pos[2] = oz + static_cast<float>(c.z) * 8.0f + inset;
+    in.scale[0] = fp;
+    in.scale[2] = fp;
     in.scale[1] = 3.2f * static_cast<float>(
         projection_floors(h, homes, jobs));
-    in.seed = kProjectionSeed;
+    in.seed = projection_seed(h);
     out.push_back(in);
   }
   return out;

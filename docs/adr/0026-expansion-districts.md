@@ -705,3 +705,15 @@ no intermediate APK to Nam.
   750, hostile clamps); sim wiring unchanged for
   valid rates. Income-proportional variant (8d)
   stays deferred; saturating curve is the lever.
+- Slice 8m-8q HUD density + contrast (local 2027-01-02):
+  compact counts (exact <10000, k/M/B half-up), district
+  line 127 chars at megacity scale, expansion cost 50k,
+  backdrop desat 0.92 / player saturation 1.4.
+- Slice 8r-8s projection variety (local 2027-01-02):
+  projected houses carry bit-30 seeds with cell hash and
+  varied muted warm facades (was one flat sentinel colour
+  merging with the tan plot); footprint varies
+  6.2..7.0 m, still below player 7.2 m; player seeds
+  clear bits 31+30, backdrop sets bit 31. Presentation
+  only; sim/hash unchanged. 8t darker brown projection roofs vs lighter
+  player slate roofs. Shader verdict pending CI screenshot.

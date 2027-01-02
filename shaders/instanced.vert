@@ -29,12 +29,23 @@ vec3 palette(uint seed) {
     if (seed == 0xffffffffu) return vec3(1.0, 0.72, 0.25);  // placement ghost
     if (seed == 0xfffffffeu) return vec3(0.85, 0.2, 0.16);  // blocked preview
     if (seed == 0xfffffffd) return vec3(0.13, 0.13, 0.15);  // asphalt road
-    if (seed == 0xfffffffc) return vec3(0.88, 0.74, 0.54);  // projected house (warm, pops vs backdrop)
     // Backdrop flag (bit 31, sentinels above matched
     // first): decorative city desaturates toward grey-blue
     // and darkens so the playable town dominates the frame
     // (ADR 0025; foreground confetti in CI 53238610721).
     bool backdrop = (seed & 0x80000000u) != 0u;
+    // Slice 8r: projected houses (bit 30, backdrop clear)
+    // get varied muted warm facades instead of one flat
+    // sentinel colour that merged with the tan plot.
+    if (!backdrop && (seed & 0x40000000u) != 0u) {
+        uint ph = (seed & 0x3fffffffu) * 2654435761u;
+        vec3 warm[6] = vec3[6](
+            vec3(0.88, 0.74, 0.54), vec3(0.82, 0.66, 0.50),
+            vec3(0.76, 0.60, 0.46), vec3(0.84, 0.72, 0.60),
+            vec3(0.70, 0.58, 0.44), vec3(0.90, 0.80, 0.62));
+        float pv = 0.90 + float((ph >> 16) & 31u) / 31.0 * 0.10;
+        return warm[(ph >> 24) % 6u] * pv;
+    }
     uint h = (seed & 0x7fffffffu) * 2654435761u;
     vec3 facades[8] = vec3[8](
         vec3(0.82, 0.80, 0.76),  // warm white
@@ -76,20 +87,28 @@ void main() {
     vColor = palette(instSeed);
     // Taller buildings slightly lighter/cooler so downtown
     // separates from low suburbs (height tint, presentation).
-    if ((instSeed & 0x80000000u) == 0u && instSeed != 7u && instSeed != 8u && instSeed != 9u && instSeed != 10u && instSeed != 11u && instSeed != 0xfffffffd && instSeed != 0xfffffffc) {
+    if ((instSeed & 0x80000000u) == 0u && instSeed != 7u && instSeed != 8u && instSeed != 9u && instSeed != 10u && instSeed != 11u && instSeed != 0xfffffffd && (instSeed & 0x40000000u) == 0u) {
         float ht = clamp(instScale.y / 220.0, 0.0, 1.0);
         vColor = mix(vColor, vec3(0.78, 0.84, 0.90), ht * 0.35);
     }
     // Roofs darker than facades so blocks read from above;
     // tall roofs lighten toward sky so downtown separates
     // from the low roof plane instead of merging with it.
-    // Projected houses (0xfffffffc) DO get the dark roof:
+    // Projected houses (bit 30) DO get the dark roof:
     // their warm facade matches the tan founding plot, so
     // without a dark top they merge into the ground plane
     // at centred framing (CI 53264650192 screenshot).
     if (inNormal.y > 0.5 && (instSeed & 0x80000000u) == 0u && instSeed != 7u && instSeed != 8u && instSeed != 9u && instSeed != 10u && instSeed != 11u && instSeed != 0xfffffffd) {
         float ht = clamp(instScale.y / 220.0, 0.0, 1.0);
-        vColor = mix(vColor, vec3(0.30, 0.31, 0.34), 0.45);
+        // Slice 8t: from above, roofs are most of what
+        // reads. Projected houses get a darker brown roof;
+        // player buildings keep the lighter slate roof, so
+        // owned vs projected separates at founding framing.
+        if ((instSeed & 0x40000000u) != 0u) {
+            vColor = mix(vColor, vec3(0.24, 0.20, 0.17), 0.55);
+        } else {
+            vColor = mix(vColor, vec3(0.30, 0.31, 0.34), 0.45);
+        }
         vColor = mix(vColor, vec3(0.72, 0.78, 0.86), ht * 0.55);
     }
 }

@@ -611,10 +611,19 @@ int main() {
     if (proj.size() != 259) return 116;
     auto again = make_aggregate_projection(bg, rg, 0, 800, 240, 1000);
     if (scene_checksum(proj) != scene_checksum(again)) return 117;
+    int distinct_seeds = 0;
     for (const auto& in : proj) {
-      if (in.seed != kProjectionSeed) return 118;
+      if (!is_projection_seed(in.seed)) return 118;
       if (in.scale[1] < 6.4f || in.scale[1] > 16.0f) return 119;
-      if (in.scale[0] != 6.8f || in.scale[2] != 6.8f) return 136;
+      // 8s: footprint varies 6.2..7.0, below player 7.2.
+      if (in.scale[0] < 6.19f || in.scale[0] > 7.01f ||
+          in.scale[0] != in.scale[2]) return 136;
+      bool seen = false;
+      for (const auto& other : proj) {
+        if (&other == &in) break;
+        if (other.seed == in.seed) { seen = true; break; }
+      }
+      if (!seen) ++distinct_seeds;
       const int64_t cx = static_cast<int64_t>((in.pos[0] + 256.0f) / 8.0f);
       const int64_t cz = static_cast<int64_t>((in.pos[2] + 256.0f) / 8.0f);
       if (bg.occupied(0, cx, cz) || bg.reserved(0, cx, cz) ||
@@ -636,6 +645,10 @@ int main() {
       return 126;
     if (!make_aggregate_projection(bg, rg, 0, 0, 0, 100).empty())
       return 127;
+    if (distinct_seeds < 200) return 137;  // 8r varied facades
+    if (is_projection_seed(kBackdropSeedBit | kProjectionSeedBit))
+      return 138;
+    if (projection_seed(0xffffffffu) != 0x7fffffffu) return 139;
     std::printf("aggregate projection ok n=259 shrink/cap/hostile\n");
     // Slice 7u: density tiers. Founding unchanged
     // (2-5 floors); megacity density (~37 homes/cell,
