@@ -676,3 +676,11 @@ no intermediate APK to Nam.
   for a routine-sizing gain the staffing pool already
   prices. Housing ceiling (~836) stays occupancy-priced
   by design: building homes ahead is the lever [GT].
+- Slice 8d-8e (levy redesign, 2027-01-02, local): 8d
+  sketch in docs/BUDGET.md; 8e raises the property-levy
+  cap 10 -> 50/home, burden saturating above 10/home
+  (750 milli at cap, <=10/home exacts unchanged),
+  shell steps gain 10000/25000, snapshot validation
+  widened (old saves unaffected). Founding A/B: pop
+  487/484/484, treasury +270k at 50/home over 12
+  months -- lever usable, no accidental-collapse.

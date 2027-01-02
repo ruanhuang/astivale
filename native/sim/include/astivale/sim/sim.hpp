@@ -40,7 +40,8 @@ enum class CommandType : uint32_t {
   kMaintainTransport = 17,
   kMaintainGreen = 18,
   // Citywide property-tax policy (ADR 0007 slice 7): amount
-  // is milliunits per home per month, clamped [0, 10000].
+  // is milliunits per home per month, clamped [0, 50000]
+  // (cap raised 10 -> 50/home in slice 8e, ADR 0026).
   kSetPropertyTaxMilliPerHome = 19,
   // Cancel a queued build (ADR 0008 slice 3): amount is the
   // construction row id; refund 3/4 of unbuilt cost.
@@ -129,8 +130,8 @@ class Sim {
                                        : income_tax_per_mille);
     sim.property_tax_milli_per_home_ =
         property_tax_milli_per_home < 0 ? 0
-        : (property_tax_milli_per_home > 10000
-               ? 10000
+        : (property_tax_milli_per_home > 50000
+               ? 50000
                : property_tax_milli_per_home);
     if (construction.invariants_hold())
       sim.construction_ = std::move(construction);

@@ -45,7 +45,7 @@ void Sim::tick() {
       case CommandType::kSetPropertyTaxMilliPerHome: {
         if (c.district < 0) break;  // corrupt command
         property_tax_milli_per_home_ =
-            c.amount < 0 ? 0 : (c.amount > 10000 ? 10000 : c.amount);
+            c.amount < 0 ? 0 : (c.amount > 50000 ? 50000 : c.amount);
         break;
       }
       case CommandType::kMaintainFood:
@@ -659,9 +659,17 @@ void Sim::tick() {
       // district is exempt: nobody there pays tax yet.
       // Property levy burden likewise: rate/20 milliunits
       // (default 1/home = -50, 10/home = -500, 0 = none).
+      // Slice 8e: above the old 10/home cap the burden
+      // saturates (+1 per 160 milli, 750 at the new
+      // 50/home cap) instead of forbidding the lever
+      // outright [GT]; rates <= 10000 are unchanged, so
+      // every prior exact/headless hash stands.
+      const int64_t levy_burden_milli =
+          property_tax_milli_per_home_ <= 10000
+              ? property_tax_milli_per_home_ / 20
+              : 500 + (property_tax_milli_per_home_ - 10000) / 160;
       const int64_t tax_burden_milli =
-          income_tax_per_mille_ / 2 +
-          property_tax_milli_per_home_ / 20;
+          income_tax_per_mille_ / 2 + levy_burden_milli;
       // ADR 0015 slice 3 + ADR 0016 slice 3: road
       // congestion after the transit split (plus crowding)
       // and long commutes lower the

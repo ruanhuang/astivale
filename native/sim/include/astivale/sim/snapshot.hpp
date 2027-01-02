@@ -883,7 +883,7 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   if (s.treasury > kMaxBalance || s.treasury < -kMaxBalance ||
       s.income_tax_per_mille < 0 || s.income_tax_per_mille > 1000 ||
       s.property_tax_milli_per_home < 0 ||
-      s.property_tax_milli_per_home > 10000)
+      s.property_tax_milli_per_home > 50000)
     return {};
   if (!s.cohorts.invariants_hold()) return {};
   if (!s.districts.invariants_hold()) return {};
@@ -1027,7 +1027,7 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   if (s.treasury > kMaxBalance || s.treasury < -kMaxBalance ||
       s.income_tax_per_mille < 0 || s.income_tax_per_mille > 1000 ||
       s.property_tax_milli_per_home < 0 ||
-      s.property_tax_milli_per_home > 10000)
+      s.property_tax_milli_per_home > 50000)
     return false;
   if (data[4] == 1) {
     // v1 migration: verify the old scalar hash, then synthesise the

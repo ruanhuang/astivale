@@ -82,13 +82,14 @@ inline BudgetMonth monthly_budget(
   __int128 tax = income_units * tax_pm / 1000;
   // Property tax (ADR 0007 slices 4+7): levy per home per
   // month at the policy rate (default 1000 milli = 1/home
-  // [GT], clamped [0, 10000]), due even when homes stand
+  // [GT], clamped [0, 50000] since slice 8e), due even
+  // when homes stand
   // empty (charged on built housing, like upkeep). Floored
   // once on the citywide total, exact and deterministic.
   const int64_t prop_milli = policy.property_tax_milli_per_home < 0
       ? 0
-      : (policy.property_tax_milli_per_home > 10000
-             ? 10000
+      : (policy.property_tax_milli_per_home > 50000
+             ? 50000
              : policy.property_tax_milli_per_home);
   // ADR 0012 slice 3: when per-district land values are
   // supplied (aligned with districts rows), each district's

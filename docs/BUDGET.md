@@ -94,6 +94,17 @@ Monthly step, after wage income assignment:
   if founding pop collapses at rates a new player might
   pick by accident. Shell steps must gain the new range
   in the same slice or the lever stays unreachable.
+- Property-levy cap raised (slice 8e, 2027-01-02, local):
+  cap 10 -> 50/home with saturating burden above
+  10/home (500 + (rate-10000)/160 milli, 750 at cap;
+  rates <= 10/home unchanged). Founding A/B 12 months:
+  pop 487/484/484 and treasury 1040985/1142237/1310925
+  at 10/25/50 per home -- no founding collapse, levy
+  becomes a real second revenue leg. Shell steps gain
+  10000/25000. Slice 8f pure audit: at ~560k weighted
+  homes the levy is 14M/month at 25/home and 28M at
+  cap, beside 70.4M income tax. Full megacity twin at
+  25/home still queued.
 - Not yet: business/consumption taxes, loan principal/
   credit limits, construction queue/time.
 

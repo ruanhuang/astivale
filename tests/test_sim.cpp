@@ -1091,7 +1091,7 @@ int main() {
            sat.balance_after <= sim::kMaxBalance &&
            sat.balance_after >= -sim::kMaxBalance);
     // Slice 7x admin overhead: zero at/below 50000
-    // residents (founding town untouched), 48 per
+    // residents (founding town untouched), 36 per
     // resident above; hostile population saturates.
     assert(sim::admin_overhead_for(0) == 0);
     assert(sim::admin_overhead_for(-100) == 0);
@@ -1153,7 +1153,7 @@ int main() {
       assert(frac.property_tax == 333);
       auto hostile_p = sim::monthly_budget(
           0, 0, d, sim::BudgetPolicy{100, 999999});
-      assert(hostile_p.property_tax == 10000);  // clamped 10/home
+      assert(hostile_p.property_tax == 50000);  // clamped 50/home (8e)
       auto neg_p = sim::monthly_budget(
           0, 0, d, sim::BudgetPolicy{100, -5});
       assert(neg_p.property_tax == 0);
@@ -1181,7 +1181,7 @@ int main() {
       assert(levy.treasury() > free.treasury());
       assert(levy.population() < free.population());  // burden
       assert(run_prop(999999).property_tax_milli_per_home() ==
-             10000);
+             50000);  // slice 8e cap
       assert(run_prop(-5).property_tax_milli_per_home() == 0);
       std::printf("property tax treasury levy=%lld free=%lld "
                   "pop levy=%lld free=%lld\n",
@@ -1189,6 +1189,78 @@ int main() {
                   (long long)free.treasury(),
                   (long long)levy.population(),
                   (long long)free.population());
+    }
+    // Slice 8e levy probe (8d sketch): founding A/B at
+    // 10/25/50 per home for 12 months under the raised
+    // cap + saturating burden. Reject criterion from 8d:
+    // founding pop must not collapse at rates a player
+    // might pick; 50/home is the deliberate extreme.
+    {
+      auto run_levy = [](int64_t rate) {
+        sim::Sim city(42);
+        city.enqueue({1, sim::CommandType::kBuildHomes, 1000, 0});
+        city.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
+        city.enqueue({1, sim::CommandType::kAddJobs, 300, 0});
+        city.enqueue(
+            {1, sim::CommandType::kSetPropertyTaxMilliPerHome,
+             rate, 0});
+        for (int i = 0; i < 3600 * 12; ++i) city.tick();
+        return city;
+      };
+      for (int64_t rate : {10000, 25000, 50000}) {
+        auto c = run_levy(rate);
+        std::printf("levy8e rate=%lld pop=%lld treasury=%lld "
+                    "levy_month=%lld\n",
+                    (long long)rate,
+                    (long long)c.population(),
+                    (long long)c.treasury(),
+                    (long long)c.last_budget().property_tax);
+        assert(c.property_tax_milli_per_home() == rate);
+        // Exact (slice 8e): founding pop barely moves
+        // 487 -> 484 from 10 to 50/home (migration
+        // burden already saturates at 500 milli), while
+        // treasury gains ~270k over 12 months -- the
+        // raised cap is a real revenue lever that does
+        // not collapse a founding town picked by
+        // accident. Land-value factor 0.6x here.
+        static const int64_t kPop[3] = {487, 484, 484};
+        static const int64_t kTreasury[3] = {
+            1040985, 1142237, 1310925};
+        static const int64_t kLevy[3] = {5990, 15000, 30000};
+        const int idx = rate == 10000 ? 0 : (rate == 25000 ? 1 : 2);
+        assert(c.population() == kPop[idx]);
+        assert(c.treasury() == kTreasury[idx]);
+        assert(c.last_budget().property_tax == kLevy[idx]);
+      }
+      // Snapshot round-trip above the old cap: rate and
+      // hash survive encode/decode (validation widened).
+      auto rich = run_levy(25000);
+      auto bytes = sim::encode_snapshot(
+          sim::snapshot_of(rich, rich.seed()));
+      sim::Snapshot back;
+      assert(sim::decode_snapshot(bytes.data(), bytes.size(),
+                                  &back));
+      assert(back.property_tax_milli_per_home == 25000);
+      assert(back.state_hash == rich.state_hash());
+    }
+    // Slice 8f megacity levy audit (pure): at the 7z
+    // megacity scale (~560k weighted homes, levy 0.56M
+    // at 1/home) the raised cap makes the levy a real
+    // second leg beside 70.4M income tax: 14M/month at
+    // 25/home, 28M at the 50/home cap (flat, exact).
+    {
+      sim::DistrictTable mega;
+      mega.append_row(0);
+      mega.homes[0] = 560000;
+      auto at25 = sim::monthly_budget(
+          0, 0, mega, sim::BudgetPolicy{100, 25000});
+      assert(at25.property_tax == 14000000);
+      auto at50 = sim::monthly_budget(
+          0, 0, mega, sim::BudgetPolicy{100, 50000});
+      assert(at50.property_tax == 28000000);
+      std::printf("levy8f mega 25/home=%lld 50/home=%lld\n",
+                  (long long)at25.property_tax,
+                  (long long)at50.property_tax);
     }
     std::printf("budget state treasury taxed=%lld untaxed=%lld\n",
                 (long long)taxed.treasury(),

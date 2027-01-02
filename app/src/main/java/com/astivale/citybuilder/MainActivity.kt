@@ -119,7 +119,7 @@ class MainActivity : GameActivity() {
     // 18/19 stay off the build palette; rates cycle fixed
     // steps, native validates ranges fail-closed.
     private val incomeTaxSteps = longArrayOf(0, 50, 100, 150, 200, 300)
-    private val propertyTaxSteps = longArrayOf(0, 500, 1000, 2000, 5000)
+    private val propertyTaxSteps = longArrayOf(0, 500, 1000, 2000, 5000, 10000, 25000)
     private var incomeTaxStep = 2
     private var propertyTaxStep = 2
     private var paletteFeedback = ""
