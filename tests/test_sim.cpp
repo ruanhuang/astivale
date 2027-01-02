@@ -7914,6 +7914,14 @@ int main() {
     assert(sim::hud_lang_from_code(1) == sim::HudLang::kVi);
     assert(sim::hud_lang_from_code(99) == sim::HudLang::kEn);
     assert(sim::hud_lang_from_code(-1) == sim::HudLang::kEn);
+    // Slice 8bb in-game date: 3600 ticks/month, 1-based.
+    assert(sim::city_date_line(0) == "Year 1 Month 1");
+    assert(sim::city_date_line(3599) == "Year 1 Month 1");
+    assert(sim::city_date_line(3600) == "Year 1 Month 2");
+    assert(sim::city_date_line(3600 * 12) == "Year 2 Month 1");
+    assert(sim::city_date_line(-5) == "Year 1 Month 1");
+    assert(sim::city_date_line(3600 * 25, sim::HudLang::kVi) ==
+           "Năm 3 Tháng 2");
     assert(sim::expansion_line(2, 999, 500000,
                                sim::HudLang::kVi)
                .find("mở rộng: quận D2 cần 1000 dân") ==

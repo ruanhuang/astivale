@@ -655,6 +655,14 @@ extern "C" void android_main(struct android_app* app) {
       projected_count += proj.size();
       inst.insert(inst.end(), proj.begin(), proj.end());
     }
+    // Slice 8ba: drop shadows under standing buildings
+    // (placement + projection; roads/trees filtered in
+    // the core), appended before preview ghosts.
+    auto shadow_inst = astivale::render::make_building_shadows(
+        inst, 640);
+    const size_t shadow_count = shadow_inst.size();
+    inst.insert(inst.end(), shadow_inst.begin(),
+                shadow_inst.end());
     size_t preview_count = 0;
     if (preview.active && preview.tool == 21) {
       auto ghost = astivale::render::make_road_preview_scene(
@@ -672,10 +680,10 @@ extern "C" void android_main(struct android_app* app) {
       inst.insert(inst.end(), ghost.begin(), ghost.end());
     }
     LOGI("astivale placement scene instances=%zu "
-         "preview=%zu roads=%zu trees=%zu projected=%zu "
+         "preview=%zu roads=%zu trees=%zu projected=%zu shadows=%zu "
          "occupied=%lld reserved=%lld",
          inst.size(), preview_count, road_count, tree_count,
-         projected_count,
+         projected_count, shadow_count,
          static_cast<long long>(
              sim.placement().total_occupied()),
          static_cast<long long>(
@@ -998,7 +1006,7 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
         std::string(f.status.data()) == "ready: rendering";
     std::snprintf(
         buf, sizeof(buf),
-        "pop=%lld treasury=%lld speed=%u save=%s\n"
+        "pop=%lld treasury=%lld speed=%u save=%s %s\n"
         "frame ms p50=%.1f p95=%.1f tick=%lld tools=%lld%s%s",
         static_cast<long long>(g_live_population.load()),
         static_cast<long long>(g_live_treasury.load()),
@@ -1006,6 +1014,10 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
         g_save_state.load() == 1   ? "ok"
         : g_save_state.load() == 2 ? "FAIL"
                                    : "pending",
+        astivale::sim::city_date_line(
+            g_live_tick.load(),
+            astivale::sim::hud_lang_from_code(
+                g_hud_lang_code.load())).c_str(),
         static_cast<double>(f.p50_ms),
         static_cast<double>(f.p95_ms),
         static_cast<long long>(g_live_tick.load()),

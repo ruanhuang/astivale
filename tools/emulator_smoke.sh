@@ -172,6 +172,12 @@ grep -q "astivale shell up" "$OUT/logcat.txt" \
   || { echo "FAIL native shell never came up"; FAIL=1; }
 grep -q "astivale city=founded generation=1 saved=1" "$OUT/logcat-first.txt" \
   || { echo "FAIL first launch did not found+save city generation 1"; FAIL=1; }
+# Slice 8az: first launch opens help once (onboarding).
+grep -q "astivale help first-launch shown" "$OUT/logcat-first.txt" \
+  || { echo "FAIL first-launch help not shown"; FAIL=1; }
+# Slice 8ba: building drop shadows reach the scene.
+grep -qE "shadows=[1-9][0-9][0-9]" "$OUT/logcat.txt" \
+  || { echo "FAIL building shadows never reached scene"; FAIL=1; }
 grep -q "astivale city=loaded generation=2 saved=1" "$OUT/logcat.txt" \
   || { echo "FAIL relaunch did not load persisted city generation 2"; FAIL=1; }
 grep -q "astivale save self-check ok" "$OUT/logcat.txt" \

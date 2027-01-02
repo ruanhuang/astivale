@@ -136,4 +136,20 @@ inline std::string objective_hud_line(
          std::to_string(utility_gap) + " utility";
 }
 
+// Slice 8bb in-game date: 3600 ticks = one game month
+// (game_clock.hpp), 12 months = one year, both 1-based.
+// Hostile/negative ticks clamp to Year 1 Month 1. Pure
+// presentation; sim state and saves unchanged.
+inline std::string city_date_line(int64_t tick,
+                                  HudLang lang = HudLang::kEn) {
+  const int64_t months = tick > 0 ? tick / 3600 : 0;
+  const int64_t year = months / 12 + 1;
+  const int64_t month = months % 12 + 1;
+  if (lang == HudLang::kVi)
+    return "Năm " + std::to_string(year) + " Tháng " +
+           std::to_string(month);
+  return "Year " + std::to_string(year) + " Month " +
+         std::to_string(month);
+}
+
 }  // namespace astivale::sim

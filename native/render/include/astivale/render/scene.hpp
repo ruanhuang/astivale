@@ -660,6 +660,43 @@ inline std::vector<Instance> make_preview_scene(
   return out;
 }
 
+// Slice 8ba building drop shadows (presentation only):
+// flat dark slabs offset away from the sun (sun_dir
+// 0.4,0.8,0.3 in the renderer, so shadows fall -x/-z,
+// length ~0.12*height capped 2 m) under every standing
+// building instance, so projected/player houses sit on
+// the plot instead of merging into one carpet tone at
+// attract pitch. Seed 16 is the shadow tint; roads
+// (0.3 m), trees (seed 14), ghosts/sentinels and ground
+// seeds are skipped. Deterministic, capped, never sim.
+inline constexpr uint32_t kShadowSeed = 16u;
+inline std::vector<Instance> make_building_shadows(
+    const std::vector<Instance>& buildings,
+    uint32_t max_instances) {
+  std::vector<Instance> out;
+  if (max_instances == 0) return out;
+  out.reserve(max_instances);
+  for (const Instance& b : buildings) {
+    if (out.size() >= max_instances) break;
+    if (b.scale[1] <= 3.0f || b.seed <= 16u ||
+        b.seed >= 0xffffff00u ||
+        (b.seed & kBackdropSeedBit) != 0u)
+      continue;
+    float len = b.scale[1] * 0.12f;
+    if (len > 2.0f) len = 2.0f;
+    Instance sh{};
+    sh.pos[0] = b.pos[0] - len;
+    sh.pos[1] = 0.0f;
+    sh.pos[2] = b.pos[2] - len * 0.75f;
+    sh.scale[0] = b.scale[0];
+    sh.scale[1] = 0.28f;  // above plot tiles (0.2), below roads
+    sh.scale[2] = b.scale[2];
+    sh.seed = kShadowSeed;
+    out.push_back(sh);
+  }
+  return out;
+}
+
 inline uint64_t scene_checksum(const std::vector<Instance>& v) {
   uint64_t h = 1469598103934665603ull;
   for (const Instance& in : v) {

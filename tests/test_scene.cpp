@@ -738,6 +738,25 @@ int main() {
     if (projection_floors(3, -5, -5) != 5) return 135;
     std::printf("density tiers ok mega=16-31 floors\n");
   }
+  // Slice 8ba drop shadows: standing buildings only,
+  // offset -x/-z by height, capped, deterministic.
+  {
+    std::vector<Instance> bs = {
+        {{0, 0, 0}, {7, 16, 7}, 100u},
+        {{10, 0, 0}, {7, 3.2f, 7}, 0x40000005u},
+        {{20, 0, 0}, {8, 0.3f, 8}, 0xfffffffd},
+        {{30, 0, 0}, {2.4f, 6.4f, 2.4f}, 14u},
+        {{40, 0, 0}, {7, 60, 7}, 0x80000064u}};
+    auto sh = make_building_shadows(bs, 640);
+    if (sh.size() != 2) return 140;
+    if (sh[0].seed != kShadowSeed || sh[0].scale[1] != 0.28f)
+      return 141;
+    if (!(sh[0].pos[0] < 0.0f && sh[0].pos[2] < 0.0f))
+      return 142;
+    if (make_building_shadows(bs, 1).size() != 1) return 143;
+    if (!make_building_shadows(bs, 0).empty()) return 144;
+    std::printf("building shadows ok n=2 offset/cap\n");
+  }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),
               a.size() * sizeof(Instance));

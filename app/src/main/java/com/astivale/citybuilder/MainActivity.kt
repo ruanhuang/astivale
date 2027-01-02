@@ -429,7 +429,19 @@ class MainActivity : GameActivity() {
             setPadding((16 * density).toInt(), (12 * density).toInt(),
                 (16 * density).toInt(), (12 * density).toInt())
             text = helpText()
-            visibility = android.view.View.GONE
+            // Slice 8az: first launch opens help once so a
+            // new player is not dropped into the HUD cold;
+            // marked seen immediately, later launches and
+            // smoke seed shots stay clean. ? reopens it.
+            val prefs = getSharedPreferences(
+                "astivale_shell", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("help_seen", false)) {
+                visibility = android.view.View.VISIBLE
+                prefs.edit().putBoolean("help_seen", true).apply()
+                Log.i(TAG, "astivale help first-launch shown")
+            } else {
+                visibility = android.view.View.GONE
+            }
             setOnClickListener { visibility = android.view.View.GONE }
         }
         helpView = help

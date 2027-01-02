@@ -891,3 +891,30 @@ no intermediate APK to Nam.
   device-only); seed shot at 1100 m town fills frame,
   HUD readable, still flat carpet -- pitch step 8ax is
   the next lever, already written locally.
+- Slice 8az first-launch help (local 2027-01-02): the
+  bilingual help overlay opens once on first launch
+  (SharedPreferences help_seen, marked immediately so
+  later launches/smoke seed shots stay clean; ? reopens
+  it). Smoke greps the first-launch log line. Shell only;
+  compile verdict pending CI.
+- Slice 8ba building drop shadows (local 2027-01-02):
+  flat dark slabs (seed 16) offset -x/-z away from the
+  renderer sun, length 0.12*height capped 2 m, under
+  standing placement/projection buildings (roads, trees,
+  ghosts, backdrop skipped), capped 640, logged as
+  shadows=N and smoke-grepped. Host test_scene locks
+  filter/offset/cap. Presentation only; screenshot
+  verdict pending CI -- depth cue instead of another
+  palette tweak after repeated flat-carpet verdicts.
+- Slice 8bb in-game date (local 2027-01-02): HUD stats
+  line gains Year/Month (Năm/Tháng) from the live tick
+  (3600 ticks/month, 1-based, hostile clamps), pure
+  city_date_line in hud.hpp with exact host tests; raw
+  tick stays on the frame line for evidence.
+- Slice 8bc screenshot verdict (CI 53322429331,
+  2027-01-02): 8av-8ax compile/run on emulator (shell
+  pop=618, save ok, renderer ready, trees=27,
+  projected=299); seed shot at pitch 0.74 shows slightly
+  more facade than 0.80, HUD/help button readable, city
+  still flat carpet -- drop shadows 8ba are the next
+  lever, already written locally.
