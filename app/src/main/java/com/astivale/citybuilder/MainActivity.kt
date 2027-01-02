@@ -43,7 +43,7 @@ class MainActivity : GameActivity() {
     private external fun nativeRoadTool(tool: Int, district: Int, x0: Int, z0: Int, x1: Int, z1: Int): Boolean
     private external fun nativeDistrictInfo(district: Int): String
     private external fun nativeObjectiveLine(): String
-    private external fun nativeObjectiveToast(): Int
+    private external fun nativeObjectiveToast(): Long
     // ADR 0020 slice 3: objective names by native id (1..7).
     private val objectiveNames = listOf(
         "First thousand residents" to "Một nghìn cư dân đầu tiên",
@@ -155,16 +155,21 @@ class MainActivity : GameActivity() {
             // Completion toast: native announces each objective
             // once; baseline on load is silent.
             if (loadError == null) try {
-                val doneId = nativeObjectiveToast()
+                val packed = nativeObjectiveToast()
+                val doneId = (packed and 0xFF).toInt()
+                val grant = packed shr 8
                 if (doneId in 1..objectiveNames.size) {
                     val pair = objectiveNames[doneId - 1]
                     val name = if (Locale.getDefault().language == "vi")
                         pair.second else pair.first
                     val prefix = if (Locale.getDefault().language == "vi")
                         "Mục tiêu hoàn thành: " else "Objective complete: "
-                    Toast.makeText(this@MainActivity, prefix + name,
+                    val suffix = if (grant > 0) " +$grant" else ""
+                    Toast.makeText(this@MainActivity,
+                        prefix + name + suffix,
                         Toast.LENGTH_LONG).show()
-                    Log.i(TAG, "astivale objective toast id=$doneId")
+                    Log.i(TAG, "astivale objective toast " +
+                        "id=$doneId grant=$grant")
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "objective toast failed", t)

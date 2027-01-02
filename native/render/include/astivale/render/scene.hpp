@@ -201,8 +201,18 @@ inline std::vector<Instance> make_city_scene(
       // after CI 53235793470: the projected founding town
       // read, but backdrop confetti still dominated the
       // frame edges around it.
+      // Distance-graded thinning (ADR 0025 foreground):
+      // the ring beside the plots is what fills the
+      // attract frame's foreground (CI 53246277223 bottom
+      // half dark roof carpet even at 65% flatten + 60%
+      // footprints), so low buildings survive least near
+      // the plots (15% within 550 m of a district centre,
+      // 25% to 850 m) and at the old 35% further out
+      // where they form the skyline backdrop instead.
+      const uint32_t survive_pct =
+          r <= 550.0f ? 15u : (r <= 850.0f ? 25u : 35u);
       if (in.scale[1] <= 120.0f &&
-          hash32(h ^ 0x9e3779b9u) % 100u >= 35u) {
+          hash32(h ^ 0x9e3779b9u) % 100u >= survive_pct) {
         in.scale[1] = 0.2f;
         // Two-tone superblock ground (ADR 0025 foreground):
         // one flat tint made the thinned foreground a single

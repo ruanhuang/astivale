@@ -161,4 +161,14 @@ inline ObjectiveGrantDue objective_grant_due(
   return out;
 }
 
+// Toast packing (slice 5c): one JNI long carries the
+// completed id (low byte) and its grant, so Kotlin shows
+// "+N" without duplicating the grant table. Unknown ids
+// pack to 0 (no toast), fail closed.
+inline int64_t objective_toast_pack(int64_t id) {
+  const int64_t grant = objective_grant_for_id(id);
+  if (grant <= 0 || id <= 0 || id > 255) return 0;
+  return id | (grant << 8);
+}
+
 }  // namespace astivale::sim

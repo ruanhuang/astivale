@@ -191,3 +191,12 @@ Response written locally same session: surviving low
 backdrop footprints shrink 75% -> 60% (cap 11.4 m on the
 22 m pitch) so ground separates foreground blocks;
 host test bound updated. Screenshot verdict after push.
+
+Distance-graded thinning written locally 2027-01-02
+(next push): low backdrop survival by distance from the
+nearest district centre -- 15% within 550 m, 25% to
+850 m, 35% beyond -- because the near ring is what fills
+the attract foreground (CI 53246277223 bottom half dark
+carpet at uniform 65% flatten). Host: near standing
+224/1521 (14.7%), far 1973/5574 (35.4%), overall
+3482/10920; ctest 21/21. Screenshot verdict after push.

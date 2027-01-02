@@ -68,3 +68,11 @@ Final-only unchanged: no intermediate APK to Nam.
   (save-roundtrip hash identical). Headless seed42 100k:
   pop 2771 treasury 5409185 objectives_paid=1 hash
   1e882f2cbb569936 (grant included, re-baselined).
+- Slice 5c (local, 2027-01-02): completion toast shows
+  the grant ("+N"): nativeObjectiveToast returns packed
+  id | grant<<8 (grant = objective_grant_for_id, the
+  exact amount slice 5b credits once at the monthly
+  step), Kotlin decodes and appends; complete log line
+  gains grant=. Load baseline stays silent, so migrated
+  saves never toast a grant they will not receive.
+  Kotlin/JNI unverified until CI/emulator.

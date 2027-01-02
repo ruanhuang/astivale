@@ -169,6 +169,35 @@ int main() {
       return 45;
     std::printf("scene backdrop standing=%d/%d\n", standing,
                 outside);
+    // Distance-graded thinning: the near ring beside the
+    // plots stands sparsely (foreground carpet fix), the
+    // far backdrop keeps its skyline density.
+    int near_n = 0, near_stand = 0, far_n = 0, far_stand = 0;
+    for (const Instance& in : v) {
+      const float ccx = in.pos[0] + in.scale[0] * 0.5f;
+      const float ccz = in.pos[2] + in.scale[2] * 0.5f;
+      if (ccz > -288.0f && ccz < 288.0f &&
+          ((ccx > -288.0f && ccx < 288.0f) ||
+           (ccx > 224.0f && ccx < 800.0f)))
+        continue;
+      const float d0 = std::sqrt(ccx * ccx + ccz * ccz);
+      const float dx1 = ccx - 512.0f;
+      const float d1 = std::sqrt(dx1 * dx1 + ccz * ccz);
+      const float r = d0 < d1 ? d0 : d1;
+      if (r <= 550.0f) {
+        ++near_n;
+        if (in.scale[1] > 1.0f) ++near_stand;
+      } else if (r > 950.0f) {
+        ++far_n;
+        if (in.scale[1] > 1.0f) ++far_stand;
+      }
+    }
+    if (near_n == 0 || near_stand * 100 > near_n * 25)
+      return 123;
+    if (far_n == 0 || far_stand * 100 < far_n * 25)
+      return 124;
+    std::printf("scene near standing=%d/%d far=%d/%d\n",
+                near_stand, near_n, far_stand, far_n);
     // Surviving low backdrop footprints are shrunk (60% of
     // 14-19 m = 8.4-11.4 m) so ground separates blocks;
     // towers keep their widened footprint.

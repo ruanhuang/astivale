@@ -210,8 +210,11 @@ void publish_district_info(const astivale::sim::Sim& sim) {
   for (int64_t i = 1; i <= newly; ++i) {
     const int32_t id = static_cast<int32_t>(before + i);
     toast_ids.push_back(id);
-    LOGI("astivale objective complete id=%d completed=%lld",
-         id, static_cast<long long>(prog.completed));
+    LOGI("astivale objective complete id=%d completed=%lld "
+         "grant=%lld",
+         id, static_cast<long long>(prog.completed),
+         static_cast<long long>(
+             astivale::sim::objective_grant_for_id(id)));
   }
   if (g_objective_logged != obuf) {
     g_objective_logged = obuf;
@@ -1041,14 +1044,18 @@ Java_com_astivale_citybuilder_MainActivity_nativeObjectiveLine(
   return env->NewStringUTF(line.c_str());
 }
 
-// ADR 0020 slice 3: pop one pending completion toast id
-// (0 = none). Kotlin polls once per second and localises.
-extern "C" JNIEXPORT jint JNICALL
+// ADR 0020 slice 3+5c: pop one pending completion toast
+// (0 = none), packed as id | grant << 8 so the toast can
+// show "+N" (grant is the deterministic per-id amount the
+// monthly payment will credit exactly once, slice 5b).
+// Kotlin polls once per second and localises.
+extern "C" JNIEXPORT jlong JNICALL
 Java_com_astivale_citybuilder_MainActivity_nativeObjectiveToast(
     JNIEnv* /*env*/, jobject /*thiz*/) {
   std::lock_guard<std::mutex> lock(g_district_info_mu);
   if (g_objective_toasts.empty()) return 0;
   const int32_t id = g_objective_toasts.front();
   g_objective_toasts.erase(g_objective_toasts.begin());
-  return static_cast<jint>(id);
+  return static_cast<jlong>(
+      astivale::sim::objective_toast_pack(id));
 }

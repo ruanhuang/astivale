@@ -2551,6 +2551,13 @@ int main() {
       assert(sim::objective_grant_for_id(0) == 0);
       assert(sim::objective_grant_for_id(99) == 0);
       assert(sim::objective_grant_for_id(-3) == 0);
+      assert(sim::objective_toast_pack(1) ==
+             (1 | (25000LL << 8)));
+      assert(sim::objective_toast_pack(7) ==
+             (7 | (500000LL << 8)));
+      assert(sim::objective_toast_pack(0) == 0);
+      assert(sim::objective_toast_pack(99) == 0);
+      assert(sim::objective_toast_pack(-1) == 0);
       auto g0 = sim::objective_grant_due(0, 0);
       assert(g0.amount == 0 && g0.new_paid == 0);
       auto g1 = sim::objective_grant_due(0, 1);
