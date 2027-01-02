@@ -2584,6 +2584,19 @@ int main() {
                  6322, 382,
                  {399, 500, 500, 500, 500, 500, 500}) ==
              " hint=build-services:food");
+      // Slice 7d: power/water coverage named when short,
+      // weakest-first across services+utilities; full
+      // coverage (default) never named.
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {500, 500, 500, 500, 500, 500, 500},
+                 208, 1000) ==
+             " hint=build-services:power");
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {380, 680, 710, 90, 95, 85, 80},
+                 60, 70) ==
+             " hint=build-services:power+water+green");
       // Tracker: baseline silent, growth announces once,
       // regression + re-meet never re-announces, hostile clamp.
       sim::ObjectiveTracker tr;
@@ -3813,14 +3826,16 @@ int main() {
               std::printf(
                   "seed-fed m+%d d%lld res=%lld "
                   "util=%lld food=%lld housing=%lld "
-                  "emp=%lld\n",
+                  "emp=%lld power=%lld water=%lld\n",
                   (leg + 1) * 6,
                   (long long)d.district,
                   (long long)d.residents,
                   (long long)d.utility_milli,
                   (long long)d.needs.food,
                   (long long)d.needs.housing,
-                  (long long)d.employed);
+                  (long long)d.employed,
+                  (long long)d.power_milli,
+                  (long long)d.water_milli);
               wsum += d.utility_milli * d.residents;
               rsum += d.residents;
             }
@@ -3846,6 +3861,144 @@ int main() {
             } else {
               assert(rsum == 6506);
               assert(wsum / rsum == 532);
+            }
+          }
+        }
+        // Slice 7e probe: 7b round + utilities sized to
+        // demand. D2 power/water coverage was 344 (cap
+        // 1000 vs homes+jobs ~2900 after zoning growth);
+        // add +2000 power/water in D2 and +500 in D0/D1
+        // on top of the 7b round. Does citywide utility
+        // clear 600 at m+6, and what survives to m+12?
+        {
+          auto fed = grown;
+          const int64_t t = static_cast<int64_t>(
+                                fed.tick_count()) +
+                            1;
+          auto enq = [&](sim::CommandType type,
+                         int64_t amount, int32_t d) {
+            fed.enqueue({t, type, amount, d});
+          };
+          enq(sim::CommandType::kAddJobs, 1100, 0);
+          enq(sim::CommandType::kAddJobs, 500, 2);
+          enq(sim::CommandType::kAddJobs, 150, 1);
+          for (int32_t d : {0, 2}) {
+            const int64_t amt = d == 0 ? 1000 : 500;
+            enq(sim::CommandType::kAddPowerCapacity,
+                amt, d);
+            enq(sim::CommandType::kAddWaterCapacity,
+                amt, d);
+            for (auto type :
+                 {sim::CommandType::kAddFoodCapacity,
+                  sim::CommandType::kAddHealthCapacity,
+                  sim::CommandType::
+                      kAddEducationCapacity,
+                  sim::CommandType::kAddLeisureCapacity,
+                  sim::CommandType::kAddSafetyCapacity,
+                  sim::CommandType::
+                      kAddTransportCapacity,
+                  sim::CommandType::kAddGreenCapacity})
+              enq(type, amt, d);
+          }
+          enq(sim::CommandType::kAddPowerCapacity, 2000, 2);
+          enq(sim::CommandType::kAddWaterCapacity, 2000, 2);
+          enq(sim::CommandType::kAddPowerCapacity, 500, 0);
+          enq(sim::CommandType::kAddWaterCapacity, 500, 0);
+          enq(sim::CommandType::kAddPowerCapacity, 500, 1);
+          enq(sim::CommandType::kAddWaterCapacity, 500, 1);
+          fed.tick();
+          for (int leg = 0; leg < 2; ++leg) {
+            for (int i = 0; i < 6 * 3600 - 1; ++i)
+              fed.tick();
+            const auto sums = sim::district_summaries(
+                fed.cohorts(), fed.districts(),
+                sim::deficit_austerity_milli(
+                    fed.treasury()),
+                &fed.construction_queue());
+            int64_t wsum = 0, rsum = 0;
+            for (const auto& d : sums) {
+              std::printf(
+                  "seed-fed-util m+%d d%lld res=%lld "
+                  "util=%lld housing=%lld power=%lld\n",
+                  (leg + 1) * 6,
+                  (long long)d.district,
+                  (long long)d.residents,
+                  (long long)d.utility_milli,
+                  (long long)d.needs.housing,
+                  (long long)d.power_milli);
+              wsum += d.utility_milli * d.residents;
+              rsum += d.residents;
+            }
+            std::printf(
+                "seed-fed-util m+%d city_util=%lld "
+                "pop=%lld treasury=%lld\n",
+                (leg + 1) * 6,
+                (long long)(rsum > 0 ? wsum / rsum : 0),
+                (long long)rsum,
+                (long long)fed.treasury());
+            assert(rsum > 0);
+            // Exact (slice 7e): utilities sized to
+            // demand clear objective 3's utility floor
+            // at m+6 (633, pop 6476; D2 housing
+            // 473 -> 918 at full coverage), then
+            // condition/age decay pulls it to 588 by
+            // m+12 -- maintenance is the remaining leg,
+            // not capacity.
+            if (leg == 0) {
+              assert(rsum == 6476);
+              assert(wsum / rsum == 633);
+              // Slice 7f: maintenance twin. Clone the
+              // m+6 state, fully maintain every service
+              // in every district once (budget 100000
+              // each, far above restore cost), run the
+              // same 6 months as the control leg.
+              auto kept = fed;
+              const int64_t kt = static_cast<int64_t>(
+                                     kept.tick_count()) +
+                                 1;
+              const int64_t treasury_before =
+                  kept.treasury();
+              for (int32_t d : {0, 1, 2})
+                for (const auto& c :
+                     sim::maintain_service_commands(
+                         d, 100000, kt))
+                  kept.enqueue(c);
+              kept.tick();
+              const int64_t spent =
+                  treasury_before - kept.treasury();
+              for (int i = 0; i < 6 * 3600 - 1; ++i)
+                kept.tick();
+              const auto ksums = sim::district_summaries(
+                  kept.cohorts(), kept.districts(),
+                  sim::deficit_austerity_milli(
+                      kept.treasury()),
+                  &kept.construction_queue());
+              int64_t kw = 0, kr = 0;
+              for (const auto& d : ksums) {
+                kw += d.utility_milli * d.residents;
+                kr += d.residents;
+              }
+              std::printf(
+                  "seed-fed-maint m+12 city_util=%lld "
+                  "pop=%lld spent=%lld treasury=%lld\n",
+                  (long long)(kr > 0 ? kw / kr : 0),
+                  (long long)kr, (long long)spent,
+                  (long long)kept.treasury());
+              assert(kr > 0);
+              // Exact (slice 7f): one full maintenance
+              // round at m+6 holds utility at 699 by
+              // m+12 (control 588) and pop grows to
+              // 7008; treasury delta across the
+              // maintenance tick is 22082 -- condition
+              // is the decisive, cheap leg. Objective 3
+              // utility is reachable with capacity +
+              // periodic maintenance.
+              assert(kr == 7008);
+              assert(kw / kr == 699);
+              assert(spent == 22082);
+            } else {
+              assert(rsum == 6697);
+              assert(wsum / rsum == 588);
             }
           }
         }

@@ -501,3 +501,30 @@ no intermediate APK to Nam.
   D2 housing via power/water, D1 services,
   maintenance/condition decay. Next: power/water
   capacity leg + maintenance pacing probe.
+
+- Slices 7d-7e (power/water leg, 2027-01-02, local):
+  7d DistrictSummary gains raw power_milli/water_milli
+  coverage; the dilution hint names power/water among
+  the weakest when the worst inhabited district is
+  below 400 (7b state: D2 coverage 344 while the
+  resident-weighted mean ~540 masks it; housing need
+  already scales by worse coverage, so the shortfall
+  previously read as unexplained weak housing).
+  7e probe: 7b round + utilities sized to demand
+  (+2000 power/water D2, +500 D0/D1) clears objective
+  3's utility floor at m+6 (citywide 633, pop 6476,
+  D2 housing 473 -> 918), then condition/age decay
+  pulls it to 588 by m+12. Capacity legs are closed;
+  maintenance/condition pacing is the remaining
+  objective-3 utility leg. Next: auto-maintenance
+  cost vs utility recovery probe.
+  7f maintenance twin: one full maintenance round at
+  m+6 (all services, all districts) holds citywide
+  utility at 699 by m+12 vs 588 control, pop 7008 vs
+  6697, treasury delta across the maintenance tick
+  22082 against a ~9.4M treasury. Condition decay
+  (services built at founding, transport -12/mo) is
+  the decisive leg and cheap to fix; objective 3
+  utility is reachable with sized capacity plus
+  periodic maintenance. Next: maintenance hint/auto
+  policy surface + objective-3 full run (10k pop).

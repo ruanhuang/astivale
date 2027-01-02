@@ -203,25 +203,36 @@ inline std::string utility_dilution_hint(
 // 400 milli, weakest first, ties in table order.
 inline std::string utility_dilution_hint_named(
     int64_t population, int64_t utility_milli,
-    const std::array<int64_t, 7>& needs) {
+    const std::array<int64_t, 7>& needs,
+    int64_t power_milli = 1000,
+    int64_t water_milli = 1000) {
   const std::string base =
       utility_dilution_hint(population, utility_milli);
   if (base.empty()) return base;
-  static const char* kNames[7] = {
+  // Slice 7d: power/water coverage joins the weakest
+  // list. Housing need already scales by worse utility
+  // coverage, so a district short on power reads as
+  // weak housing with no named cause; naming power/
+  // water makes the fix (build capacity) actionable.
+  static const char* kNames[9] = {
       "food", "health", "education", "leisure",
-      "safety", "transport", "green"};
-  int order[7] = {0, 1, 2, 3, 4, 5, 6};
-  for (int i = 0; i < 7; ++i)
-    for (int j = i + 1; j < 7; ++j)
-      if (needs[order[j]] < needs[order[i]]) {
+      "safety", "transport", "green", "power", "water"};
+  const int64_t values[9] = {needs[0], needs[1], needs[2],
+                             needs[3], needs[4], needs[5],
+                             needs[6], power_milli,
+                             water_milli};
+  int order[9] = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+  for (int i = 0; i < 9; ++i)
+    for (int j = i + 1; j < 9; ++j)
+      if (values[order[j]] < values[order[i]]) {
         const int tmp = order[i];
         order[i] = order[j];
         order[j] = tmp;
       }
   std::string out = base;
   int named = 0;
-  for (int i = 0; i < 7 && named < 3; ++i) {
-    if (needs[order[i]] >= 400) break;
+  for (int i = 0; i < 9 && named < 3; ++i) {
+    if (values[order[i]] >= 400) break;
     out += named == 0 ? ":" : "+";
     out += kNames[order[i]];
     ++named;

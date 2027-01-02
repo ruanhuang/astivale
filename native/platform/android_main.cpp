@@ -214,6 +214,11 @@ void publish_district_info(const astivale::sim::Sim& sim) {
   // utility across districts.
   int64_t weighted = 0, residents = 0;
   int64_t need_weighted[7] = {};
+  // Slice 7d: worst inhabited district coverage, not
+  // resident-weighted -- a short district (D2 power
+  // 344 in the 7b probe) is masked by the citywide
+  // mean (~540) yet is exactly where the player acts.
+  int64_t power_worst = 1000, water_worst = 1000;
   for (const auto& d : astivale::sim::district_summaries(
            sim.cohorts(), sim.districts(),
            astivale::sim::deficit_austerity_milli(sim.treasury()),
@@ -227,6 +232,12 @@ void publish_district_info(const astivale::sim::Sim& sim) {
                            d.needs.environment};
     for (int k = 0; k < 7; ++k)
       need_weighted[k] += nd[k] * d.residents;
+    if (d.residents > 0) {
+      if (d.power_milli < power_worst)
+        power_worst = d.power_milli;
+      if (d.water_milli < water_worst)
+        water_worst = d.water_milli;
+    }
   }
   const int64_t utility = residents > 0 ? weighted / residents : 0;
   const auto prog = astivale::sim::evaluate_objectives(
@@ -261,7 +272,8 @@ void publish_district_info(const astivale::sim::Sim& sim) {
                     need_weighted[4] / residents,
                     need_weighted[5] / residents,
                     need_weighted[6] / residents}
-              : std::array<int64_t, 7>{});
+              : std::array<int64_t, 7>{},
+          power_worst, water_worst);
   // Slice 3: announce each newly completed objective once
   // (log evidence + toast queue for Kotlin). Log the
   // objective line itself only when it changes.

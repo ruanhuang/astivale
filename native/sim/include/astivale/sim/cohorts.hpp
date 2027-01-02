@@ -1194,6 +1194,11 @@ struct DistrictSummary {
   int64_t power_capacity = 0;  // ADR 0010 slice 2
   int64_t water_capacity = 0;
   int64_t utility_factor_milli = 1000;
+  // Slice 7d: raw power/water coverage milli (capacity vs
+  // homes+jobs demand), derived for HUD hints; the floored
+  // factor above hides which utility is short.
+  int64_t power_milli = 1000;
+  int64_t water_milli = 1000;
   int64_t pollution_milli = 0;    // ADR 0011 slice 2, derived
   int64_t environment_milli = 0;  // effective env after pollution
   int64_t employment_access_milli = 500;  // ADR 0012 slice 2
@@ -1480,6 +1485,8 @@ inline std::vector<DistrictSummary> district_summaries(
           clamp_u(d.power_capacity), clamp_u(d.water_capacity));
       d.utility_factor_milli =
           gate.applied ? gate.factor_milli : 100;
+      d.power_milli = gate.applied ? gate.power_milli : 0;
+      d.water_milli = gate.applied ? gate.water_milli : 0;
       // ADR 0010 slice 3: summary utility reads the same
       // serviced housing need migration reads.
       housing_serviced =
