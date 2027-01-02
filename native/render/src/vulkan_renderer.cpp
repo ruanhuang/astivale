@@ -685,7 +685,8 @@ bool VulkanRenderer::init(ANativeWindow* window, uint32_t instance_count) {
                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT, m.index_buf,
                        m.index_mem))
     return false;
-  m.base_scene = make_city_scene(m.instance_count, 42);
+  m.base_scene = make_city_scene(m.instance_count, 42, district_ids_);
+  base_dirty_ = false;
   std::vector<Instance> scene =
       overlay_placement(m.base_scene, placement_);
   // Ground slab appended as one extra instance (drawn first).
@@ -753,6 +754,13 @@ bool VulkanRenderer::draw_frame(float time_sec,
     // wait idle, rewrite decorative instances with the
     // placement overlay, ground slot at the tail untouched.
     placement_dirty_ = false;
+    if (base_dirty_) {
+      base_dirty_ = false;
+      m.base_scene =
+          make_city_scene(m.instance_count, 42, district_ids_);
+      LOGI("base scene regenerated districts=%zu",
+           district_ids_.size());
+    }
     vkDeviceWaitIdle(m.device);
     std::vector<Instance> scene =
         overlay_placement(m.base_scene, placement_);

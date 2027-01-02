@@ -570,6 +570,10 @@ extern "C" void android_main(struct android_app* app) {
              sim.placement().total_occupied()),
          static_cast<long long>(
              sim.placement().total_reserved()));
+    std::vector<int64_t> district_ids;
+    for (size_t i = 0; i < dtab.size(); ++i)
+      district_ids.push_back(dtab.district[i]);
+    shell.renderer.set_district_ids(std::move(district_ids));
     shell.renderer.set_placement_instances(std::move(inst));
   };
   publish_placement();

@@ -114,3 +114,13 @@ town now dominates. Expansion beyond district 1 still
 needs dynamic base-scene regeneration on district
 creation -- the static scene only clears founding
 districts; queued as its own unit.
+
+Dynamic clearing written locally 2027-01-02 (next push):
+make_city_scene takes the live district id list (capped
+at 64, negative ids ignored, founding district 0 warm
+seed 8, later districts seed 9, taper from nearest live
+centre); the renderer regenerates its base scene when
+the shell publishes a changed id list, so an expansion
+district clears its own plot instead of sitting buried
+in backdrop towers. Host test locks district 2 clearing,
+empty-list no-tint, and hostile-list safety.

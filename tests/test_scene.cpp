@@ -166,6 +166,33 @@ int main() {
     }
   }
 
+  // Dynamic clearing: district 2 (spiral cell (1,1),
+  // centre 512,512) clears only when its id is live;
+  // empty/hostile id lists fail safe (no plot tints).
+  {
+    auto v = make_city_scene(12000, 42, {0, 1, 2});
+    int d2_tiles = 0;
+    for (const Instance& in : v) {
+      const float ccx = in.pos[0] + in.scale[0] * 0.5f;
+      const float ccz = in.pos[2] + in.scale[2] * 0.5f;
+      const bool in_d2 = ccx > 288.0f && ccx < 800.0f &&
+                         ccz > 288.0f && ccz < 800.0f;
+      if (in_d2) {
+        if (in.scale[1] > 1.0f || in.seed != 9u) return 117;
+        ++d2_tiles;
+      }
+    }
+    if (d2_tiles < 50) return 118;
+    auto none = make_city_scene(12000, 42, {});
+    for (const Instance& in : none)
+      if (in.seed == 8u || in.seed == 9u) return 119;
+    std::vector<int64_t> hostile(200, -5);
+    hostile.push_back(2);
+    auto hv = make_city_scene(12000, 42, hostile);
+    if (hv.size() != 12000) return 120;
+    std::printf("scene dynamic clearing d2_tiles=%d\n", d2_tiles);
+  }
+
   // ADR 0019 slice 1 camera core.
   {
     Camera c;

@@ -55,6 +55,16 @@ class VulkanRenderer {
   size_t placement_instance_count() const {
     return placement_.size();
   }
+  // Dynamic clearing (ADR 0025): live district ids clear
+  // their plots in the decorative base scene. A changed
+  // list regenerates the base before the next frame (and
+  // on re-init), so expansion districts are never buried.
+  void set_district_ids(std::vector<int64_t> ids) {
+    if (ids == district_ids_) return;
+    district_ids_ = std::move(ids);
+    base_dirty_ = true;
+    placement_dirty_ = true;
+  }
   // Streak isolation: 0 normal, 1 ground only,
   // 2 instances only, 3 steep camera (pitch 0.62 rad,
   // same instances: streaks gone => grazing-angle
@@ -76,6 +86,8 @@ class VulkanRenderer {
   bool resize_pending_ = false;
   std::vector<Instance> placement_;
   bool placement_dirty_ = false;
+  std::vector<int64_t> district_ids_{0, 1};
+  bool base_dirty_ = false;
   int debug_draw_mode_ = 0;
 };
 
