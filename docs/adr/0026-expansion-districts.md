@@ -965,3 +965,23 @@ no intermediate APK to Nam.
   line lost its opening quote in the 8bh pile; CI run
   53326101873 host green, emulator build red on that
   line. Quote restored in the same-scope fix push.
+- Slice 8bl help trend guidance (local 2027-01-02): help
+  bullet explains the (+x/mo) treasury trend (VI/EN).
+- Slice 8bm screenshot verdict (CI 53326685082,
+  2027-01-02): 8bd-8bk compile/run on emulator (seed
+  placement trees=27 projected=299 shadows=299
+  rooftops=103 lamps=14 cars=18, save ok, renderer
+  ready; budget trend +36.73k/mo on HUD); seed shot
+  still flat carpet and now too dark -- roofs near
+  black after the 8bi ambient cut. Ambient lift is
+  the next lever, not another palette/outline step.
+- Slice 8bn ambient lift (local 2027-01-02): fragment
+  ambient 0.16 -> 0.36, directional 0.95 kept, one
+  variable from the 8bm verdict. Presentation only;
+  screenshot verdict pending CI.
+- Slice 8bo treasury runway (local 2027-01-02): HUD
+  stats append runway=~Nmo (VI dự trữ ~N tháng) only
+  when last month bled, pure budget_runway_line with
+  exact host tests (floor/cap/empty cases).
+- Slice 8bp help runway guidance (local 2027-01-02):
+  help bullet explains the runway figure (VI/EN).

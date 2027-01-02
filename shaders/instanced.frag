@@ -14,7 +14,7 @@ layout(location = 0) out vec4 outColor;
 
 void main() {
     float ndl = max(dot(normalize(vNormal), normalize(cam.sunDir.xyz)), 0.0);
-    vec3 lit = vColor * (0.16 + 0.95 * ndl);  // 8bi facade contrast step (was 0.25+0.75)
+    vec3 lit = vColor * (0.36 + 0.95 * ndl);  // 8bn ambient lift: 8bm seed shot roofs near-black at 0.16
     // Slice 8z window bands: side faces of real buildings
     // (not ground/tree/shadow/rooftop/car seeds 7..22, not road/ghost
     // sentinels) get a dark window grid -- one band per

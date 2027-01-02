@@ -1038,11 +1038,16 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
         std::string(f.status.data()) == "ready: rendering";
     std::snprintf(
         buf, sizeof(buf),
-        "pop=%lld treasury=%lld (%s) speed=%u save=%s %s\n"
+        "pop=%lld treasury=%lld (%s)%s speed=%u save=%s %s\n"
         "frame ms p50=%.1f p95=%.1f tick=%lld tools=%lld%s%s",
         static_cast<long long>(g_live_population.load()),
         static_cast<long long>(g_live_treasury.load()),
         astivale::sim::budget_trend_line(
+            g_live_budget_net.load(),
+            astivale::sim::hud_lang_from_code(
+                g_hud_lang_code.load())).c_str(),
+        astivale::sim::budget_runway_line(
+            g_live_treasury.load(),
             g_live_budget_net.load(),
             astivale::sim::hud_lang_from_code(
                 g_hud_lang_code.load())).c_str(),

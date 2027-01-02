@@ -7926,6 +7926,17 @@ int main() {
     assert(sim::budget_trend_line(0) == "0/mo");
     assert(sim::budget_trend_line(33700, sim::HudLang::kVi) ==
            "+33.7k/tháng");
+    // Slice 8bo treasury runway.
+    assert(sim::budget_runway_line(100000, -2500) ==
+           " runway=~40mo");
+    assert(sim::budget_runway_line(100000, 2500).empty());
+    assert(sim::budget_runway_line(0, -2500).empty());
+    assert(sim::budget_runway_line(-5000, -2500).empty());
+    assert(sim::budget_runway_line(999999999, -1) ==
+           " runway=~999mo");
+    assert(sim::budget_runway_line(7500, -2500,
+                                   sim::HudLang::kVi) ==
+           " dự trữ ~3 tháng");
     assert(sim::city_date_line(3600 * 25, sim::HudLang::kVi) ==
            "Năm 3 Tháng 2");
     assert(sim::expansion_line(2, 999, 500000,

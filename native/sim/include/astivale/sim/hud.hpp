@@ -163,4 +163,22 @@ inline std::string budget_trend_line(
          (lang == HudLang::kVi ? "/tháng" : "/mo");
 }
 
+// Slice 8bo treasury runway: when the last month bled,
+// show how many months the treasury covers at that rate
+// (floor, capped 999) so a deficit reads as a deadline,
+// not just a negative trend. Empty when solvent/gaining
+// or already empty. Pure presentation, overflow-safe.
+inline std::string budget_runway_line(
+    int64_t treasury, int64_t net,
+    HudLang lang = HudLang::kEn) {
+  if (net >= 0 || treasury <= 0) return "";
+  const uint64_t burn =
+      static_cast<uint64_t>(-(net + 1)) + 1;
+  uint64_t months = static_cast<uint64_t>(treasury) / burn;
+  if (months > 999) months = 999;
+  if (lang == HudLang::kVi)
+    return " dự trữ ~" + std::to_string(months) + " tháng";
+  return " runway=~" + std::to_string(months) + "mo";
+}
+
 }  // namespace astivale::sim
