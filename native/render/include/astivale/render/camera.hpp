@@ -44,8 +44,14 @@ struct Camera {
   // the decorative scene, scene.hpp) with the backdrop
   // skyline behind it; 2500 m framed the whole 2.6 km
   // decorative grid and read as a flat roof slab
-  // (screenshot 2027-01-02). Screenshot decides.
-  static constexpr float kAttractDistance = 1800.0f;
+  // (screenshot 2027-01-02). 1800 m left the projected
+  // town at ~40% frame width with backdrop confetti
+  // dominating the edges (CI 53235793470); host projection
+  // at 1500 m: district corners NDC x -0.45..0.43,
+  // y -0.32..0.94 (1300 m crops the near corner, y 1.10),
+  // so 1500 m is the closest distance keeping the whole
+  // district in frame. Screenshot decides.
+  static constexpr float kAttractDistance = 1500.0f;
   static constexpr float kMaxPitch = 1.35f;   // ~77 deg: plan view
   static constexpr float kMaxTargetRadius = 4000.0f;
   // One full-screen drag pans roughly one view width at the

@@ -141,6 +141,19 @@ int main() {
       return 45;
     std::printf("scene backdrop standing=%d/%d\n", standing,
                 outside);
+    // Surviving low backdrop footprints are shrunk (75% of
+    // 14-19 m = 10.5-14.25 m) so ground separates blocks;
+    // towers keep their widened footprint.
+    for (const Instance& in : v) {
+      const float ccx = in.pos[0] + in.scale[0] * 0.5f;
+      const float ccz = in.pos[2] + in.scale[2] * 0.5f;
+      if (ccx > -288.0f && ccx < 288.0f && ccz > -288.0f &&
+          ccz < 288.0f)
+        continue;
+      if (in.scale[1] > 1.0f && in.scale[1] <= 120.0f &&
+          (in.scale[0] > 14.3f || in.scale[2] > 14.3f))
+        return 115;
+    }
   }
 
   // ADR 0019 slice 1 camera core.
@@ -320,10 +333,12 @@ int main() {
     std::printf("box winding ok\n");
     // Attract framing lock (2027-01-02): the 512 m
     // founding district fits inside the frame at
-    // kAttractDistance/Pitch (host projection: corners
-    // NDC x -0.47..0.44, y -0.09..0.86), so the cleared
-    // playable district -- not the 2.6 km decorative
-    // grid -- is what the player sees first.
+    // kAttractDistance/Pitch (1500 m host projection:
+    // corners NDC x -0.45..0.43, y -0.32..0.94), so the
+    // cleared playable district -- not the 2.6 km
+    // decorative grid -- is what the player sees first.
+    // The district must also span a real share of the
+    // frame width, not sit small amid backdrop.
     {
       Camera ac;
       ac.yaw = 0.6f;
@@ -333,6 +348,7 @@ int main() {
       camera_view_proj(ac, 16.0f / 9.0f, 150.0f, avp);
       const float corners[4][2] = {{-256, -256}, {256, 256},
                                    {256, -256}, {-256, 256}};
+      float mnx = 9.0f, mxx = -9.0f;
       for (const auto& c : corners) {
         const float v[4] = {c[0], 0.0f, c[1], 1.0f};
         float o[4] = {0, 0, 0, 0};
@@ -344,8 +360,12 @@ int main() {
         if (nx < -1.0f || nx > 1.0f || ny < -1.0f ||
             ny > 1.0f)
           return 53;
+        if (nx < mnx) mnx = nx;
+        if (nx > mxx) mxx = nx;
       }
-      std::printf("attract framing ok\n");
+      if (mxx - mnx < 0.80f) return 114;  // town dominates
+      std::printf("attract framing ok width=%.2f\n",
+                  mxx - mnx);
     }
   }
   // ADR 0021 slice 4: placement projection positions.

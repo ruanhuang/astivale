@@ -46,8 +46,9 @@ defer + unit-box winding lock CI/emulator-verified commit
 ADR 0021 cell placement + ADR 0022 zoning auto-builder +
 ADR 0023 road cells + ADR 0024 new-city reset, all
 CI/emulator-verified 2027-01-02; founding-district
-presentation ADR 0025 in progress: playable clearing,
-backdrop taper/thinning, warm founding plot),
+presentation ADR 0025 option B: playable clearing,
+backdrop taper/thinning, warm founding plot, aggregate
+house projection wired into shell scene),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with

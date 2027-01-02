@@ -156,14 +156,30 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
       // screenshot 53232321605 still a roof carpet): 14-19 m
       // footprints on a 22 m pitch cover most of the ground,
       // so from above the backdrop is one solid slab however
-      // heights taper. Deterministically flatten ~55% of low
-      // backdrop buildings to ground tiles so streets/ground
-      // separate the blocks; towers (>120 m) always survive
-      // so the skyline stays.
+      // heights taper. Deterministically flatten low backdrop
+      // buildings to ground tiles so streets/ground separate
+      // the blocks; towers (>120 m) always survive so the
+      // skyline stays. Flatten share raised 55% -> 65% and
+      // surviving low footprints shrink to 75% (centred)
+      // after CI 53235793470: the projected founding town
+      // read, but backdrop confetti still dominated the
+      // frame edges around it.
       if (in.scale[1] <= 120.0f &&
-          hash32(h ^ 0x9e3779b9u) % 100u >= 45u) {
+          hash32(h ^ 0x9e3779b9u) % 100u >= 35u) {
         in.scale[1] = 0.2f;
         in.seed = 7u;  // ground tint
+      } else if (in.scale[1] <= 120.0f) {
+        // Cap too: taper can pull a widened tower footprint
+        // (up to 21 m) down to low height, and 75% of that
+        // still fills the pitch.
+        const float nx = in.scale[0] * 0.75f > 14.25f
+            ? 14.25f : in.scale[0] * 0.75f;
+        const float nz = in.scale[2] * 0.75f > 14.25f
+            ? 14.25f : in.scale[2] * 0.75f;
+        in.pos[0] += (in.scale[0] - nx) * 0.5f;
+        in.pos[2] += (in.scale[2] - nz) * 0.5f;
+        in.scale[0] = nx;
+        in.scale[2] = nz;
       }
     }
     out.push_back(in);
