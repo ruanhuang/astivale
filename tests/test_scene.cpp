@@ -192,7 +192,7 @@ int main() {
         if (in.scale[1] > 1.0f) ++far_stand;
       }
     }
-    if (near_n == 0 || near_stand * 100 > near_n * 25)
+    if (near_n == 0 || near_stand * 100 > near_n * 18)
       return 123;
     if (far_n == 0 || far_stand * 100 < far_n * 25)
       return 124;

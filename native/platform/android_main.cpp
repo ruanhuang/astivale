@@ -1038,6 +1038,16 @@ Java_com_astivale_citybuilder_MainActivity_nativeRoadTool(
   return ok ? JNI_TRUE : JNI_FALSE;
 }
 
+// Palette district cycle bound: live district count,
+// clamped fail-safe so Kotlin never cycles into districts
+// that do not exist (was hardcoded %4).
+extern "C" JNIEXPORT jint JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeDistrictCount(
+    JNIEnv* /*env*/, jobject /*thiz*/) {
+  const int64_t n = g_district_count.load();
+  return static_cast<jint>(n < 1 ? 1 : (n > 64 ? 64 : n));
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_astivale_citybuilder_MainActivity_nativeDistrictInfo(
     JNIEnv* env, jobject /*thiz*/, jint district) {

@@ -22,6 +22,17 @@ constexpr int64_t kDeathPerMille = 8;
 void Sim::tick() {
   ++tick_;
   std::vector<Command> rest;
+  // ADR 0026 guard: districts past the founding pair
+  // (0/1) must be founded via kFoundDistrict before any
+  // build/zone/road command may touch them;
+  // otherwise a stale palette target or replayed log
+  // would auto-create land and bypass the expansion
+  // gate + cost. Founding pair keeps auto-create so
+  // new-city seeding is unchanged.
+  auto district_open = [this](int32_t d) {
+    return d <= 1 ||
+           districts_.find(d) != districts_.size();
+  };
   for (const Command& c : pending_) {
     if (c.tick > tick_) { rest.push_back(c); continue; }
     switch (c.type) {
@@ -114,7 +125,8 @@ void Sim::tick() {
         // unaffordable (exact spend, never deficit); lowering
         // is free, built capacity stays (abandonment slice 3).
         // A zero-affordable raise creates no rows.
-        if (c.district < 0) break;
+        if (c.district < 0 || !district_open(c.district))
+          break;
         const int use = static_cast<int>(c.type) -
                         static_cast<int>(
                             CommandType::kZoneResidential);
@@ -153,7 +165,8 @@ void Sim::tick() {
         // Blocked/invalid mutates nothing (report
         // requested=-1); unaffordable paves a prefix,
         // exact spend, never into deficit.
-        if (c.district < 0 || c.amount < 0 ||
+        if (c.district < 0 || !district_open(c.district) ||
+            c.amount < 0 ||
             c.amount >= 64 * 64 * 64 * 64)
           break;
         const int64_t x0 = c.amount % 64;
@@ -270,6 +283,11 @@ void Sim::tick() {
         // row appears only on a positive build, so closing
         // something that does not exist creates nothing.
         if (c.district < 0) break;
+        if (!district_open(c.district)) {
+          last_construction_ = {c.type, c.district,
+                                c.amount, 0, 0, 0, 0};
+          break;
+        }
         // Construction costs (ADR 0007 slice 3): positive
         // builds spend treasury, partial when unaffordable;
         // demolition refunds salvage (slice 6). A build that

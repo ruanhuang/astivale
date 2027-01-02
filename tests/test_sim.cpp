@@ -875,7 +875,7 @@ int main() {
   // union of both tables, utility reflects services/housing.
   {
     sim::Sim city(42);
-    city.enqueue({1, sim::CommandType::kBuildHomes, 1000, 2});
+    city.enqueue({1, sim::CommandType::kBuildHomes, 1000, 1});
     city.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
     city.enqueue({1, sim::CommandType::kAddFoodCapacity, 500, 0});
     city.enqueue({1, sim::CommandType::kAddHealthCapacity, 500, 0});
@@ -900,7 +900,7 @@ int main() {
            sums[0].unemployed == 425);
     assert(sums[1].eligible_workers == 0 &&
            sums[1].unemployed == 0);
-    assert(sums[1].district == 2 && sums[1].residents == 0 &&
+    assert(sums[1].district == 1 && sums[1].residents == 0 &&
            sums[1].homes == 0);
     // Empty district (coverage vacuous) beats homeless one.
     assert(sums[1].utility_milli > sums[0].utility_milli);
@@ -1899,15 +1899,15 @@ int main() {
     sim::Sim poor = sim::Sim::restore(
         7, 0, sim::CohortTable{}, sim::DistrictTable{},
         /*treasury=*/300, 100, 1000);
-    poor.enqueue({1, sim::CommandType::kZoneCivic, 1000, 3});
+    poor.enqueue({1, sim::CommandType::kZoneCivic, 1000, 1});
     poor.tick();
-    assert(poor.zoning().ceilings_of(3)[2] == 150);  // 300/2
+    assert(poor.zoning().ceilings_of(1)[2] == 150);  // 300/2
     assert(poor.treasury() == 0);
     assert(poor.last_construction().built == 150 &&
            poor.last_construction().spent == 300);
-    poor.enqueue({2, sim::CommandType::kZoneCivic, 10, 3});
+    poor.enqueue({2, sim::CommandType::kZoneCivic, 10, 1});
     poor.tick();
-    assert(poor.zoning().ceilings_of(3)[2] == 10);
+    assert(poor.zoning().ceilings_of(1)[2] == 10);
     assert(poor.treasury() == 0);  // lowering free
     // Hostile: negative district / huge target clamped.
     sim::Sim hostile(7);
@@ -2678,6 +2678,36 @@ int main() {
                                     bytes.size(), &back));
         assert(back.state_hash == city.state_hash());
         assert(back.districts.size() == 3);
+      // Expansion guard: build/zone/road into
+      // an unfounded district >1 mutate and spend
+      // nothing (no auto-created land bypassing the
+      // gate); founding pair 0/1 still auto-creates.
+      {
+        auto guarded = expand_city(500, 500000);
+        const int64_t money0 = guarded.treasury();
+        guarded.enqueue({1, sim::CommandType::kBuildHomes,
+                         100, 5});
+        guarded.enqueue({1,
+                         sim::CommandType::kZoneResidential,
+                         1000, 5});
+        guarded.enqueue({1, sim::CommandType::kPaveRoad,
+                         1 + 2 * 64 + 3 * 4096, 5});
+        guarded.tick();
+        assert(guarded.districts().size() == 2);
+        assert(guarded.treasury() == money0);
+        assert(guarded.population() == 500);
+        assert(guarded.queued_units() == 0);
+        assert(guarded.last_construction().built == 0);
+        // After founding district 2 the same build works.
+        auto opened = expand_city(1000, 500000);
+        opened.enqueue({1, sim::CommandType::kFoundDistrict,
+                        0, 2});
+        opened.enqueue({2, sim::CommandType::kBuildHomes,
+                        100, 2});
+        opened.tick(); opened.tick();
+        assert(opened.districts().size() == 3);
+        assert(opened.queued_units() == 100);
+      }
       }
       // Grant wiring (slice 5b): twin cities past 1k pop,
       // one with paid mark preset. After one month the

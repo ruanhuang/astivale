@@ -65,3 +65,18 @@ Not in scope: choosing the expansion location on the map
 (spiral order is deterministic), district shapes/borders,
 multi-city world (plan Phase 6). Final-only unchanged:
 no intermediate APK to Nam.
+
+- Palette cycle fix (local 2027-01-02): Kotlin district
+  button no longer cycles a hardcoded %4; nativeDistrictCount
+  exposes the live count (clamped 1..64) and a stale
+  selection past the count wraps to 0. Foreground near-ring
+  backdrop survival 15% -> 10% in the same pile (host near
+  standing 224/1521 -> 147/1521); screenshot decides.
+- District guard (local 2027-01-02): build/zone/road
+  commands into an unfounded district >1 now fail
+  closed (no spend, no auto-created row), closing the
+  bypass around the expansion gate/cost; founding pair
+  0/1 keeps auto-create for new-city seeding, and
+  kAddResidents stays an internal seeding command.
+  Tests: guarded district 5 spends/queues nothing;
+  after founding district 2 the same build queues.

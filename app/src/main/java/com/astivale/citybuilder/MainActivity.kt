@@ -42,6 +42,7 @@ class MainActivity : GameActivity() {
     private external fun nativeSetRoadPreview(district: Int, x0: Int, z0: Int, x1: Int, z1: Int)
     private external fun nativeRoadTool(tool: Int, district: Int, x0: Int, z0: Int, x1: Int, z1: Int): Boolean
     private external fun nativeDistrictInfo(district: Int): String
+    private external fun nativeDistrictCount(): Int
     private external fun nativeObjectiveLine(): String
     private external fun nativeExpansionLine(): String
     private external fun nativeObjectiveToast(): Long
@@ -357,7 +358,16 @@ class MainActivity : GameActivity() {
             clearPreview()
         })
         bar.addView(btn({ "D$paletteDistrict" }) {
-            paletteDistrict = (paletteDistrict + 1) % 4
+            // Cycle only over districts that exist live
+            // (native count, fail-safe 1..64); a stale
+            // selection past the count wraps to 0.
+            val count = if (loadError == null) try {
+                nativeDistrictCount().coerceIn(1, 64)
+            } catch (t: Throwable) {
+                Log.e(TAG, "native district count failed", t); 1
+            } else 1
+            paletteDistrict = if (paletteDistrict >= count) 0
+                else (paletteDistrict + 1) % count
         })
         bar.addView(btn({ "x${amountSteps[paletteStep]}" }) {
             paletteStep = (paletteStep + 1) % amountSteps.size
