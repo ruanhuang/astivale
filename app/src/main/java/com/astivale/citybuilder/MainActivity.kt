@@ -353,6 +353,13 @@ class MainActivity : GameActivity() {
             setPadding(16, (30 * density).toInt() + 6, 16, 8)
             text = if (Locale.getDefault().language == "vi")
                 "Astivale: đang khởi động..." else "Astivale: starting..."
+            // Slice 8aq: the stats HUD is clickable (instance
+            // count cycle); give TalkBack a stable bilingual
+            // description instead of the changing stats text.
+            contentDescription =
+                if (Locale.getDefault().language == "vi")
+                    "Thống kê thành phố. Chạm để đổi số tòa nhà hiển thị."
+                else "City statistics. Tap to change the displayed building count."
             // Tap cycles 12k -> 16k -> 20k so the device gate can
             // reach the stretch count on a phone without adb.
             // recreate() rebuilds the window; the native atomic
@@ -405,23 +412,39 @@ class MainActivity : GameActivity() {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(0xB0000000.toInt())
         }
-        fun btn(label: () -> String, action: () -> Unit): Button {
+        fun btn(label: () -> String,
+                description: (() -> String)? = null,
+                action: () -> Unit): Button {
             val b = Button(this).apply {
                 textSize = 13f
+                // Slice 8ap: 48dp minimum touch target height
+                // for every palette/policy button (phone use).
+                minHeight = (48 * resources.displayMetrics.density).toInt()
                 setOnClickListener { action(); (parent as? LinearLayout)?.let { refreshPalette(it) } }
             }
-            b.tag = label
+            // Slice 8ao: icon-like buttons carry a meaningful
+            // bilingual TalkBack description (see refresh).
+            // Pair tag: setTag(int) keys must be resource ids.
+            b.tag = label to description
             return b
         }
-        bar.addView(btn({ "<" }) {
+        bar.addView(btn({ "<" }, {
+            if (isVi()) "Công cụ trước" else "Previous tool"
+        }) {
             paletteIndex = (paletteIndex + palette.size - 1) % palette.size
             clearPreview()
         })
-        bar.addView(btn({ paletteLabel() }) {
+        bar.addView(btn({ paletteLabel() }, {
+            if (isVi()) "Công cụ đang chọn: ${paletteLabel()}. Chạm để đổi công cụ."
+            else "Selected tool: ${paletteLabel()}. Tap to change tool."
+        }) {
             paletteIndex = (paletteIndex + 1) % palette.size
             clearPreview()
         })
-        bar.addView(btn({ "D$paletteDistrict" }) {
+        bar.addView(btn({ "D$paletteDistrict" }, {
+            if (isVi()) "Quận $paletteDistrict. Chạm để đổi quận."
+            else "District $paletteDistrict. Tap to change district."
+        }) {
             // Cycle only over districts that exist live
             // (native count, fail-safe 1..64); a stale
             // selection past the count wraps to 0.
@@ -433,13 +456,24 @@ class MainActivity : GameActivity() {
             paletteDistrict = if (paletteDistrict >= count) 0
                 else (paletteDistrict + 1) % count
         })
-        bar.addView(btn({ "x${amountSteps[paletteStep]}" }) {
+        bar.addView(btn({ "x${amountSteps[paletteStep]}" }, {
+            if (isVi()) "Số lượng ${amountSteps[paletteStep]}. Chạm để đổi số lượng."
+            else "Amount ${amountSteps[paletteStep]}. Tap to change amount."
+        }) {
             paletteStep = (paletteStep + 1) % amountSteps.size
         })
         bar.addView(btn({
             if (Locale.getDefault().language == "vi") "Áp dụng" else "Apply"
         }) { applyPalette() })
-        bar.addView(btn({ if (speedChoice == 0) "||" else "${speedChoice}x" }) {
+        bar.addView(btn({ if (speedChoice == 0) "||" else "${speedChoice}x" }, {
+            if (isVi()) {
+                if (speedChoice == 0) "Tạm dừng. Chạm để chạy tiếp."
+                else "Tốc độ ${speedChoice}x. Chạm để đổi tốc độ."
+            } else {
+                if (speedChoice == 0) "Paused. Tap to resume."
+                else "Speed ${speedChoice}x. Tap to change speed."
+            }
+        }) {
             speedChoice = when (speedChoice) { 1 -> 2; 2 -> 4; 4 -> 0; else -> 1 }
             if (loadError == null) try {
                 nativeSetSpeed(speedChoice)
@@ -517,10 +551,12 @@ class MainActivity : GameActivity() {
         for (i in 0 until bar.childCount) {
             val b = bar.getChildAt(i) as? Button ?: continue
             @Suppress("UNCHECKED_CAST")
-            b.text = (b.tag as? () -> String)?.invoke() ?: b.text
-            // Slice 8an: TalkBack reads the live label,
-            // incl. icon-like <, D<n>, x<step>, || buttons.
-            b.contentDescription = b.text
+            val pair = b.tag as? Pair<() -> String, (() -> String)?>
+            b.text = pair?.first?.invoke() ?: b.text
+            // Slice 8an/8ao: TalkBack reads the meaningful
+            // bilingual description for icon-like buttons,
+            // else the live label itself.
+            b.contentDescription = pair?.second?.invoke() ?: b.text
         }
     }
 

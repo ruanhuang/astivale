@@ -822,3 +822,20 @@ no intermediate APK to Nam.
 - Slice 8an palette accessibility (local 2027-01-02):
   every palette/policy button contentDescription
   mirrors its live label for TalkBack. Shell only.
+- Slices 8ao-8aq accessibility (local 2027-01-02):
+  8ao icon-like palette buttons (<, tool, D<n>, x<step>,
+  speed/pause) carry meaningful bilingual TalkBack
+  descriptions instead of their literal glyphs (Pair tag,
+  since setTag(int) keys must be resource ids); 8ap every
+  palette/policy button gets a 48dp minimum touch-target
+  height; 8aq the clickable stats HUD gets a stable
+  bilingual content description. Shell only; sim/hash
+  unchanged. Kotlin compile verdict pending CI.
+- Slice 8ar screenshot verdict (CI 53317159583,
+  2027-01-02): 8aj-8an compile/run on emulator (shell
+  pop=618, save ok, renderer ready, trees=27,
+  projected=299); backdrop dimming 0.50 darkens the top
+  band as intended, roof parapet outline is not
+  discernible at attract scale, city still reads as a
+  flat carpet. Next visual lever is camera framing/share
+  (one variable), not more palette/outline work.
