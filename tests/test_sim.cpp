@@ -2733,6 +2733,49 @@ int main() {
         assert(opened.districts().size() == 3);
         assert(opened.queued_units() == 100);
       }
+      // Seeded D2 gains residents (ADR 0026 slice 5
+      // follow-through): the hint promises
+      // seeded-waiting-residents, so prove the wait ends.
+      // Player path only: found D2, build homes + jobs +
+      // food/health/education + power/water there, run
+      // six months; settlers must arrive (empty-district
+      // bonus), stay within housing capacity, and the
+      // seed hint must clear once inhabited.
+      {
+        auto seeded = expand_city(1000, 500000);
+        seeded.enqueue({1, sim::CommandType::kFoundDistrict,
+                        0, 2});
+        seeded.tick();
+        assert(seeded.districts().size() == 3);
+        seeded.enqueue({2, sim::CommandType::kBuildHomes,
+                        500, 2});
+        seeded.enqueue({2, sim::CommandType::kAddJobs, 300, 2});
+        seeded.enqueue({2, sim::CommandType::kAddFoodCapacity,
+                        500, 2});
+        seeded.enqueue(
+            {2, sim::CommandType::kAddHealthCapacity, 500, 2});
+        seeded.enqueue(
+            {2, sim::CommandType::kAddEducationCapacity,
+             500, 2});
+        seeded.enqueue(
+            {2, sim::CommandType::kAddPowerCapacity, 500, 2});
+        seeded.enqueue(
+            {2, sim::CommandType::kAddWaterCapacity, 500, 2});
+        for (int i = 0; i < 6 * 3600; ++i) seeded.tick();
+        const auto sums = sim::district_summaries(
+            seeded.cohorts(), seeded.districts());
+        assert(sums.size() == 3);
+        assert(sums[2].district == 2);
+        assert(sums[2].homes == 500 && sums[2].jobs == 300);
+        assert(sums[2].residents > 0);
+        assert(sums[2].residents <= sums[2].homes * 3);
+        assert(sim::district_seed_hint(
+                   sums[2].residents, sums[2].homes,
+                   sums[2].jobs, 500)
+                   .empty());
+        std::printf("seeded D2 residents=%lld\n",
+                    static_cast<long long>(sums[2].residents));
+      }
       }
       // Grant wiring (slice 5b): twin cities past 1k pop,
       // one with paid mark preset. After one month the

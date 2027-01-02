@@ -118,6 +118,8 @@ void orbit_view_proj(float t, float aspect, float out[16]) {
   // emulator screenshots, steep 0.62 rad was clean, so
   // attract now uses Camera::kAttractPitch (~25 deg).
   Camera cam;
+  cam.target_x = Camera::kAttractTargetX;
+  cam.target_z = Camera::kAttractTargetZ;
   cam.yaw = ang;
   cam.pitch = Camera::kAttractPitch;
   cam.distance = Camera::kAttractDistance;
@@ -810,6 +812,8 @@ bool VulkanRenderer::draw_frame(float time_sec,
              debug_draw_mode_ == 8 ||
              debug_draw_mode_ == 9) {
     Camera fixed;  // reproducible attract framing
+    fixed.target_x = Camera::kAttractTargetX;
+    fixed.target_z = Camera::kAttractTargetZ;
     fixed.yaw = 0.6f;
     fixed.pitch = Camera::kAttractPitch;
     fixed.distance = Camera::kAttractDistance;

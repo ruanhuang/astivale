@@ -55,6 +55,18 @@ struct Camera {
   // so 1500 m is the closest distance keeping the whole
   // district in frame. Screenshot decides.
   static constexpr float kAttractDistance = 1500.0f;
+  // Founding pair centre (2027-01-02 screenshot audit):
+  // district 0 sits at the origin and district 1 one plot
+  // east (spiral (1,0)), so targeting the origin pushed
+  // the playable town into the right half and cropped
+  // district 1 at the frame edge (CI 53263146160). Aim
+  // at the pair midpoint instead: host projection of the
+  // combined 1024x512 m founding land at 1500 m / pitch
+  // 0.92 spans NDC x -0.68..0.72 (70% of frame width,
+  // centred), near corner below the HUD as before.
+  // Shared by attract orbit, fixed shot and player seed.
+  static constexpr float kAttractTargetX = 256.0f;
+  static constexpr float kAttractTargetZ = 0.0f;
   static constexpr float kMaxPitch = 1.35f;   // ~77 deg: plan view
   static constexpr float kMaxTargetRadius = 4000.0f;
   // One full-screen drag pans roughly one view width at the

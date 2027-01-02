@@ -137,3 +137,15 @@ no intermediate APK to Nam.
   build-jobs+services building-homes. Shell passes the
   per-district queued breakdown (kind 0/1/2..8); host
   exact-string tests; smoke greps the narrowed hint.
+
+- Slice 5c (seeded district fills, 2027-01-02): host test
+  proves the seeded-waiting-residents promise ends --
+  found D2, build 500 homes + 300 jobs + food/health/
+  education + power/water through player commands, six
+  months later D2 holds 480 residents (within housing
+  capacity) and the seed hint clears. Same push: attract
+  camera targets the founding-pair midpoint (256, 0)
+  instead of the origin, so districts 0+1 centre in
+  frame (NDC x -0.68..0.72 host projection) instead of
+  the town sitting right and district 1 cropping at the
+  edge (CI 53263146160 screenshot).

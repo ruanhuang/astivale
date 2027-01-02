@@ -72,6 +72,8 @@ std::atomic<bool> g_found_district_pending{false};
 std::mutex g_camera_mu;
 astivale::render::Camera g_camera = [] {
   astivale::render::Camera c;
+  c.target_x = astivale::render::Camera::kAttractTargetX;
+  c.target_z = astivale::render::Camera::kAttractTargetZ;
   c.pitch = astivale::render::Camera::kAttractPitch;
   c.distance = astivale::render::Camera::kAttractDistance;
   return c;

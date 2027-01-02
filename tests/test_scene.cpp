@@ -415,23 +415,29 @@ int main() {
       if (facing[f] != (area > 0)) return 51;
     }
     std::printf("box winding ok\n");
-    // Attract framing lock (2027-01-02): the 512 m
-    // founding district fits inside the frame at
-    // kAttractDistance/Pitch (1500 m host projection:
-    // corners NDC x -0.45..0.43, y -0.32..0.94), so the
-    // cleared playable district -- not the 2.6 km
-    // decorative grid -- is what the player sees first.
-    // The district must also span a real share of the
-    // frame width, not sit small amid backdrop.
+    // Attract framing lock (2027-01-02): the founding
+    // PAIR (district 0 at origin + district 1 one plot
+    // east, combined 1024x512 m) is centred in frame at
+    // kAttractTarget/Distance/Pitch (1500 m host
+    // projection: corners NDC x -0.68..0.72), so the
+    // cleared playable town -- not the 2.6 km decorative
+    // grid -- dominates what the player sees first.
+    // Targeting the origin instead pushed the town into
+    // the right half and cropped district 1 (CI
+    // 53263146160 screenshot). Near corner sits below
+    // the HUD band, so only x-centring/width and the
+    // far edge staying in frame are locked.
     {
       Camera ac;
+      ac.target_x = Camera::kAttractTargetX;
+      ac.target_z = Camera::kAttractTargetZ;
       ac.yaw = 0.6f;
       ac.pitch = Camera::kAttractPitch;
       ac.distance = Camera::kAttractDistance;
       float avp[16];
       camera_view_proj(ac, 16.0f / 9.0f, 150.0f, avp);
-      const float corners[4][2] = {{-256, -256}, {256, 256},
-                                   {256, -256}, {-256, 256}};
+      const float corners[4][2] = {{-256, -256}, {768, 256},
+                                   {768, -256}, {-256, 256}};
       float mnx = 9.0f, mxx = -9.0f;
       for (const auto& c : corners) {
         const float v[4] = {c[0], 0.0f, c[1], 1.0f};
@@ -441,13 +447,14 @@ int main() {
             o[row] += avp[col * 4 + row] * v[col];
         if (o[3] <= 0) return 52;
         const float nx = o[0] / o[3], ny = o[1] / o[3];
-        if (nx < -1.0f || nx > 1.0f || ny < -1.0f ||
-            ny > 1.0f)
+        if (nx < -1.0f || nx > 1.0f || ny < -1.0f)
           return 53;
         if (nx < mnx) mnx = nx;
         if (nx > mxx) mxx = nx;
       }
-      if (mxx - mnx < 0.80f) return 114;  // town dominates
+      if (mxx - mnx < 1.30f) return 114;  // town dominates
+      if (mnx + mxx < -0.20f || mnx + mxx > 0.20f)
+        return 115;  // pair centred, not pushed right
       std::printf("attract framing ok width=%.2f\n",
                   mxx - mnx);
     }
