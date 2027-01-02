@@ -43,6 +43,7 @@ class MainActivity : GameActivity() {
     private external fun nativeRoadTool(tool: Int, district: Int, x0: Int, z0: Int, x1: Int, z1: Int): Boolean
     private external fun nativeDistrictInfo(district: Int): String
     private external fun nativeObjectiveLine(): String
+    private external fun nativeExpansionLine(): String
     private external fun nativeObjectiveToast(): Long
     // ADR 0020 slice 3: objective names by native id (1..7).
     private val objectiveNames = listOf(
@@ -100,7 +101,10 @@ class MainActivity : GameActivity() {
         PaletteEntry(17, "Zone civic", "Quy hoạch công ích", 2000),
         PaletteEntry(20, "Maintain services", "Bảo trì dịch vụ", 700),
         PaletteEntry(21, "Road (drag)", "Đường (kéo)", 0),
-        PaletteEntry(22, "Demolish road", "Phá đường", 0)
+        PaletteEntry(22, "Demolish road", "Phá đường", 0),
+        // ADR 0026 slice 3b: amount 0; native substitutes
+        // the expected new district id (see android_main).
+        PaletteEntry(23, "New district", "Quận mới", 0)
     )
     private val amountSteps = longArrayOf(10, 50, 100, 500, 1000)
     private var paletteIndex = 0
@@ -128,6 +132,9 @@ class MainActivity : GameActivity() {
     private fun paletteLabel(): String {
         val e = palette[paletteIndex]
         val name = if (Locale.getDefault().language == "vi") e.vi else e.en
+        // Expansion has no amount step / target district;
+        // the HUD expansion line shows pop needed + cost.
+        if (e.tool == 23) return name
         return "$name x${paletteAmount()} @D$paletteDistrict"
     }
     private val statsTick = object : Runnable {
@@ -151,6 +158,9 @@ class MainActivity : GameActivity() {
             }
             val objective = if (loadError == null) try {
                 nativeObjectiveLine()
+            } catch (t: Throwable) { "" } else ""
+            val expansion = if (loadError == null) try {
+                nativeExpansionLine()
             } catch (t: Throwable) { "" } else ""
             // Completion toast: native announces each objective
             // once; baseline on load is silent.
@@ -176,6 +186,7 @@ class MainActivity : GameActivity() {
             }
             statsView?.text = safeGetStats() +
                 (if (objective.isEmpty()) "" else "\n" + objective) +
+                (if (expansion.isEmpty()) "" else "\n" + expansion) +
                 "\nthermal=" + thermalStatus + severe +
                 "\ntap overlay: 12k/16k/20k" +
                 if (paletteFeedback.isEmpty()) "" else "\n" + paletteFeedback
@@ -440,17 +451,20 @@ class MainActivity : GameActivity() {
             else "Drag/tap on the map to use ${paletteLabel()}"
             return
         }
-        val amount = paletteAmount()
+        // Tool 23: amount must be 0, district substituted
+        // natively with the expected new id.
+        val amount = if (e.tool == 23) 0L else paletteAmount()
+        val target = if (e.tool == 23) 0 else paletteDistrict
         var accepted = false
         if (loadError == null) try {
-            accepted = nativePlayerTool(e.tool, paletteDistrict, amount, -1, -1)
+            accepted = nativePlayerTool(e.tool, target, amount, -1, -1)
         } catch (t: Throwable) {
             Log.e(TAG, "native palette tool failed", t)
         }
         paletteFeedback = if (accepted) "OK ${paletteLabel()}"
             else "REJECTED ${paletteLabel()}"
         Log.i(TAG, "astivale palette apply tool=${e.tool} " +
-            "district=$paletteDistrict amount=$amount accepted=$accepted")
+            "district=$target amount=$amount accepted=$accepted")
     }
 
     private fun applyPolicy(tool: Int, amount: Long) {

@@ -20,6 +20,7 @@
 #include "astivale/render/scene.hpp"
 #include "astivale/render/vulkan_renderer.hpp"
 #include "astivale/save/sqlite_store.hpp"
+#include "astivale/sim/expansion.hpp"
 #include "astivale/sim/game_clock.hpp"
 #include "astivale/sim/geography.hpp"
 #include "astivale/sim/objectives.hpp"
@@ -75,6 +76,8 @@ astivale::render::CameraInertia g_camera_inertia;  // under g_camera_mu
 std::mutex g_district_info_mu;
 std::vector<std::string> g_district_info;
 std::string g_objective_line;  // under g_district_info_mu
+std::string g_expansion_line;  // under g_district_info_mu
+std::string g_expansion_logged;  // sim thread only
 // ADR 0020 slice 3: completion tracker + pending toast ids,
 // both touched only by the sim thread / JNI under the same
 // mutex. Baseline is silent on load (tracker contract).
@@ -220,9 +223,19 @@ void publish_district_info(const astivale::sim::Sim& sim) {
     g_objective_logged = obuf;
     LOGI("astivale %s", obuf);
   }
+  // ADR 0026 slice 3b: expansion gate line for HUD +
+  // smoke log (logged only on change, like objectives).
+  const std::string expansion = astivale::sim::expansion_line(
+      static_cast<int64_t>(sim.districts().district.size()),
+      sim.population(), sim.treasury());
+  if (g_expansion_logged != expansion) {
+    g_expansion_logged = expansion;
+    LOGI("astivale %s", expansion.c_str());
+  }
   std::lock_guard<std::mutex> lock(g_district_info_mu);
   g_district_info = std::move(lines);
   g_objective_line = obuf;
+  g_expansion_line = expansion;
   g_objective_toasts.insert(g_objective_toasts.end(),
                             toast_ids.begin(),
                             toast_ids.end());
@@ -808,6 +821,13 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_astivale_citybuilder_MainActivity_nativePlayerTool(
     JNIEnv* /*env*/, jobject /*thiz*/, jint tool, jint district,
     jlong amount, jint cell_x, jint cell_z) {
+  // ADR 0026 slice 3b: founding targets the expected new
+  // id, which only native knows live; the shell sends
+  // district=0/amount=0 and native substitutes the count.
+  // Sim still re-checks id + quote, so a stale double-tap
+  // fails closed instead of founding twice.
+  if (tool == 23)
+    district = static_cast<jint>(g_district_count.load());
   const bool accepted = g_player_queue.push_tool(
       static_cast<astivale::sim::PlayerTool>(
           static_cast<uint32_t>(tool)),
@@ -1040,6 +1060,17 @@ Java_com_astivale_citybuilder_MainActivity_nativeObjectiveLine(
   {
     std::lock_guard<std::mutex> lock(g_district_info_mu);
     line = g_objective_line;
+  }
+  return env->NewStringUTF(line.c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeExpansionLine(
+    JNIEnv* env, jobject /*thiz*/) {
+  std::string line;
+  {
+    std::lock_guard<std::mutex> lock(g_district_info_mu);
+    line = g_expansion_line;
   }
   return env->NewStringUTF(line.c_str());
 }

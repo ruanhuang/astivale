@@ -2600,6 +2600,18 @@ int main() {
       auto e4 = sim::expansion_quote(-3, -100, -1);
       assert(e4.next_district == 2 && !e4.eligible &&
              !e4.affordable);
+      // HUD line (slice 3b) mirrors the quote exactly.
+      assert(sim::expansion_line(2, 999, 500000) ==
+             "expansion: next D2 need pop 1000 (have 999) "
+             "cost 50000 eligible=0 affordable=1");
+      assert(sim::expansion_line(2, 1000, 49999) ==
+             "expansion: next D2 need pop 1000 (have 1000) "
+             "cost 50000 eligible=1 affordable=0");
+      assert(sim::expansion_line(64, 100000, 999999) ==
+             "expansion: district cap 64 reached");
+      assert(sim::expansion_line(-3, -100, -1) ==
+             "expansion: next D2 need pop 1000 (have 0) "
+             "cost 50000 eligible=0 affordable=0");
       // Expansion command (ADR 0026 slice 2): founding
       // pair 0+1, pop/treasury gates exact, stale id and
       // nonzero amount fail closed, snapshot keeps row 2.
@@ -3643,7 +3655,8 @@ int main() {
     // Every palette entry validates at its default amount
     // and at every amount step (UI can never stage junk).
     sim::ToolPalette pal(2);
-    assert(sim::kPaletteEntryCount == 18);
+    pal.set_city_state(1000, 50000);  // expansion unlocked
+    assert(sim::kPaletteEntryCount == 19);
     for (size_t i = 0; i < sim::kPaletteEntryCount; ++i) {
       pal.select(i);
       assert(!pal.selected().label_en.empty());
@@ -3691,7 +3704,27 @@ int main() {
     assert(!pal.apply(full));
     assert(pal.applied_count() == applied_before);
     assert(pal.rejected_count() == 1);
-    std::printf("tool palette ok entries=18 steps=5\n");
+    // Expansion entry gates on quote: locked below pop
+    // gate or when unaffordable, stages district=count/0.
+    {
+      sim::ToolPalette ep(2);
+      ep.select(sim::kPaletteEntryCount - 1);
+      assert(ep.selected().tool ==
+             sim::PlayerTool::kFoundDistrict);
+      sim::PlayerCommandQueue q;
+      assert(!ep.selected_enabled());
+      assert(!ep.apply(q) && q.size() == 0);
+      ep.set_city_state(1000, 49999);
+      assert(!ep.selected_enabled());
+      ep.set_city_state(1000, 50000);
+      assert(ep.selected_enabled());
+      assert(ep.expansion().next_district == 2);
+      assert(ep.apply(q) && q.size() == 1);
+      sim::Sim sink(42);
+      assert(q.drain_into(sink, 7) == 1);
+      assert(q.size() == 0);
+    }
+    std::printf("tool palette ok entries=19 steps=5\n");
   }
 
   // ADR 0021 slice 2b: placed build reserves its cell,

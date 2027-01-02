@@ -36,11 +36,18 @@ Design (slices, each with acceptance tests):
   district 2 treasury -50k exact, second identical
   command refuses (id mismatch), save/load round-trip
   keeps district 2.
-- Slice 3 (player surface): tool-palette entry enabled
-  only when eligible (HUD shows pop needed / cost when
-  not), VI/EN labels, native log line for smoke
-  evidence; scene already clears backdrop around new
-  district centres (ADR 0025), verify by screenshot.
+- Slice 3 (player surface): 3a core local 2027-01-02 --
+  PlayerTool kFoundDistrict=23 (amount must be 0),
+  palette entry "New district"/"Quận mới" gated on live
+  quote via set_city_state (locked below pop gate or
+  unaffordable, stages district=count amount=0).
+  3b shell local 2027-01-02: Kotlin palette entry 23
+  (amount 0, native substitutes expected new id in JNI,
+  Sim re-checks), HUD expansion line (pure
+  expansion_line, host-tested) + native log on change
+  for smoke evidence; scene already clears backdrop
+  around new district centres (ADR 0025), verify by
+  screenshot after CI.
 - Slice 4 (balance evidence): headless long-run with
   scripted expansion at each unlock; record pop/treasury
   trajectory, retune [GT] thresholds/costs if land or

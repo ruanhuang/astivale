@@ -7,6 +7,8 @@
 // tests share one rule; nothing here mutates state.
 // Thresholds/costs are [GT] until playtest.
 #include <cstdint>
+#include <cstdio>
+#include <string>
 
 namespace astivale::sim {
 
@@ -48,6 +50,33 @@ inline ExpansionQuote expansion_quote(int64_t district_count,
                population >= q.population_needed;
   q.affordable = treasury >= q.cost;
   return q;
+}
+
+// ADR 0026 slice 3b: one HUD/log line for the expansion
+// gate, shared by the shell overlay and smoke logcat so
+// both show the same numbers the Sim will enforce.
+inline std::string expansion_line(int64_t district_count,
+                                  int64_t population,
+                                  int64_t treasury) {
+  const ExpansionQuote q =
+      expansion_quote(district_count, population, treasury);
+  char buf[160];
+  if (district_count >= kMaxDistricts) {
+    std::snprintf(buf, sizeof(buf),
+                  "expansion: district cap %lld reached",
+                  static_cast<long long>(kMaxDistricts));
+  } else {
+    std::snprintf(
+        buf, sizeof(buf),
+        "expansion: next D%lld need pop %lld (have %lld) "
+        "cost %lld eligible=%d affordable=%d",
+        static_cast<long long>(q.next_district),
+        static_cast<long long>(q.population_needed),
+        static_cast<long long>(population < 0 ? 0 : population),
+        static_cast<long long>(q.cost), q.eligible ? 1 : 0,
+        q.affordable ? 1 : 0);
+  }
+  return buf;
 }
 
 }  // namespace astivale::sim

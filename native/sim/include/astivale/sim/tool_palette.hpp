@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include "astivale/sim/expansion.hpp"
 #include "astivale/sim/player_tools.hpp"
 
 namespace astivale::sim {
@@ -51,6 +52,10 @@ inline constexpr PaletteEntry kPaletteEntries[] = {
      "Quy hoạch công ích", 2000},
     {PlayerTool::kMaintainServices, "Maintain services",
      "Bảo trì dịch vụ", 700},
+    // ADR 0026 slice 3a: amount step ignored; apply()
+    // gates on the live expansion quote (pop + treasury).
+    {PlayerTool::kFoundDistrict, "New district",
+     "Quận mới", 0},
 };
 inline constexpr size_t kPaletteEntryCount =
     sizeof(kPaletteEntries) / sizeof(kPaletteEntries[0]);
@@ -120,12 +125,39 @@ class ToolPalette {
     step_ = static_cast<size_t>(next);
   }
 
+  // Live city state for the expansion gate (ADR 0026
+  // slice 3a): shell refreshes before render/apply.
+  void set_city_state(int64_t population, int64_t treasury) {
+    population_ = population < 0 ? 0 : population;
+    treasury_ = treasury;
+  }
+  ExpansionQuote expansion() const {
+    return expansion_quote(district_count_, population_,
+                           treasury_);
+  }
+  bool selected_enabled() const {
+    if (selected().tool != PlayerTool::kFoundDistrict)
+      return true;
+    const ExpansionQuote q = expansion();
+    return q.eligible && q.affordable;
+  }
+
   // Stage the selected tool; returns queue accept/reject.
   // Counters let the UI show applied/rejected feedback and
   // let smoke evidence prove taps landed.
   bool apply(PlayerCommandQueue& queue) {
-    const bool accepted = queue.push_tool(
-        selected().tool, district_, amount());
+    // Expansion targets the expected new id (= current
+    // count for contiguous founding ids), never the
+    // selected district, and only while quote allows.
+    const bool expand =
+        selected().tool == PlayerTool::kFoundDistrict;
+    const bool accepted =
+        expand
+            ? (selected_enabled() &&
+               queue.push_tool(selected().tool,
+                               district_count_, 0))
+            : queue.push_tool(selected().tool, district_,
+                              amount());
     if (accepted) {
       ++applied_;
     } else {
@@ -141,6 +173,8 @@ class ToolPalette {
   size_t index_ = 0;
   int32_t district_ = 0;
   size_t step_ = 2;  // 100 = entry default
+  int64_t population_ = 0;
+  int64_t treasury_ = 0;
   int64_t applied_ = 0;
   int64_t rejected_ = 0;
 };

@@ -38,6 +38,8 @@ enum class PlayerTool : uint32_t {
   kMaintainServices = 20, // amount: money budget > 0, all 7
   kPaveRoad = 21,        // drag segment, make_road_command
   kDemolishRoad = 22,    // single cell, make_road_command
+  kFoundDistrict = 23,   // ADR 0026: district = expected
+                         // new id, amount must be 0
 };
 
 // One tap may queue at most this many units [GT]; larger
@@ -124,6 +126,10 @@ inline std::optional<Command> make_player_command(
       return Command{tick,
                      CommandType::kSetPropertyTaxMilliPerHome,
                      amount, district};
+    case PlayerTool::kFoundDistrict:
+      if (amount != 0) return std::nullopt;
+      return Command{tick, CommandType::kFoundDistrict, 0,
+                     district};
     case PlayerTool::kMaintainServices:
       // One command per service is the caller's loop; this
       // mapping returns the first (food) and the caller uses
