@@ -130,14 +130,24 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
     // Presentation only; instance count unchanged.
     const float ccx = in.pos[0] + in.scale[0] * 0.5f;
     const float ccz = in.pos[2] + in.scale[2] * 0.5f;
-    if (ccx > -288.0f && ccx < 288.0f && ccz > -288.0f &&
-        ccz < 288.0f) {
+    const bool in_d0 = ccx > -288.0f && ccx < 288.0f &&
+                       ccz > -288.0f && ccz < 288.0f;
+    // District 1 (spiral cell (1,0), centre x=512) is also
+    // playable from founding, and its projected houses were
+    // indistinguishable inside the backdrop ring (CI
+    // 53235793470). Clear it too, with its own cooler plot
+    // tint (seed 9) so the district boundary still reads.
+    // Later districts need dynamic base-scene regeneration
+    // on expansion; queued, not faked here.
+    const bool in_d1 = ccx > 224.0f && ccx < 800.0f &&
+                       ccz > -288.0f && ccz < 288.0f;
+    if (in_d0 || in_d1) {
       in.scale[1] = 0.2f;  // footprint kept: centre stable
       // Distinct warm plot tint (seed 8) vs dark backdrop
       // ground (seed 7): the playable district must read as
       // one town site against the backdrop, not blend into
       // thinned-backdrop ground tiles (ADR 0025).
-      in.seed = 8u;
+      in.seed = in_d0 ? 8u : 9u;
     } else {
       // Backdrop taper (2027-01-02): downtown-boosted towers
       // sat immediately outside the clearing (ring 400-800 m
@@ -146,7 +156,10 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
       // district. Cap height by distance from the clearing
       // edge: low suburbs beside the district, skyline only
       // further out. Cap stays floor-quantised.
-      const float r = std::sqrt(ccx * ccx + ccz * ccz);
+      const float r0 = std::sqrt(ccx * ccx + ccz * ccz);
+      const float dx1 = ccx - 512.0f;
+      const float r1 = std::sqrt(dx1 * dx1 + ccz * ccz);
+      const float r = r0 < r1 ? r0 : r1;
       const float cap_m = 19.2f + (r > 288.0f ? (r - 288.0f) * 0.4f : 0.0f);
       float cap_floors = std::floor(cap_m / 3.2f);
       if (cap_floors < 4.0f) cap_floors = 4.0f;

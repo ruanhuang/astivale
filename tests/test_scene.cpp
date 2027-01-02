@@ -14,7 +14,7 @@ int main() {
   if (scene_checksum(make_city_scene(20000, 43)) == scene_checksum(a))
     return 3;
   for (const Instance& in : a) {
-    if (in.seed == 7u || in.seed == 8u) {
+    if (in.seed == 7u || in.seed == 8u || in.seed == 9u) {
       // Ground tile: backdrop (7) or founding plot (8).
       if (in.scale[1] != 0.2f) return 4;
       continue;
@@ -56,7 +56,8 @@ int main() {
     if (std::fabs(in.pos[0]) > 2000.0f ||
         std::fabs(in.pos[2]) > 2000.0f)
       return 43;
-    if ((in.seed == 7u || in.seed == 8u) && in.scale[1] != 0.2f) return 44;
+    if ((in.seed == 7u || in.seed == 8u || in.seed == 9u) &&
+        in.scale[1] != 0.2f) return 44;
     // Ground seed only as a flat tile (clearing or thinned
     // backdrop); never a standing building.
   }
@@ -104,11 +105,18 @@ int main() {
       const float ccz = in.pos[2] + in.scale[2] * 0.5f;
       const bool inside = ccx > -288.0f && ccx < 288.0f &&
                           ccz > -288.0f && ccz < 288.0f;
-      if (inside && in.scale[1] > 1.0f) return 17;
+      const bool inside_d1 = ccx > 224.0f && ccx < 800.0f &&
+                             ccz > -288.0f && ccz < 288.0f;
+      if ((inside || inside_d1) && in.scale[1] > 1.0f)
+        return 17;
       // Founding plot tint inside, backdrop ground outside:
       // the district boundary must be visible (ADR 0025).
+      // District 1 has its own tint (seed 9) outside the
+      // founding overlap.
       if (inside && in.seed != 8u) return 112;
-      if (!inside && in.scale[1] <= 1.0f && in.seed != 7u)
+      if (!inside && inside_d1 && in.seed != 9u) return 116;
+      if (!inside && !inside_d1 && in.scale[1] <= 1.0f &&
+          in.seed != 7u)
         return 113;
       if (inside) ++cleared;
     }
@@ -130,8 +138,9 @@ int main() {
     for (const Instance& in : v) {
       const float ccx = in.pos[0] + in.scale[0] * 0.5f;
       const float ccz = in.pos[2] + in.scale[2] * 0.5f;
-      if (ccx > -288.0f && ccx < 288.0f && ccz > -288.0f &&
-          ccz < 288.0f)
+      if (ccz > -288.0f && ccz < 288.0f &&
+          ((ccx > -288.0f && ccx < 288.0f) ||
+           (ccx > 224.0f && ccx < 800.0f)))
         continue;
       ++outside;
       if (in.scale[1] > 1.0f) ++standing;
@@ -147,8 +156,9 @@ int main() {
     for (const Instance& in : v) {
       const float ccx = in.pos[0] + in.scale[0] * 0.5f;
       const float ccz = in.pos[2] + in.scale[2] * 0.5f;
-      if (ccx > -288.0f && ccx < 288.0f && ccz > -288.0f &&
-          ccz < 288.0f)
+      if (ccz > -288.0f && ccz < 288.0f &&
+          ((ccx > -288.0f && ccx < 288.0f) ||
+           (ccx > 224.0f && ccx < 800.0f)))
         continue;
       if (in.scale[1] > 1.0f && in.scale[1] <= 120.0f &&
           (in.scale[0] > 14.3f || in.scale[2] > 14.3f))

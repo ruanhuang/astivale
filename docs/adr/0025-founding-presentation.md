@@ -95,3 +95,22 @@ expectation: d0 (800+240)/4-26 reserved = 234, d1
 no clearing, so its projected houses sit in the backdrop
 ring -- screenshot decides whether to keep, clear, or
 restrict projection to cleared districts.
+
+Slice 2 evidence (CI 53235793470, commit ac11708, all
+success incl. emulator): projected=299 -> 256 as reserved
+grows, founding plot reads as a muted low-house town grid;
+backdrop confetti still dominates frame edges and district
+1 projected houses are indistinguishable in the backdrop
+ring. Response written locally 2027-01-02 (next push):
+attract distance 1800 -> 1500 m (host projection corners
+NDC x -0.45..0.43, y -0.32..0.94; 1300 m crops the near
+corner), backdrop thinning 55% -> 65% with surviving low
+footprints shrunk to 75% (cap 14.25 m; standing
+4317/11424), and a district-1 clearing (spiral centre
+x=512, cooler plot tint seed 9, taper measured from the
+nearest playable centre; standing 4032/10920 outside both
+clearings). Screenshot after push decides whether the
+town now dominates. Expansion beyond district 1 still
+needs dynamic base-scene regeneration on district
+creation -- the static scene only clears founding
+districts; queued as its own unit.
