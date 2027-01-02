@@ -200,7 +200,11 @@ class MainActivity : GameActivity() {
         override fun run() {
             // On-screen stats: the device gate evidence is Nam's
             // screenshot, so numbers must be visible, not logcat-only.
-            val severe = if (thermalStatus >= 3) " (SEVERE+)" else ""
+            // Slice 8bw: thermal is a player warning only
+            // when severe; the raw status stays in logcat.
+            val severe = if (thermalStatus >= 3)
+                if (isVi()) " (máy nóng, giảm tốc độ)"
+                else " (thermal severe, slowing)" else ""
             if (camSmokePending && loadError == null) {
                 camSmokePending = false
                 try {
@@ -269,11 +273,7 @@ class MainActivity : GameActivity() {
                 (if (objective.isEmpty()) "" else "\n" + objective) +
                 (if (expansion.isEmpty()) "" else "\n" + expansion) +
                 (if (districtInfo.isEmpty()) "" else "\n" + districtInfo) +
-                // HUD compact: thermal rides on the
-                // district line; tap-instance debug
-                // hint dropped (overlay took the top
-                // ~45% of the emulator frame).
-                " thermal=" + thermalStatus + severe +
+                severe +
                 if (paletteFeedback.isEmpty()) "" else "\n" + paletteFeedback
             handler.postDelayed(this, 1000)
         }
@@ -384,7 +384,9 @@ class MainActivity : GameActivity() {
             setTextColor(Color.WHITE)
             // Compact HUD: stats stay readable in smoke
             // screenshots without covering the town plot.
-            setBackgroundColor(0x66000000.toInt())
+            // Slice 8bx: lighter HUD backdrop so more
+            // city shows through the stats block.
+            setBackgroundColor(0x52000000.toInt())
             textSize = 11f
             // Top inset clears the status bar: the pop
             // line was hidden behind it in the seed

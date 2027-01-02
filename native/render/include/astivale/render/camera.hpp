@@ -52,7 +52,12 @@ struct Camera {
   // reads flat carpet; one pitch step lower (~42 deg)
   // shows more facade while host framing stays in frame
   // (x -0.90..0.99, width 1.89). Screenshot decides.
-  static constexpr float kAttractPitch = 0.74f;
+  // 0.70 rad (2027-01-03, slice 8bt): 1100 m / 0.74
+  // seed shot (CI 53328236952) is bright enough after
+  // the 8bn ambient lift but roofs still dominate;
+  // one pitch step lower (~40 deg) shows facades.
+  // Screenshot decides.
+  static constexpr float kAttractPitch = 0.70f;
   // 1500 m frames the 512 m founding district (cleared in
   // the decorative scene, scene.hpp) with the backdrop
   // skyline behind it; 2500 m framed the whole 2.6 km

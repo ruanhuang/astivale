@@ -993,3 +993,20 @@ no intermediate APK to Nam.
   employed/jobs, pure jobs_fill_line with exact tests.
 - Slice 8bs help capacity guidance (local 2027-01-02):
   help bullet explains occ/jobs near 100% (VI/EN).
+- Slice 8bt pitch step (local 2027-01-03): CI
+  53328236952 seed shot bright enough after 8bn
+  ambient lift, roofs still dominate at pitch 0.74;
+  attract pitch 0.74 -> 0.70 rad, one variable.
+- Slice 8bu player HUD (local 2027-01-03): debug
+  frame/tick/tools line removed from the stats HUD
+  (frame stats stay in logcat), occ/jobs fill joins
+  line 1; overlay covers less city.
+- Slice 8bv status line kept (local 2027-01-03):
+  renderer status still shows on the HUD whenever it
+  is not the healthy ready line, so failures stay
+  visible without the debug line.
+- Slice 8bw thermal warning (local 2027-01-03): HUD
+  shows thermal only as a severe warning (VI/EN);
+  raw status stays in logcat.
+- Slice 8bx HUD backdrop (local 2027-01-03): stats
+  background alpha 0x66 -> 0x52.

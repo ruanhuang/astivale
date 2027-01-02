@@ -1048,10 +1048,12 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
     // line, so failures stay visible on screen.
     const bool ready =
         std::string(f.status.data()) == "ready: rendering";
+    // Slice 8bu: player HUD drops the debug frame/tick/
+    // tools line (frame stats stay in logcat); occ/jobs
+    // fill joins line 1 so the overlay covers less city.
     std::snprintf(
         buf, sizeof(buf),
-        "pop=%lld treasury=%lld (%s)%s speed=%u save=%s %s\n"
-        "frame ms p50=%.1f p95=%.1f tick=%lld tools=%lld%s%s%s%s",
+        "pop=%lld treasury=%lld (%s)%s speed=%u save=%s %s%s%s%s%s",
         static_cast<long long>(g_live_population.load()),
         static_cast<long long>(g_live_treasury.load()),
         astivale::sim::budget_trend_line(
@@ -1071,10 +1073,6 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
             g_live_tick.load(),
             astivale::sim::hud_lang_from_code(
                 g_hud_lang_code.load())).c_str(),
-        static_cast<double>(f.p50_ms),
-        static_cast<double>(f.p95_ms),
-        static_cast<long long>(g_live_tick.load()),
-        static_cast<long long>(g_applied_tools.load()),
         astivale::sim::housing_fill_line(
             g_live_population.load(), g_live_homes.load(),
             astivale::sim::hud_lang_from_code(
