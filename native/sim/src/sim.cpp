@@ -664,12 +664,10 @@ void Sim::tick() {
       // 50/home cap) instead of forbidding the lever
       // outright [GT]; rates <= 10000 are unchanged, so
       // every prior exact/headless hash stands.
-      const int64_t levy_burden_milli =
-          property_tax_milli_per_home_ <= 10000
-              ? property_tax_milli_per_home_ / 20
-              : 500 + (property_tax_milli_per_home_ - 10000) / 160;
+      const int64_t levy_burden =
+          levy_burden_milli(property_tax_milli_per_home_);
       const int64_t tax_burden_milli =
-          income_tax_per_mille_ / 2 + levy_burden_milli;
+          income_tax_per_mille_ / 2 + levy_burden;
       // ADR 0015 slice 3 + ADR 0016 slice 3: road
       // congestion after the transit split (plus crowding)
       // and long commutes lower the

@@ -466,10 +466,13 @@ int main() {
     if (!g.reserve(1, 0, 0)) return 61;
     auto ps = make_placement_scene(g, 100);
     if (ps.size() != 2) return 62;
-    // District 0 centre: -256 + 5*8 + 1 = -215, z -199.
-    if (ps[0].pos[0] != -215.0f || ps[0].pos[2] != -199.0f)
+    // District 0 (slice 8j 7.2 m footprint, inset 0.4):
+    // -256 + 5*8 + 0.4 = -215.6, z -199.6; min 6 floors.
+    if (ps[0].pos[0] != -215.6f || ps[0].pos[2] != -199.6f)
       return 63;
-    if (ps[0].scale[1] < 9.6f) return 64;
+    if (ps[0].scale[0] != 7.2f || ps[0].scale[2] != 7.2f ||
+        ps[0].scale[1] < 19.2f || ps[0].scale[1] > 67.2f)
+      return 64;
     // District 1 is spiral (1,0): 256+1, -256+1; ghost.
     if (ps[1].pos[0] != 257.0f || ps[1].pos[2] != -255.0f)
       return 65;
@@ -478,7 +481,7 @@ int main() {
     if (!make_placement_scene(g, 0).empty()) return 68;
     auto merged = overlay_placement(make_city_scene(10, 42), ps);
     if (merged.size() != 10) return 69;
-    if (merged[8].pos[0] != -215.0f ||
+    if (merged[8].pos[0] != -215.6f ||
         merged[9].seed != 0xffffffffu) return 70;
     if (overlay_placement(make_city_scene(1, 42), ps).size() != 1)
       return 71;
@@ -496,7 +499,8 @@ int main() {
     auto built = make_placement_scene(fg, 100);
     if (built.size() != 4) return 76;
     for (const auto& bi : built)
-      if (bi.seed == 0xffffffffu || bi.scale[1] < 9.6f)
+      if (bi.seed == 0xffffffffu || bi.scale[1] < 19.2f ||
+          bi.scale[0] != 7.2f)
         return 77;
     // Player buildings never carry the backdrop flag or a
     // reserved ground seed (full palette colour in shader).
@@ -610,8 +614,9 @@ int main() {
     for (const auto& in : proj) {
       if (in.seed != kProjectionSeed) return 118;
       if (in.scale[1] < 6.4f || in.scale[1] > 16.0f) return 119;
-      const int64_t cx = static_cast<int64_t>((in.pos[0] + 255.0f) / 8.0f);
-      const int64_t cz = static_cast<int64_t>((in.pos[2] + 255.0f) / 8.0f);
+      if (in.scale[0] != 6.8f || in.scale[2] != 6.8f) return 136;
+      const int64_t cx = static_cast<int64_t>((in.pos[0] + 256.0f) / 8.0f);
+      const int64_t cz = static_cast<int64_t>((in.pos[2] + 256.0f) / 8.0f);
       if (bg.occupied(0, cx, cz) || bg.reserved(0, cx, cz) ||
           rg.is_road(0, cx, cz))
         return 120;

@@ -53,6 +53,21 @@ inline constexpr int64_t kTransitFarePerRider = 3;
 // surplus; 36 leaves net +14.7M/month and treasury
 // growing ~+6M/cycle at cycle 24 -- binding late,
 // never deficit on the paced path.
+// Property-levy migration burden (slice 8l extraction of
+// the sim.cpp inline, curve accepted [GT] after the
+// 8g/8h twins: levy trades growth for treasury at
+// scale). Rate is milli/home/month: burden = rate/20
+// up to the old 10/home cap (500), then saturates
+// +1 per 160 milli to 750 at the 50/home cap, so the
+// lever stays usable instead of forbidding growth.
+// Hostile rates clamp to [0, 50000]; every valid rate
+// keeps its exact prior burden.
+inline int64_t levy_burden_milli(int64_t rate_milli_per_home) {
+  const int64_t r = rate_milli_per_home < 0 ? 0
+      : (rate_milli_per_home > 50000 ? 50000
+                                     : rate_milli_per_home);
+  return r <= 10000 ? r / 20 : 500 + (r - 10000) / 160;
+}
 inline constexpr int64_t kAdminThresholdResidents = 50'000;
 inline constexpr int64_t kAdminPerResident = 36;
 inline int64_t admin_overhead_for(int64_t population) {

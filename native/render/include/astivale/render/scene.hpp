@@ -318,13 +318,20 @@ inline std::vector<Instance> make_placement_scene(
             static_cast<uint32_t>(d * 4096 + z * 64 + x) *
             2654435761u);
         Instance in{};
-        in.pos[0] = ox + static_cast<float>(x) * 8.0f + 1.0f;
+        // Slice 8j player prominence: occupied buildings
+        // fill 7.2 m of the 8 m cell and stand 6..21 floors
+        // (min 19.2 m, above the founding projection's
+        // 2..5 floors / 16 m max), so what the player built
+        // reads over aggregate projection houses in the
+        // founding screenshots; ghosts stay 6 m / 1 floor.
+        const float fp = occ ? 7.2f : 6.0f;
+        const float inset = (8.0f - fp) * 0.5f;
+        in.pos[0] = ox + static_cast<float>(x) * 8.0f + inset;
         in.pos[1] = 0.0f;
-        in.pos[2] = oz + static_cast<float>(z) * 8.0f + 1.0f;
-        in.scale[0] = 6.0f;
-        in.scale[2] = 6.0f;
-        // Occupied: 3..18 floors of 3.2 m by hash; ghost: 1.
-        in.scale[1] = occ ? 3.2f * static_cast<float>(3 + h % 16)
+        in.pos[2] = oz + static_cast<float>(z) * 8.0f + inset;
+        in.scale[0] = fp;
+        in.scale[2] = fp;
+        in.scale[1] = occ ? 3.2f * static_cast<float>(6 + h % 16)
                           : 3.2f;
         // Ghost sentinel (seed 7 is the ground tint).
         // Player buildings clear the backdrop bit and never
@@ -463,11 +470,14 @@ inline std::vector<Instance> make_aggregate_projection(
     const uint32_t h = hash32(static_cast<uint32_t>(
         district * 4096 + c.z * 64 + c.x) * 2654435761u);
     Instance in{};
-    in.pos[0] = ox + static_cast<float>(c.x) * 8.0f + 1.0f;
+    // 6.8 m footprint (slice 8j): projection houses fill
+    // more of the cell so the town reads solid, still
+    // narrower/shorter than player buildings (7.2 m).
+    in.pos[0] = ox + static_cast<float>(c.x) * 8.0f + 0.6f;
     in.pos[1] = 0.0f;
-    in.pos[2] = oz + static_cast<float>(c.z) * 8.0f + 1.0f;
-    in.scale[0] = 6.0f;
-    in.scale[2] = 6.0f;
+    in.pos[2] = oz + static_cast<float>(c.z) * 8.0f + 0.6f;
+    in.scale[0] = 6.8f;
+    in.scale[2] = 6.8f;
     in.scale[1] = 3.2f * static_cast<float>(
         projection_floors(h, homes, jobs));
     in.seed = kProjectionSeed;
@@ -559,12 +569,12 @@ inline std::vector<Instance> make_preview_scene(
           z >= sim::kPlacementCellsPerSide)
         continue;
       Instance in{};
-      in.pos[0] = ox + static_cast<float>(x) * 8.0f + 1.0f;
+      in.pos[0] = ox + static_cast<float>(x) * 8.0f + 0.4f;
       in.pos[1] = 0.0f;
-      in.pos[2] = oz + static_cast<float>(z) * 8.0f + 1.0f;
-      in.scale[0] = 6.0f;
+      in.pos[2] = oz + static_cast<float>(z) * 8.0f + 0.4f;
+      in.scale[0] = 7.2f;  // matches built footprint (8j)
       in.scale[1] = 6.4f;
-      in.scale[2] = 6.0f;
+      in.scale[2] = 7.2f;
       in.seed = valid ? 0xffffffffu : 0xfffffffeu;
       out.push_back(in);
     }

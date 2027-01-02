@@ -209,3 +209,14 @@ carpet at uniform 65% flatten). Host: near standing
   CI 53259243906 expansion screenshot at 1.0 reads
   flat/top-down, backdrop still dominates; back off
   one variable, screenshot decides.
+- Slice 8j player prominence (local 2027-01-02):
+  founding screenshots still read as flat grey carpet
+  with player buildings indistinguishable. Occupied
+  placement buildings now fill 7.2 m of the 8 m cell
+  and stand 6..21 floors (min 19.2 m, above founding
+  projection 2..5 floors); projection houses widen
+  6.0 -> 6.8 m; preview ghost matches built footprint;
+  shader pushes player facade saturation x1.25 against
+  the desaturated backdrop. Host ctest 21/21, headless
+  hash unchanged ddd29064b9f6f239. Screenshot verdict
+  after push.

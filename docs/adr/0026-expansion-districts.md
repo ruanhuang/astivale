@@ -692,3 +692,16 @@ no intermediate APK to Nam.
   growth for treasury at scale; kept as player
   trade-off [GT]; 8i levy_burden_hint names it on the
   objective line at pop>=50000 + levy>=10/home.
+- Slice 8k housing-ceiling audit [GT] (local
+  2027-01-02): capacity = homes*3, paced megacity
+  occupancy 76.7% reads housing 841; homes a third
+  ahead lifts it to 956 (+28 utility, band-2 weight
+  250), doubling hits the spacious cap 1000. Curve
+  accepted as occupancy-priced; homes-ahead is the
+  player lever, no redesign.
+- Slice 8l levy burden curve accepted [GT] (local
+  2027-01-02): extracted levy_burden_milli pure
+  (1/home 50, 10/home 500, 25/home 593, 50/home cap
+  750, hostile clamps); sim wiring unchanged for
+  valid rates. Income-proportional variant (8d)
+  stays deferred; saturating curve is the lever.

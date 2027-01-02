@@ -723,6 +723,21 @@ int main() {
       prev = h;
     }
     std::printf("housing need empty=1000 full=700 2x=350\n");
+    // Slice 8k housing-ceiling audit [GT]: capacity is
+    // homes*3; the paced megacity (pop 1081053, homes
+    // 470070, 76.7% occupancy) reads housing 841, so the
+    // ceiling is occupancy-priced, not a hard cap.
+    // Building homes a third ahead lifts housing to 956
+    // (+28 utility at band-2 weight 250); doubling homes
+    // hits the spacious cap 1000. Curve exacts: 60% 940,
+    // 80% 820. Accept the curve: homes-ahead is the
+    // lever, no redesign.
+    assert(sim::housing_need_milli(1081053, 470070 * 3) == 841);
+    assert(sim::housing_need_milli(1081053, 626760 * 3) == 956);
+    assert(sim::housing_need_milli(1081053, 940140 * 3) == 1000);
+    assert(sim::housing_need_milli(1800, 3000) == 940);
+    assert(sim::housing_need_milli(2400, 3000) == 820);
+    std::printf("housing ceiling paced=841 homes+33%%=956\n");
   }
   }
   // Per-district built state (ADR 0004): homes/jobs/services
@@ -2788,6 +2803,16 @@ int main() {
                  6322, 650, {0, 0, 0, 0, 0, 0, 0},
                  1000, 1000, 1000, 0, 0)
                  .empty());
+      // Slice 8l levy burden curve exacts: default
+      // 1/home = 50, 10/home = 500, saturating to 750
+      // at the 50/home cap; hostile clamps.
+      assert(sim::levy_burden_milli(0) == 0);
+      assert(sim::levy_burden_milli(1000) == 50);
+      assert(sim::levy_burden_milli(10000) == 500);
+      assert(sim::levy_burden_milli(25000) == 593);
+      assert(sim::levy_burden_milli(50000) == 750);
+      assert(sim::levy_burden_milli(-100) == 0);
+      assert(sim::levy_burden_milli(999999) == 750);
       // Slice 8i levy hint: silent founding/low levy,
       // named at scale + high levy, hostile silent.
       assert(sim::levy_burden_hint(49999, 25000).empty());
