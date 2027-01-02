@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Self-made Astivale launcher foreground (slice 8ag):
+     modern skyline bars over a ground line, no third-party
+     asset. Adaptive-icon safe zone is the centre 72dp of
+     the 108dp canvas; bars stay inside x 30..78. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#F2C14E"
+        android:pathData="M78,26 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0"/>
+    <path
+        android:fillColor="#7FB2D9"
+        android:pathData="M30,82 L30,52 L40,52 L40,82 Z"/>
+    <path
+        android:fillColor="#E8EEF4"
+        android:pathData="M43,82 L43,36 L55,36 L55,82 Z"/>
+    <path
+        android:fillColor="#4E7FA6"
+        android:pathData="M58,82 L58,46 L68,46 L68,82 Z"/>
+    <path
+        android:fillColor="#2E5E3A"
+        android:pathData="M24,82 L84,82 L84,88 L24,88 Z"/>
+    <path
+        android:fillColor="#17324A"
+        android:pathData="M47,44 L51,44 L51,48 L47,48 Z M47,53 L51,53 L51,57 L47,57 Z M47,62 L51,62 L51,66 L47,66 Z"/>
+</vector>

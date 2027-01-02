@@ -7895,6 +7895,29 @@ int main() {
                                    0, 56) ==
            "objective 7 (58%): +419k pop +0 treasury "
            "+56 utility");
+    // Slice 8ah: VI labels, EN default byte-equal above;
+    // hostile lang codes fall back to English.
+    const std::string founding_vi = sim::district_hud_line(
+        0, 618, 1000, 300, 300, 42, 944, 2, 94, 10, 12,
+        30, 1, 900, 50, sim::HudLang::kVi);
+    assert(founding_vi ==
+           "D0 dân=618 nhà=1000 việc=300 có-việc=300 "
+           "thất-nghiệp=42 hài-lòng=944 mức=2 đang-xây=94 "
+           "ô=10/12 đường=30 tiếp-cận=900 ven=50");
+    assert(sim::objective_hud_line(0, 7, 100, 0, 0, 0,
+                                   sim::HudLang::kVi) ==
+           "mục tiêu: xong cả 7");
+    assert(sim::objective_hud_line(7, 6, 58, 419000, 0, 56,
+                                   sim::HudLang::kVi) ==
+           "mục tiêu 7 (58%): +419k dân +0 ngân sách "
+           "+56 hài lòng");
+    assert(sim::hud_lang_from_code(1) == sim::HudLang::kVi);
+    assert(sim::hud_lang_from_code(99) == sim::HudLang::kEn);
+    assert(sim::hud_lang_from_code(-1) == sim::HudLang::kEn);
+    assert(sim::expansion_line(2, 999, 500000,
+                               sim::HudLang::kVi)
+               .find("mở rộng: quận D2 cần 1000 dân") ==
+           0);
     std::printf("hud density ok mega_len=%zu\n",
                 mega.size());
   }

@@ -13,6 +13,16 @@
 
 namespace astivale::sim {
 
+// Slice 8ah: HUD language. Kotlin UI already switches
+// VI/EN by locale; native district/objective lines were
+// English-only. Labels localise, hint suffix keys stay
+// stable English (smoke greps + log evidence). Default
+// English keeps every existing caller/test byte-equal.
+enum class HudLang : int32_t { kEn = 0, kVi = 1 };
+inline HudLang hud_lang_from_code(int32_t code) {
+  return code == 1 ? HudLang::kVi : HudLang::kEn;
+}
+
 inline std::string format_compact(int64_t value) {
   const bool neg = value < 0;
   uint64_t mag = neg ? static_cast<uint64_t>(-(value + 1)) + 1
@@ -72,26 +82,32 @@ inline std::string district_hud_line(
     int64_t utility_milli, int64_t tier, int64_t queued,
     int64_t cells_occupied, int64_t cells_reserved,
     int64_t road_cells, int64_t road_components,
-    int64_t access_milli, int64_t edge_milli) {
+    int64_t access_milli, int64_t edge_milli,
+    HudLang lang = HudLang::kEn) {
+  const bool vi = lang == HudLang::kVi;
   std::string out = "D" + std::to_string(district);
-  out += " pop=" + format_compact(residents);
-  out += " homes=" + format_compact(homes);
-  out += " jobs=" + format_compact(jobs);
-  out += " emp=" + format_compact(employed);
-  out += " unemp=" + format_compact(unemployed);
-  out += " util=" + std::to_string(utility_milli);
-  out += " tier=" + std::to_string(tier);
-  out += " queued=" + format_compact(queued);
+  out += (vi ? " dân=" : " pop=") + format_compact(residents);
+  out += (vi ? " nhà=" : " homes=") + format_compact(homes);
+  out += (vi ? " việc=" : " jobs=") + format_compact(jobs);
+  out += (vi ? " có-việc=" : " emp=") + format_compact(employed);
+  out += (vi ? " thất-nghiệp=" : " unemp=") +
+         format_compact(unemployed);
+  out += (vi ? " hài-lòng=" : " util=") +
+         std::to_string(utility_milli);
+  out += (vi ? " mức=" : " tier=") + std::to_string(tier);
+  out += (vi ? " đang-xây=" : " queued=") +
+         format_compact(queued);
   // Equal cells / single road component print once:
   // the common case carries no extra information.
-  out += " cells=" + format_compact(cells_occupied);
+  out += (vi ? " ô=" : " cells=") + format_compact(cells_occupied);
   if (cells_reserved != cells_occupied)
     out += "/" + format_compact(cells_reserved);
-  out += " roads=" + format_compact(road_cells);
+  out += (vi ? " đường=" : " roads=") + format_compact(road_cells);
   if (road_components != 1)
     out += "/" + format_compact(road_components);
-  out += " access=" + std::to_string(access_milli);
-  out += " edge=" + std::to_string(edge_milli);
+  out += (vi ? " tiếp-cận=" : " access=") +
+         std::to_string(access_milli);
+  out += (vi ? " ven=" : " edge=") + std::to_string(edge_milli);
   return out;
 }
 
@@ -99,7 +115,17 @@ inline std::string district_hud_line(
 inline std::string objective_hud_line(
     int32_t next_id, int64_t completed, int64_t percent,
     int64_t population_gap, int64_t treasury_gap,
-    int64_t utility_gap) {
+    int64_t utility_gap, HudLang lang = HudLang::kEn) {
+  if (lang == HudLang::kVi) {
+    if (next_id == 0)
+      return "mục tiêu: xong cả " +
+             std::to_string(completed);
+    return "mục tiêu " + std::to_string(next_id) + " (" +
+           std::to_string(percent) + "%): +" +
+           format_compact(population_gap) + " dân +" +
+           format_compact(treasury_gap) + " ngân sách +" +
+           std::to_string(utility_gap) + " hài lòng";
+  }
   if (next_id == 0)
     return "objective: all " + std::to_string(completed) +
            " complete";

@@ -783,3 +783,23 @@ no intermediate APK to Nam.
   VI/EN HUD localisation are final-gate units, queued;
   minSdk 29 / targetSdk 36 / landscape / no permissions
   already match the master plan.
+- Slices 8ag-8ah icon + HUD localisation (local
+  2027-01-02, closing the 8af audit gaps): self-made
+  adaptive launcher icon (vector skyline foreground,
+  navy background, manifest icon/roundIcon; no
+  third-party asset); native district/objective HUD
+  labels localise VI/EN via HudLang (Kotlin passes
+  device locale through nativeSetLanguage, hint keys
+  stay stable English for smoke/log evidence, EN
+  default byte-equal). Exact VI line tests; sim/hash
+  unchanged. Icon rendering + VI overlay unverified
+  until CI/emulator (emulator locale is English, so
+  VI path is host-test evidence only for now).
+- Slice 8ai screenshot verdict + expansion VI (local
+  2027-01-02): CI 53313622214 seed shot at pitch 0.80
+  shows facades slightly more than 0.92 but the city
+  still reads as a flat carpet with backdrop on top;
+  next visual lever is backdrop share/dimming or
+  player-building outline, one variable. Expansion
+  line joins 8ah localisation (VI labels, hint keys
+  stable); exact-prefix test, EN default unchanged.

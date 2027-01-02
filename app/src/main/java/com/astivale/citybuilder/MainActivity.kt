@@ -28,6 +28,7 @@ import com.google.androidgamesdk.GameActivity
 class MainActivity : GameActivity() {
 
     private external fun nativeSetInstanceCount(count: Int)
+    private external fun nativeSetLanguage(code: Int)
     private external fun nativeGetStats(): String
     private external fun nativePlayerTool(tool: Int, district: Int, amount: Long, cellX: Int, cellZ: Int): Boolean
     private external fun nativeSetSpeed(speed: Int)
@@ -240,6 +241,13 @@ class MainActivity : GameActivity() {
             else -> 12000
         }
         safeSetInstanceCount(instanceChoice)
+        // Slice 8ah: native HUD labels follow device locale.
+        if (loadError == null) try {
+            nativeSetLanguage(
+                if (Locale.getDefault().language == "vi") 1 else 0)
+        } catch (t: Throwable) {
+            Log.e(TAG, "nativeSetLanguage failed", t)
+        }
         Log.i(TAG, "P3 requested instances=$requested (0=default 12000)")
         // ADR 0018 shell wiring: scripted tool/speed via intent
         // extras (emulator smoke proof; touch palette is slice 3).

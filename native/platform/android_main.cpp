@@ -39,6 +39,9 @@ namespace {
 // Set from Kotlin (intent extra) before the window exists; snapped to
 // the P3 measurement points. Atomic: JNI thread vs render thread.
 std::atomic<int> g_debug_draw_mode{0};
+// Slice 8ah: HUD language code from Kotlin locale
+// (1 = Vietnamese, anything else English).
+std::atomic<int> g_hud_lang_code{0};
 std::atomic<uint32_t> g_instance_count{
     astivale::render::kP3DefaultInstances};
 // Live renderer for the JNI stats overlay; set/cleared by android_main.
@@ -169,7 +172,9 @@ void publish_district_info(const astivale::sim::Sim& sim) {
             sim.placement().occupied_count(d.district),
             sim.placement().reserved_count(d.district),
             road.cells, road.components, road.access_milli,
-            road.edge_bonus_milli);
+            road.edge_bonus_milli,
+            astivale::sim::hud_lang_from_code(
+                g_hud_lang_code.load()));
     const int64_t service_capacity =
         d.services.food_capacity + d.services.health_capacity +
         d.services.education_capacity +
@@ -247,7 +252,9 @@ void publish_district_info(const astivale::sim::Sim& sim) {
       prog.next_id, prog.completed,
       prog.next_progress_permille / 10,
       prog.next_population_gap, prog.next_treasury_gap,
-      prog.next_utility_gap);
+      prog.next_utility_gap,
+      astivale::sim::hud_lang_from_code(
+          g_hud_lang_code.load()));
   // Slice 6m: services-dilution hint on the objective
   // line (utility below objective 3's floor).
   const std::string objective_line =
@@ -295,7 +302,9 @@ void publish_district_info(const astivale::sim::Sim& sim) {
   // smoke log (logged only on change, like objectives).
   const std::string expansion = astivale::sim::expansion_line(
       static_cast<int64_t>(sim.districts().district.size()),
-      sim.population(), sim.treasury());
+      sim.population(), sim.treasury(),
+      astivale::sim::hud_lang_from_code(
+          g_hud_lang_code.load()));
   if (g_expansion_logged != expansion) {
     g_expansion_logged = expansion;
     LOGI("astivale %s", expansion.c_str());
@@ -961,6 +970,13 @@ Java_com_astivale_citybuilder_MainActivity_nativeSetInstanceCount(
       astivale::render::snap_p3_instance_count(count);
   g_instance_count.store(snapped);
   LOGI("P3 instance count requested=%d snapped=%u", count, snapped);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeSetLanguage(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint code) {
+  g_hud_lang_code.store(code == 1 ? 1 : 0);
+  LOGI("HUD language code=%d", g_hud_lang_code.load());
 }
 
 extern "C" JNIEXPORT jstring JNICALL

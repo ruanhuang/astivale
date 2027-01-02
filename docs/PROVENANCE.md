@@ -11,3 +11,4 @@ other games.
 | Android Gradle Plugin 8.13.0, Kotlin Gradle plugin 2.2.10 (build only) | Google Maven / Gradle Plugin Portal | Apache-2.0 | 2027-01-01 |
 | SQLite 3.55.0 amalgamation (fetched in CI by tools/fetch_sqlite.py, SHA3-256(sqlite3.c)=0ec0baba...d3156 verified vs sqlite.org/changes.html; also Python stdlib for P4 harness) | sqlite.org | Public domain | 2027-01-01 |
 | Vulkan loader + headers (NDK/system libvulkan, P3) | Khronos / Android NDK | Apache-2.0 (headers) | 2027-01-01 |
+| Launcher icon vector (skyline bars, slice 8ag) | Self-made in repo (drawable/ic_launcher_foreground.xml) | Project-owned | 2027-01-02 |

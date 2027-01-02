@@ -63,16 +63,19 @@ inline ExpansionQuote expansion_quote(int64_t district_count,
 // affordable but not yet eligible the line must say to
 // grow by building. The other three states name their
 // own next action; the cap line stays hint-free.
-inline std::string expansion_line(int64_t district_count,
-                                  int64_t population,
-                                  int64_t treasury) {
+inline std::string expansion_line(
+    int64_t district_count, int64_t population,
+    int64_t treasury, HudLang lang = HudLang::kEn) {
+  const bool vi = lang == HudLang::kVi;
   const ExpansionQuote q =
       expansion_quote(district_count, population, treasury);
   char buf[160];
   if (district_count >= kMaxDistricts) {
-    std::snprintf(buf, sizeof(buf),
-                  "expansion: district cap %lld reached",
-                  static_cast<long long>(kMaxDistricts));
+    std::snprintf(
+        buf, sizeof(buf),
+        vi ? "mở rộng: đã đạt trần %lld quận"
+           : "expansion: district cap %lld reached",
+        static_cast<long long>(kMaxDistricts));
   } else {
     const char* hint =
         q.eligible && q.affordable
@@ -84,8 +87,11 @@ inline std::string expansion_line(int64_t district_count,
     // under 10000 stay exact for smoke greps.
     std::snprintf(
         buf, sizeof(buf),
-        "expansion: next D%lld need pop %s (have %s) "
-        "cost %s eligible=%d affordable=%d hint=%s",
+        vi ? "mở rộng: quận D%lld cần %s dân (có %s) "
+             "chi phí %s eligible=%d affordable=%d "
+             "hint=%s"
+           : "expansion: next D%lld need pop %s (have %s) "
+             "cost %s eligible=%d affordable=%d hint=%s",
         static_cast<long long>(q.next_district),
         format_compact(q.population_needed).c_str(),
         format_compact(population < 0 ? 0 : population)
