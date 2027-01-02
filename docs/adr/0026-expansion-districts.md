@@ -480,3 +480,24 @@ no intermediate APK to Nam.
   scaling housing (395-547), not housing itself.
   D3 gate month 12->11, objective 2 densify month
   33->31. Next: food/goods + utility-capacity legs.
+
+- Slices 7a-7c (food/goods leg, 2027-01-02, local):
+  7a decomposition of the 6y state: jobs bind in every
+  district (employed == jobs, 22/16/37% of residents vs
+  eligible ~50%), goods stock 0, shortage 1000, food
+  halved; power/water lag homes (utility factor
+  452/1000/208). 7c recalibration: goods output
+  2000 -> 2400 milli/worker [GT] -- 2000 balanced at
+  500 employed per mille, but age-band participation
+  caps eligible at ~500 per mille, so balance was
+  structurally unreachable; 2400 balances at 417 and
+  surpluses at full eligible employment. Probes
+  re-baselined (6s D2 588->621, 6u city 633->631,
+  6w 659 pop 3458, 6x idle 544, 6y pop 5886 util 479,
+  D3 gate m10, densify obj2 m30, decomp scale2 594).
+  7b size-scaled round (jobs/power/water/services):
+  citywide 479 -> 577 at pop 6348 (+6mo) -> 532
+  (+12mo decay). Objective 3 utility leg still open:
+  D2 housing via power/water, D1 services,
+  maintenance/condition decay. Next: power/water
+  capacity leg + maintenance pacing probe.

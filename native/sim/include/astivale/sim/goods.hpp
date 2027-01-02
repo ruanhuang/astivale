@@ -14,10 +14,16 @@ namespace astivale::sim {
 
 // Goods produced per local employed worker per month, in
 // milli-units [GT]; goods demanded per resident per month,
-// milli-units [GT]. Production above demand at full
-// employment (600 per mille participation) so a balanced
-// district runs a surplus: 0.6 * 2000 = 1200 >= 1000.
-inline constexpr int64_t kGoodsOutputPerWorkerMilli = 2000;
+// milli-units [GT]. Slice 7c recalibration: output was
+// 2000, balancing at 500 employed per mille residents --
+// but age-band participation (ADR 0005) makes eligible
+// workers only ~500 per mille in a mature district
+// (slice 7a: 498/506 citywide at 5836 pop), so goods
+// balance was structurally unreachable and food stayed
+// halved. 2400 balances at 417 employed per mille and
+// runs a surplus at full eligible employment:
+// 0.5 * 2400 = 1200 >= 1000.
+inline constexpr int64_t kGoodsOutputPerWorkerMilli = 2400;
 inline constexpr int64_t kGoodsDemandPerResidentMilli = 1000;
 // Stock cap so a jobs-only district cannot hoard forever
 // (spoilage/warehouse limit abstraction) [GT].

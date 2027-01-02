@@ -3350,13 +3350,14 @@ int main() {
                  sums[2].needs.safety > 0 &&
                  sums[2].needs.transport > 0 &&
                  sums[2].needs.environment > 0);
-          // Exact host value 588 (523 before slice 6z
+          // Exact host value 621 (588 before slice 7c goods
+          // recalibration, 523 before slice 6z
           // occupancy housing): above the 6p cap but
           // still below the 600 objective floor, so
           // full seeding is necessary, not sufficient
           // -- service density/staffing must still
           // grow with population.
-          assert(sums[2].utility_milli == 588);
+          assert(sums[2].utility_milli == 621);
         }
         // Slice 6t probe: one more seed-sized service
         // round in D2 (all seven +500, no homes/jobs),
@@ -3394,13 +3395,13 @@ int main() {
                 (long long)d.district,
                 (long long)d.residents,
                 (long long)d.utility_milli);
-          assert(sums[2].residents == 1013);
+          assert(sums[2].residents == 1022);
           // Exact (slice 6z re-baseline): the extra
           // round lifts D2 past the 600 floor (757,
           // was 669) while the founding pair dilutes
           // to 560/598 -- utility is a per-district
           // treadmill, not a one-time fix.
-          assert(sums[2].utility_milli == 757);
+          assert(sums[2].utility_milli == 751);
           // Slice 6u probe: objective 3 reads resident-
           // weighted citywide utility (sim.cpp/android
           // shell), not the best district. D2 at 669
@@ -3420,9 +3421,9 @@ int main() {
               "pop=%lld\n",
               (long long)city_util, (long long)umin,
               (long long)rsum);
-          assert(city_util == 633);
+          assert(city_util == 631);
           assert(umin == 560);
-          assert(rsum == 2884);
+          assert(rsum == 2894);
           assert(umin < city_util);
           assert(city_util < sums[2].utility_milli);
         }
@@ -3490,11 +3491,11 @@ int main() {
           // least from the same +500 round that
           // takes D1 (393) to 794 -- rounds must
           // scale with district size.
-          assert(rsum == 3214);
-          assert(wsum / rsum == 653);
-          assert(sums[0].utility_milli == 602);
+          assert(rsum == 3223);
+          assert(wsum / rsum == 651);
+          assert(sums[0].utility_milli == 601);
           assert(sums[1].utility_milli == 794);
-          assert(sums[2].utility_milli == 685);
+          assert(sums[2].utility_milli == 681);
         }
         // Slice 6w probe: a double round (+1000 all
         // seven) in D0 alone, twelve months: does
@@ -3552,7 +3553,7 @@ int main() {
           // at ~3.5k pop with rotating size-scaled
           // service rounds; treasury still grows
           // (3.10M) -- money never binds.
-          assert(rsum == 3455);
+          assert(rsum == 3458);
           assert(wsum / rsum == 659);
           for (const auto& d : sums)
             assert(d.utility_milli >= 600);
@@ -3597,7 +3598,7 @@ int main() {
             // 3455 -> 3265 in 24 months (condition
             // decay + dilution); standing still loses
             // objective 3's floor.
-            assert(rsum == 3265);
+            assert(rsum == 3264);
             assert(wsum / rsum == 544);
           }
         }
@@ -3702,13 +3703,150 @@ int main() {
               // >=600 at objective 3's 10000 pop needs
               // the food/goods and utility-capacity
               // legs fixed next, not housing.
-              assert(rsum == 5836);
-              assert(wsum / rsum == 482);
+              assert(rsum == 5886);
+              assert(wsum / rsum == 479);
               assert(sums[0].needs.housing < 600);
               assert(sums[0].needs.food < 350);
             }
             if (leg == 1)
               build_round(0, 0, 1000, 0, 0, 500);
+          }
+        }
+        // Slice 7a probe: decompose the 6y food cap.
+        // Food = coverage(capacity/residents) halved by
+        // goods shortage; goods balance needs employed
+        // >= 50% of residents (2000 milli/worker vs
+        // 1000/resident). Which leg binds at 5836 pop:
+        // food capacity, jobs/participation, or stock?
+        {
+          const auto sums = sim::district_summaries(
+              grown.cohorts(), grown.districts(),
+              sim::deficit_austerity_milli(
+                  grown.treasury()),
+              &grown.construction_queue());
+          const auto& dt = grown.districts();
+          for (size_t i = 0; i < sums.size(); ++i) {
+            const auto& d = sums[i];
+            std::printf(
+                "seed-food d%lld res=%lld emp=%lld "
+                "elig=%lld jobs=%lld foodcap=%lld "
+                "stock=%lld shortage=%lld power=%lld "
+                "water=%lld homes=%lld utilfac=%lld "
+                "foodneed=%lld\n",
+                (long long)d.district,
+                (long long)d.residents,
+                (long long)d.employed,
+                (long long)d.eligible_workers,
+                (long long)d.jobs,
+                (long long)dt.food_capacity[i],
+                (long long)dt.goods_stock[i],
+                (long long)sim::goods_cover_shortage_milli(
+                    dt.goods_stock[i], d.residents),
+                (long long)d.power_capacity,
+                (long long)d.water_capacity,
+                (long long)d.homes,
+                (long long)d.utility_factor_milli,
+                (long long)d.needs.food);
+            assert(d.residents > 0);
+            // Exact (slice 7a): jobs bind in every
+            // district (employed == jobs << eligible),
+            // goods stock is 0, shortage 1000 -- food
+            // is halved by jobs starvation, and power/
+            // water lag homes in D0/D2.
+            assert(d.employed == d.jobs);
+            assert(dt.goods_stock[i] == 0);
+          }
+          assert(sums[0].employed * 1000 /
+                     sums[0].residents <
+                 250);
+          assert(sums[0].utility_factor_milli == 452);
+          assert(sums[2].utility_factor_milli == 208);
+        }
+        // Slice 7b probe: is the 6y utility collapse
+        // a build-mix error the player can fix? One
+        // size-scaled round from the 6y state: jobs to
+        // ~55% of residents, power/water to homes,
+        // +1000/+500 all services in D0/D2. Twelve
+        // months: does citywide utility recover >=600
+        // at ~6k pop (objective 3 leg at 10k)?
+        {
+          auto fed = grown;
+          const int64_t t = static_cast<int64_t>(
+                                fed.tick_count()) +
+                            1;
+          auto enq = [&](sim::CommandType type,
+                         int64_t amount, int32_t d) {
+            fed.enqueue({t, type, amount, d});
+          };
+          enq(sim::CommandType::kAddJobs, 1100, 0);
+          enq(sim::CommandType::kAddJobs, 500, 2);
+          enq(sim::CommandType::kAddJobs, 150, 1);
+          for (int32_t d : {0, 2}) {
+            const int64_t amt = d == 0 ? 1000 : 500;
+            enq(sim::CommandType::kAddPowerCapacity,
+                amt, d);
+            enq(sim::CommandType::kAddWaterCapacity,
+                amt, d);
+            for (auto type :
+                 {sim::CommandType::kAddFoodCapacity,
+                  sim::CommandType::kAddHealthCapacity,
+                  sim::CommandType::
+                      kAddEducationCapacity,
+                  sim::CommandType::kAddLeisureCapacity,
+                  sim::CommandType::kAddSafetyCapacity,
+                  sim::CommandType::
+                      kAddTransportCapacity,
+                  sim::CommandType::kAddGreenCapacity})
+              enq(type, amt, d);
+          }
+          fed.tick();
+          for (int leg = 0; leg < 2; ++leg) {
+            for (int i = 0; i < 6 * 3600 - 1; ++i)
+              fed.tick();
+            const auto sums = sim::district_summaries(
+                fed.cohorts(), fed.districts(),
+                sim::deficit_austerity_milli(
+                    fed.treasury()),
+                &fed.construction_queue());
+            int64_t wsum = 0, rsum = 0;
+            for (const auto& d : sums) {
+              std::printf(
+                  "seed-fed m+%d d%lld res=%lld "
+                  "util=%lld food=%lld housing=%lld "
+                  "emp=%lld\n",
+                  (leg + 1) * 6,
+                  (long long)d.district,
+                  (long long)d.residents,
+                  (long long)d.utility_milli,
+                  (long long)d.needs.food,
+                  (long long)d.needs.housing,
+                  (long long)d.employed);
+              wsum += d.utility_milli * d.residents;
+              rsum += d.residents;
+            }
+            std::printf(
+                "seed-fed m+%d city_util=%lld pop=%lld "
+                "treasury=%lld\n",
+                (leg + 1) * 6,
+                (long long)(rsum > 0 ? wsum / rsum : 0),
+                (long long)rsum,
+                (long long)fed.treasury());
+            assert(rsum > 0);
+            // Exact (slice 7b, with 7c goods output
+            // 2400): size-scaled jobs/power/services
+            // lift citywide 479 -> 577 at pop 6348 in
+            // 6 months, then condition/age decay pulls
+            // it to 532 -- still below 600, so the
+            // remaining legs are D2 housing (power/
+            // water vs homes), D1 services, and
+            // maintenance, not food alone.
+            if (leg == 0) {
+              assert(rsum == 6348);
+              assert(wsum / rsum == 577);
+            } else {
+              assert(rsum == 6506);
+              assert(wsum / rsum == 532);
+            }
           }
         }
         // Early-build probe (slice 6i): HUD says
@@ -3804,7 +3942,7 @@ int main() {
         // Expansion cadence from a fresh city: D2
         // month 4 (month 2 if building early), D3
         // month 11.
-        assert(d3_month == 11);
+        assert(d3_month == 10);
         // Objectives + D1-role probe (slices 6k/6l):
         // same full loop extended to month 36 with no
         // builds after the D2 seed. When do objectives
@@ -4064,7 +4202,7 @@ int main() {
         // scale, so the 6m hint alone may not be
         // actionable -- utility formula/ratio probe
         // queued before any tune.
-        assert(dens_obj2 == 31);
+        assert(dens_obj2 == 30);
         assert(dens_util600 == -1);
         assert(dens.population() > 6000);
         assert(dens.objectives_paid() == 2);
@@ -4172,7 +4310,7 @@ int main() {
           // building the missing four (6q names them),
           // not more of the built three.
           assert(d2_leisure == 0);
-          assert(d2_scale2_util == 532);
+          assert(d2_scale2_util == 594);
         }
       }
       // Grant wiring (slice 5b): twin cities past 1k pop,
@@ -4709,9 +4847,10 @@ int main() {
 
   // ADR 0017 slice 1: goods supply pure core.
   {
-    // Rates: balanced district (1000 residents, 600
-    // employed) produces 1200k milli, demands 1000k.
-    assert(sim::goods_produced_milli(600) == 1200000);
+    // Rates (slice 7c): 500 employed (full eligible
+    // share) per 1000 residents produces 1200k milli,
+    // demands 1000k -- surplus at balance.
+    assert(sim::goods_produced_milli(500) == 1200000);
     assert(sim::goods_demand_milli(1000) == 1000000);
     assert(sim::goods_produced_milli(-5) == 0);
     assert(sim::goods_demand_milli(0) == 0);
