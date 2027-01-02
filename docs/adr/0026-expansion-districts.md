@@ -321,3 +321,32 @@ no intermediate APK to Nam.
   idle / month 2 building early (6i), D3 at month
   12 after one seed. Money never binds; the loop
   is pop-paced throughout, consistent with 6f-6h.
+
+- Slices 6k/6l (objectives pacing + D1 role probe,
+  2027-01-02, host test): full loop extended to
+  month 36, no builds after the D2 seed. Objective 1
+  (pop 1000) completes at month 4, exactly the D2
+  gate, grant paid the same month. Objective 2
+  (pop 5000, solvent) never completes: pop
+  asymptotes ~2470 by month 36 and resident-weighted
+  utility dilutes 865 -> 426 as the founding
+  services are outgrown, dropping below objective
+  3's 600 floor from month 10 -- invisible on the
+  objective line while objective 2 (pop-only) is
+  next. Mid-game guidance gap [GT]: the player
+  needs a services-dilution signal before utility
+  silently decays; queued as its own slice, no
+  threshold tune from this probe. D1 (200 founding
+  homes) grows 100 -> ~306 residents and holds a
+  stable ~12% share: a quiet suburb, neither
+  draining into D0/D2 nor booming; no D1-specific
+  mechanic needed yet.
+- Slice 6m (services-dilution hint, 2027-01-02):
+  pure-core `utility_dilution_hint` appended to the
+  HUD objective line: ` hint=build-services` when
+  population >= 1000 and resident-weighted utility
+  < 600 (objective 3's floor), silent for founding
+  cities and healthy utility. Exact-state tests;
+  shell wiring CI/emulator-verified (objective line
+  log grep unchanged, hint absent at founding
+  utility). No threshold tune [GT].

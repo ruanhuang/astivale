@@ -7,6 +7,7 @@
 // tuned at final; rewards are presentation-only for now
 // (no treasury grant until balance evidence exists).
 #include <cstdint>
+#include <string>
 
 namespace astivale::sim {
 
@@ -169,6 +170,24 @@ inline int64_t objective_toast_pack(int64_t id) {
   const int64_t grant = objective_grant_for_id(id);
   if (grant <= 0 || id <= 0 || id > 255) return 0;
   return id | (grant << 8);
+}
+
+// Slice 6m (ADR 0026): services-dilution signal. The
+// shell-start probe showed resident-weighted utility
+// diluting 865 -> 426 by month 36 with no service
+// builds, crossing objective 3's 600 floor at month
+// 10 while the next objective (2, pop-only) showed
+// no utility gap. The objective line appends this
+// hint so the decay is actionable when it happens,
+// not discovered two objectives later. Gated on
+// population >= 1000 so a founding/empty city (utility
+// undefined at 0 residents) never shows it.
+inline std::string utility_dilution_hint(
+    int64_t population, int64_t utility_milli) {
+  if (population < 1000) return "";
+  if (utility_milli < 0) utility_milli = 0;
+  if (utility_milli >= 600) return "";
+  return " hint=build-services";
 }
 
 }  // namespace astivale::sim

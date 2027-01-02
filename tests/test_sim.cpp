@@ -2530,6 +2530,17 @@ int main() {
       assert(obig.next_progress_permille == 0);
       auto oh = sim::evaluate_objectives(-10, -10, -10);
       assert(oh.completed == 0 && oh.next_population_gap == 1000);
+      // Dilution hint (slice 6m): exact states --
+      // founding city silent, healthy utility silent,
+      // diluted utility at scale hints, hostile safe.
+      assert(sim::utility_dilution_hint(500, 0).empty());
+      assert(sim::utility_dilution_hint(999, 100).empty());
+      assert(sim::utility_dilution_hint(1000, 600).empty());
+      assert(sim::utility_dilution_hint(2009, 560) ==
+             " hint=build-services");
+      assert(sim::utility_dilution_hint(2470, 426) ==
+             " hint=build-services");
+      assert(sim::utility_dilution_hint(-5, -5).empty());
       // Tracker: baseline silent, growth announces once,
       // regression + re-meet never re-announces, hostile clamp.
       sim::ObjectiveTracker tr;
@@ -3342,6 +3353,107 @@ int main() {
         // cadence from a fresh city: D2 month 4
         // (month 2 if building early), D3 month 12.
         assert(d3_month == 12);
+        // Objectives + D1-role probe (slices 6k/6l):
+        // same full loop extended to month 36 with no
+        // builds after the D2 seed. When do objectives
+        // 1 (pop 1000) and 2 (pop 5000, solvent)
+        // complete, what utility does the HUD show, and
+        // does D1 (the small founding suburb, 200 homes)
+        // grow, stagnate, or drain into D0/D2?
+        auto obj = shell_start();
+        int64_t obj1_month = -1, obj2_month = -1;
+        int64_t final_utility = -1, final_d1 = -1;
+        for (int month = 1; month <= 36; ++month) {
+          if (month == 5) {
+            const int64_t ot0 =
+                static_cast<int64_t>(obj.tick_count()) + 1;
+            obj.enqueue({ot0,
+                         sim::CommandType::kFoundDistrict,
+                         0, 2});
+            obj.tick();
+            const int64_t ot1 =
+                static_cast<int64_t>(obj.tick_count()) + 1;
+            obj.enqueue({ot1, sim::CommandType::kBuildHomes,
+                         500, 2});
+            obj.enqueue({ot1, sim::CommandType::kAddJobs,
+                         300, 2});
+            obj.enqueue(
+                {ot1, sim::CommandType::kAddFoodCapacity,
+                 500, 2});
+            obj.enqueue(
+                {ot1, sim::CommandType::kAddHealthCapacity,
+                 500, 2});
+            obj.enqueue(
+                {ot1,
+                 sim::CommandType::kAddEducationCapacity,
+                 500, 2});
+            obj.enqueue(
+                {ot1, sim::CommandType::kAddPowerCapacity,
+                 500, 2});
+            obj.enqueue(
+                {ot1, sim::CommandType::kAddWaterCapacity,
+                 500, 2});
+          }
+          for (int i = 0; i < 3600; ++i) obj.tick();
+          const auto sums = sim::district_summaries(
+              obj.cohorts(), obj.districts(),
+              sim::deficit_austerity_milli(obj.treasury()),
+              &obj.construction_queue());
+          int64_t weighted = 0, residents = 0;
+          for (const auto& d : sums) {
+            weighted += d.utility_milli * d.residents;
+            residents += d.residents;
+          }
+          const int64_t utility =
+              residents > 0 ? weighted / residents : 0;
+          const auto prog = sim::evaluate_objectives(
+              obj.population(), obj.treasury(), utility);
+          if (obj1_month < 0 && prog.completed >= 1)
+            obj1_month = month;
+          if (obj2_month < 0 && prog.completed >= 2)
+            obj2_month = month;
+          std::printf(
+              "shell-start obj m%d pop=%lld treasury=%lld "
+              "utility=%lld completed=%lld paid=%lld "
+              "D0=%lld D1=%lld D2=%lld\n",
+              month,
+              static_cast<long long>(obj.population()),
+              static_cast<long long>(obj.treasury()),
+              static_cast<long long>(utility),
+              static_cast<long long>(prog.completed),
+              static_cast<long long>(obj.objectives_paid()),
+              static_cast<long long>(
+                  sums.size() > 0 ? sums[0].residents : -1),
+              static_cast<long long>(
+                  sums.size() > 1 ? sums[1].residents : -1),
+              static_cast<long long>(
+                  sums.size() > 2 ? sums[2].residents : -1));
+          assert(obj.treasury() >= 0);
+          final_utility = utility;
+          final_d1 =
+              sums.size() > 1 ? sums[1].residents : -1;
+        }
+        std::printf(
+            "shell-start obj1_month=%lld obj2_month=%lld\n",
+            static_cast<long long>(obj1_month),
+            static_cast<long long>(obj2_month));
+        // Objective 1 lands exactly at the D2 gate
+        // (month 4, grant paid same month). Objective
+        // 2 (pop 5000) is unreachable by month 36 on
+        // one seed: pop asymptotes ~2470 and utility
+        // dilutes 865 -> 426 as services are outgrown
+        // (below objective 3's 600 floor from month
+        // 10), so the mid-game decision is services +
+        // more building, not waiting. D1 neither drains
+        // nor booms: 100 -> ~306 residents, a stable
+        // ~12% suburb share.
+        assert(obj1_month == 4);
+        assert(obj2_month == -1);
+        assert(obj.population() > 2400 &&
+               obj.population() < 2500);
+        assert(final_utility > 400 && final_utility < 500);
+        assert(final_d1 > 280 && final_d1 < 330);
+        assert(obj.objectives_paid() == 1);
       }
       // Grant wiring (slice 5b): twin cities past 1k pop,
       // one with paid mark preset. After one month the

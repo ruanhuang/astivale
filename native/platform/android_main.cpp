@@ -235,6 +235,12 @@ void publish_district_info(const astivale::sim::Sim& sim) {
                   static_cast<long long>(prog.next_population_gap),
                   static_cast<long long>(prog.next_treasury_gap),
                   static_cast<long long>(prog.next_utility_gap));
+  // Slice 6m: services-dilution hint on the objective
+  // line (utility below objective 3's floor).
+  const std::string objective_line =
+      std::string(obuf) +
+      astivale::sim::utility_dilution_hint(
+          sim.population(), utility);
   // Slice 3: announce each newly completed objective once
   // (log evidence + toast queue for Kotlin). Log the
   // objective line itself only when it changes.
@@ -251,9 +257,9 @@ void publish_district_info(const astivale::sim::Sim& sim) {
          static_cast<long long>(
              astivale::sim::objective_grant_for_id(id)));
   }
-  if (g_objective_logged != obuf) {
-    g_objective_logged = obuf;
-    LOGI("astivale %s", obuf);
+  if (g_objective_logged != objective_line) {
+    g_objective_logged = objective_line;
+    LOGI("astivale %s", objective_line.c_str());
   }
   // ADR 0026 slice 3b: expansion gate line for HUD +
   // smoke log (logged only on change, like objectives).
@@ -266,7 +272,7 @@ void publish_district_info(const astivale::sim::Sim& sim) {
   }
   std::lock_guard<std::mutex> lock(g_district_info_mu);
   g_district_info = std::move(lines);
-  g_objective_line = obuf;
+  g_objective_line = objective_line;
   g_expansion_line = expansion;
   g_objective_toasts.insert(g_objective_toasts.end(),
                             toast_ids.begin(),
