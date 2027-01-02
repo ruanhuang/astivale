@@ -482,7 +482,7 @@ int main() {
         if (nx < mnx) mnx = nx;
         if (nx > mxx) mxx = nx;
       }
-      if (mxx - mnx < 1.30f) return 114;  // town dominates
+      if (mxx - mnx < 1.80f) return 114;  // town dominates (8as: 1.88)
       if (mnx + mxx < -0.20f || mnx + mxx > 0.20f)
         return 115;  // pair centred, not pushed right
       std::printf("attract framing ok width=%.2f\n",

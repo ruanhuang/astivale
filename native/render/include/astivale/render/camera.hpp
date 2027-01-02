@@ -71,7 +71,15 @@ struct Camera {
   // still keeps the founding pair in frame (width
   // 1.54 -> ~1.7 NDC). Screenshot decides; revert this
   // one variable if the near corner/HUD collide.
-  static constexpr float kAttractDistance = 1200.0f;
+  // 1100 m (2027-01-02, slice 8as): seed screenshot at
+  // 1200 m / pitch 0.80 / backdrop 0.50 still read flat
+  // carpet with backdrop taking the top band (CI
+  // 53317159583, 8ar verdict); one distance step closer
+  // raises the founding pair's frame share (host width
+  // 1.73 -> 1.88 NDC, corners x -0.90..0.98 still in
+  // frame; 1050 m would crop x to 1.03). Screenshot
+  // decides; revert this one variable if HUD collides.
+  static constexpr float kAttractDistance = 1100.0f;
   // Founding pair centre (2027-01-02 screenshot audit):
   // district 0 sits at the origin and district 1 one plot
   // east (spiral (1,0)), so targeting the origin pushed

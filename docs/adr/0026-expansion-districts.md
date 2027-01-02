@@ -839,3 +839,29 @@ no intermediate APK to Nam.
   discernible at attract scale, city still reads as a
   flat carpet. Next visual lever is camera framing/share
   (one variable), not more palette/outline work.
+- Slice 8as attract distance (local 2027-01-02):
+  kAttractDistance 1200 -> 1100 m, one variable after
+  the 8ar verdict (flat carpet, backdrop top band).
+  Host framing width 1.73 -> 1.88 NDC, founding-pair
+  corners x -0.90..0.98 still in frame (1050 m would
+  crop to 1.03, rejected); framing lock raised to
+  width >= 1.80. Shared constant, so attract orbit,
+  fixed shot and player seed move together (no first-
+  gesture jump). Presentation only; sim/hash unchanged.
+  Screenshot verdict pending CI/emulator.
+- Slice 8at haptic feedback (local 2027-01-02):
+  palette/policy apply gives a light tap, rejection a
+  long press, objective completion a tap, via View
+  haptics (no VIBRATE permission, honours the system
+  touch-feedback setting, constants valid at minSdk
+  29). Shell only; compile verdict pending CI, feel
+  unverifiable on emulator/device until final.
+- Slice 8au screenshot verdict (CI 53318886372,
+  2027-01-02): 8ao-8aq compile/run on emulator (shell
+  pop=618, save ok, renderer ready, trees=27,
+  projected=299); seed shot HUD/policy readable, 48dp
+  palette rows visibly taller, city still flat carpet
+  with backdrop top band -- 8as distance 1100 m is
+  the next lever, already written locally. TalkBack
+  descriptions host-unverified (no screen reader on
+  emulator).

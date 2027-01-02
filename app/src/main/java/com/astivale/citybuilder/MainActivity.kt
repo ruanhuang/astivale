@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.widget.Button
 import android.widget.FrameLayout
@@ -161,6 +162,21 @@ class MainActivity : GameActivity() {
         if (isVi()) "Bị từ chối" else "REJECTED"
     private fun blockedPrefix() =
         if (isVi()) "Bị chặn" else "BLOCKED"
+    // Slice 8at: tactile apply/reject feedback so the
+    // result is felt, not only read in the HUD line.
+    // View haptics need no VIBRATE permission and honour
+    // the system touch-feedback setting; old constants
+    // (KEYBOARD_TAP/LONG_PRESS) stay valid at minSdk 29.
+    private fun feedbackHaptic(accepted: Boolean) {
+        try {
+            statsView?.performHapticFeedback(
+                if (accepted)
+                    HapticFeedbackConstants.KEYBOARD_TAP
+                else HapticFeedbackConstants.LONG_PRESS)
+        } catch (t: Throwable) {
+            Log.e(TAG, "haptic failed", t)
+        }
+    }
     private val statsTick = object : Runnable {
         override fun run() {
             // On-screen stats: the device gate evidence is Nam's
@@ -223,6 +239,7 @@ class MainActivity : GameActivity() {
                     Toast.makeText(this@MainActivity,
                         prefix + name + suffix,
                         Toast.LENGTH_LONG).show()
+                    feedbackHaptic(true)  // 8at
                     Log.i(TAG, "astivale objective toast " +
                         "id=$doneId grant=$grant")
                 }
@@ -581,6 +598,7 @@ class MainActivity : GameActivity() {
         }
         paletteFeedback = if (accepted) "${okPrefix()} ${paletteLabel()}"
             else "${rejectedPrefix()} ${paletteLabel()}"
+        feedbackHaptic(accepted)
         Log.i(TAG, "astivale palette apply tool=${e.tool} " +
             "district=$target amount=$amount accepted=$accepted")
     }
@@ -594,6 +612,7 @@ class MainActivity : GameActivity() {
         }
         paletteFeedback = if (accepted) "${okPrefix()} ${if (isVi()) "chính sách" else "policy"} tool=$tool amount=$amount"
             else "${rejectedPrefix()} ${if (isVi()) "chính sách" else "policy"} tool=$tool amount=$amount"
+        feedbackHaptic(accepted)
         Log.i(TAG, "astivale palette policy tool=$tool " +
             "amount=$amount accepted=$accepted")
     }
