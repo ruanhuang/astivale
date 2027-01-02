@@ -3107,6 +3107,147 @@ int main() {
         }
       }
       }
+      // Shell-start playable-loop probe (slice 6h):
+      // exact founding city the Android shell restores
+      // (pop 500, treasury 240778 after x5 prebuilt +
+      // roads, zoning above built in D0). Idle player,
+      // no commands for 24 months: does the founding
+      // buffer survive the auto-builder, does pop reach
+      // the D2 gate (1000) on its own, and is founding
+      // D2 + seeding it affordable when it does?
+      // Printed trajectory is the evidence [GT].
+      {
+        auto shell_start = []() {
+          sim::CohortTable cohorts;
+          cohorts.append_row(0);
+          cohorts.residents[0] = 400;
+          cohorts.append_row(1);
+          cohorts.residents[1] = 100;
+          sim::DistrictTable districts;
+          districts.append_row(0);
+          districts.homes[0] = 800;
+          districts.jobs[0] = 240;
+          districts.append_row(1);
+          districts.homes[1] = 200;
+          districts.jobs[1] = 60;
+          for (size_t i = 0; i < districts.size(); ++i) {
+            const int64_t cap = i == 0 ? 800 : 200;
+            districts.food_capacity[i] = cap;
+            districts.health_capacity[i] = cap;
+            districts.education_capacity[i] = cap;
+            districts.leisure_capacity[i] = cap;
+            districts.safety_capacity[i] = cap;
+            districts.transport_capacity[i] = cap;
+            districts.green_capacity[i] = cap;
+            districts.power_capacity[i] =
+                districts.homes[i] + districts.jobs[i];
+            districts.water_capacity[i] =
+                districts.power_capacity[i];
+          }
+          sim::ZoningTable zoning;
+          zoning.rows.push_back({0, {1200, 400, 7000}});
+          zoning.rows.push_back({1, {200, 60, 1400}});
+          sim::PlacementGrid grid(2);
+          sim::RoadGrid roads(2);
+          roads.add_segment(grid, 0, 4, 32, 59, 32);
+          roads.add_segment(grid, 0, 32, 4, 32, 59);
+          return sim::Sim::restore(
+              42, 0, cohorts, districts,
+              sim::kFoundingTreasury - 259000 - 222, 100,
+              1000, sim::ConstructionQueue{}, zoning, grid,
+              {}, roads);
+        };
+        auto idle = shell_start();
+        assert(idle.population() == 500);
+        assert(idle.treasury() == 240778);
+        int64_t gate_month = -1;
+        for (int month = 1; month <= 24; ++month) {
+          for (int i = 0; i < 3600; ++i) idle.tick();
+          const auto quote = sim::expansion_quote(
+              2, idle.population(), idle.treasury());
+          if (gate_month < 0 && quote.eligible &&
+              quote.affordable)
+            gate_month = month;
+          std::printf(
+              "shell-start idle m%d pop=%lld treasury=%lld "
+              "net=%lld queued=%lld eligible=%d "
+              "affordable=%d\n",
+              month,
+              static_cast<long long>(idle.population()),
+              static_cast<long long>(idle.treasury()),
+              static_cast<long long>(
+                  idle.last_budget().net),
+              static_cast<long long>(idle.queued_units()),
+              quote.eligible ? 1 : 0,
+              quote.affordable ? 1 : 0);
+          // Founding buffer must never be auto-spent
+          // into debt by zoning alone.
+          assert(idle.treasury() >= 0);
+          assert(!idle.last_budget().deficit);
+        }
+        std::printf("shell-start gate_month=%lld\n",
+                    static_cast<long long>(gate_month));
+        // Judgement locks [GT]: idle founding town is
+        // solvent from month 1 (net > 0, buffer grows,
+        // never auto-spent into debt) and reaches the
+        // D2 gate unaided at month 4 -- but idle pop
+        // asymptotes below the D3 gate (1678 at month
+        // 24), so expansion past D2 requires player
+        // building, not waiting.
+        assert(gate_month == 4);
+        assert(idle.population() > 1600 &&
+               idle.population() < 2000);
+        assert(idle.treasury() > 1000000);
+        // Active leg from the same start: at the gate,
+        // founding D2 (50000) plus the full seed bundle
+        // (111500 at x5) must be affordable from the
+        // month-4 treasury with buffer to spare, and
+        // every bundle piece must queue (no partial
+        // build silently short-changing the seed).
+        auto active = shell_start();
+        for (int i = 0; i < 4 * 3600; ++i) active.tick();
+        assert(active.population() >= 1000);
+        const int64_t gate_treasury = active.treasury();
+        assert(gate_treasury >= 50000 + 111500);
+        const int64_t t0 =
+            static_cast<int64_t>(active.tick_count()) + 1;
+        active.enqueue({t0, sim::CommandType::kFoundDistrict,
+                        0, 2});
+        active.tick();
+        assert(active.districts().size() == 3);
+        assert(active.last_expansion().reason == 0);
+        const int64_t t1 =
+            static_cast<int64_t>(active.tick_count()) + 1;
+        active.enqueue({t1, sim::CommandType::kBuildHomes,
+                        500, 2});
+        active.enqueue({t1, sim::CommandType::kAddJobs,
+                        300, 2});
+        active.enqueue({t1,
+                        sim::CommandType::kAddFoodCapacity,
+                        500, 2});
+        active.enqueue({t1,
+                        sim::CommandType::kAddHealthCapacity,
+                        500, 2});
+        active.enqueue(
+            {t1, sim::CommandType::kAddEducationCapacity,
+             500, 2});
+        active.enqueue({t1,
+                        sim::CommandType::kAddPowerCapacity,
+                        500, 2});
+        active.enqueue({t1,
+                        sim::CommandType::kAddWaterCapacity,
+                        500, 2});
+        active.tick();
+        std::printf(
+            "shell-start active gate_treasury=%lld "
+            "after=%lld queued=%lld\n",
+            static_cast<long long>(gate_treasury),
+            static_cast<long long>(active.treasury()),
+            static_cast<long long>(active.queued_units()));
+        assert(active.treasury() ==
+               gate_treasury - 50000 - 111500);
+        assert(active.treasury() > 200000);
+      }
       // Grant wiring (slice 5b): twin cities past 1k pop,
       // one with paid mark preset. After one month the
       // unpaid twin is exactly the 25k grant richer and

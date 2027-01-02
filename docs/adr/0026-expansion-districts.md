@@ -258,3 +258,41 @@ no intermediate APK to Nam.
   125000 at pop 5000; unchanged), smoke treasury
   expectations. Snapshot format unchanged
   (costs are rules, not saved state).
+
+- Slice 6g (x5 re-probe, 2027-01-02, host test): with
+  construction costs x5 the seeded city reaches month
+  12 at pop 1573, treasury 803628 (x1 was 892828; the
+  89200 delta is exactly the x5 seed-bundle extra),
+  month 18 pop 2026 treasury 1160223 after the second
+  build round, D3 founding still succeeds at 100000,
+  month 30 pop 2792 net 121260/month balance 2387931.
+  Pacing unchanged (build-driven, not money-driven);
+  the founding-treasury buffer, not monthly surplus,
+  is what keeps money soft. No further tune until the
+  playable loop is judged as a whole [GT]; grants
+  reviewed in 6f stay unchanged.
+
+- Slice 6h (shell-start playable-loop probe,
+  2027-01-02, host test): exact founding city the
+  shell restores (pop 500, treasury 240778 after x5
+  prebuilt + roads, D0 zoning above built), idle
+  player, no commands. The founding town is solvent
+  from month 1 (net 31276 rising to 41998 by month
+  24; the auto-builder never spends the buffer into
+  debt, treasury 272054 at month 1) and reaches the
+  D2 gate unaided at month 4 (pop 1011, treasury
+  395540 incl. the 25000 pop-1000 grant). Idle pop
+  then asymptotes (1678 at month 24, treasury
+  1181489), below the D3 gate: past D2, expansion
+  requires player building, not waiting -- the same
+  build-driven pacing as slice 6c, now proven from
+  the real start. Active leg: at month 4, founding
+  D2 (50000) + full seed bundle (111500) leaves
+  234040, every piece queues. Judgement [GT]: the
+  first expansion decision arrives at month 4 with
+  money to spare; no founding-buffer tune -- the
+  soft-money design is consistent from start to
+  seeded city, and the binding constraint is
+  population/building throughout. Open playable-loop
+  question moves to HUD guidance for months 1-4
+  (what the player should do before the gate).

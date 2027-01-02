@@ -59,10 +59,12 @@ empty-district seed hint queued-aware, seeded D2 gains
 480 residents in six months host-verified, seed-bundle
 tool with queued-aware hint, growth-guidance HUD hint;
 attract camera centred on the founding pair; slices
-6e-6f treasury/balance probes host-verified: money is
-non-binding after founding, construction costs are
-the tune knob, upkeep raises would sink the founding
-town),
+6e-6h treasury/balance/shell-start probes
+CI-verified: money is non-binding from the founding
+buffer onward, construction costs x5 are the tune
+knob, upkeep raises would sink the founding town,
+idle start reaches the D2 gate at month 4 but
+asymptotes below D3 so expansion stays build-driven),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with
