@@ -68,7 +68,7 @@ idle start reaches the D2 gate at month 4 but
 asymptotes below D3 so expansion stays build-driven;
 objective 1 lands at the month-4 D2 gate, objective 2
 needs services + more building as utility dilutes),
-slices 7k-8l objective-4/5/6/7 sizing + levy cap/twins + player-building prominence host-verified:
+slices 7k-8p objective-4/5/6/7 sizing + levy cap/twins + player-building prominence + HUD compact counts (k/M/B, founding exact) host-verified:
 per-need pacing (homes/jobs pop/16, services pop/6)
 clears 50000 pop at utility 924, 100000 at 930,
 500000 at cycle 21 and 1000000 at cycle 24 (utility

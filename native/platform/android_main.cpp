@@ -24,6 +24,7 @@
 #include "astivale/sim/expansion.hpp"
 #include "astivale/sim/game_clock.hpp"
 #include "astivale/sim/geography.hpp"
+#include "astivale/sim/hud.hpp"
 #include "astivale/sim/objectives.hpp"
 #include "astivale/sim/player_tools.hpp"
 #include "astivale/sim/sim.hpp"
@@ -151,37 +152,24 @@ void publish_district_info(const astivale::sim::Sim& sim) {
     g_placement_snapshot = sim.placement();
   }
   std::vector<std::string> lines;
-  char buf[256];
   for (const auto& d : astivale::sim::district_summaries(
            sim.cohorts(), sim.districts(),
            astivale::sim::deficit_austerity_milli(sim.treasury()),
            &sim.construction_queue())) {
     const auto road =
         astivale::sim::road_reading(sim.roads(), d.district);
-    std::snprintf(
-        buf, sizeof(buf),
-        // HUD compact: short labels, same fields/order
-        // (smoke greps only the D<n> prefix + hint).
-        "D%d pop=%lld homes=%lld jobs=%lld emp=%lld "
-        "unemp=%lld util=%lld tier=%lld "
-        "queued=%lld cells=%lld/%lld roads=%lld/%lld "
-        "access=%lld edge=%lld",
-        d.district, static_cast<long long>(d.residents),
-        static_cast<long long>(d.homes),
-        static_cast<long long>(d.jobs),
-        static_cast<long long>(d.employed),
-        static_cast<long long>(d.unemployed),
-        static_cast<long long>(d.utility_milli),
-        static_cast<long long>(d.effective_tiers.worst()),
-        static_cast<long long>(d.queued_units),
-        static_cast<long long>(
-            sim.placement().occupied_count(d.district)),
-        static_cast<long long>(
-            sim.placement().reserved_count(d.district)),
-        static_cast<long long>(road.cells),
-        static_cast<long long>(road.components),
-        static_cast<long long>(road.access_milli),
-        static_cast<long long>(road.edge_bonus_milli));
+    // HUD compact (8m): pure formatter, large counts
+    // k/M/B, founding values exact; smoke greps only
+    // the D<n> prefix + hint suffix.
+    const std::string hud_line =
+        astivale::sim::district_hud_line(
+            d.district, d.residents, d.homes, d.jobs,
+            d.employed, d.unemployed, d.utility_milli,
+            d.effective_tiers.worst(), d.queued_units,
+            sim.placement().occupied_count(d.district),
+            sim.placement().reserved_count(d.district),
+            road.cells, road.components, road.access_milli,
+            road.edge_bonus_milli);
     const int64_t service_capacity =
         d.services.food_capacity + d.services.health_capacity +
         d.services.education_capacity +
@@ -201,7 +189,7 @@ void publish_district_info(const astivale::sim::Sim& sim) {
         queued_services += left;
     }
     const std::string line =
-        std::string(buf) +
+        hud_line +
         astivale::sim::district_seed_hint(
             d.residents, d.homes, d.jobs, service_capacity,
             queued_homes, queued_jobs, queued_services);
@@ -255,25 +243,15 @@ void publish_district_info(const astivale::sim::Sim& sim) {
   const int64_t utility = residents > 0 ? weighted / residents : 0;
   const auto prog = astivale::sim::evaluate_objectives(
       sim.population(), sim.treasury(), utility);
-  char obuf[160];
-  if (prog.next_id == 0)
-    std::snprintf(obuf, sizeof(obuf),
-                  "objective: all %lld complete",
-                  static_cast<long long>(prog.completed));
-  else
-    std::snprintf(obuf, sizeof(obuf),
-                  "objective %d (%lld%%): +%lld pop "
-                  "+%lld treasury +%lld utility",
-                  prog.next_id,
-                  static_cast<long long>(
-                      prog.next_progress_permille / 10),
-                  static_cast<long long>(prog.next_population_gap),
-                  static_cast<long long>(prog.next_treasury_gap),
-                  static_cast<long long>(prog.next_utility_gap));
+  const std::string obuf = astivale::sim::objective_hud_line(
+      prog.next_id, prog.completed,
+      prog.next_progress_permille / 10,
+      prog.next_population_gap, prog.next_treasury_gap,
+      prog.next_utility_gap);
   // Slice 6m: services-dilution hint on the objective
   // line (utility below objective 3's floor).
   const std::string objective_line =
-      std::string(obuf) +
+      obuf +
       astivale::sim::utility_dilution_hint_named(
           sim.population(), utility,
           residents > 0

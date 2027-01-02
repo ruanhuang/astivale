@@ -56,14 +56,14 @@ vec3 palette(uint seed) {
         // push backdrop near-monochrome and darker; the
         // height/roof lightening below also skips backdrop
         // seeds or it washes this treatment back out.
-        col = mix(col, vec3(lum) * vec3(0.92, 0.98, 1.08), 0.85);
+        col = mix(col, vec3(lum) * vec3(0.88, 0.94, 1.06), 0.92);  // 8q: seed shot CI 53305099467 still flat carpet
         col *= 0.62;
     } else {
         // Player buildings (slice 8j): saturation push so
         // owned facades pop against the desaturated
         // backdrop carpet in founding screenshots.
         float lum = dot(col, vec3(0.299, 0.587, 0.114));
-        col = clamp(mix(vec3(lum), col, 1.25), 0.0, 1.0);
+        col = clamp(mix(vec3(lum), col, 1.4), 0.0, 1.0);  // 8q
     }
     return col;
 }

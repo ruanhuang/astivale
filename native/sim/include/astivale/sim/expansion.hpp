@@ -10,6 +10,8 @@
 #include <cstdio>
 #include <string>
 
+#include "astivale/sim/hud.hpp"
+
 namespace astivale::sim {
 
 // Hard cap: bench/snapshot sizing assumes <= 64 districts.
@@ -78,15 +80,18 @@ inline std::string expansion_line(int64_t district_count,
             : q.eligible ? "save-for-founding"
             : q.affordable ? "grow-build-homes+jobs"
                            : "grow-and-save";
+    // Slice 8p: compact counts (cost 50k); pop gates
+    // under 10000 stay exact for smoke greps.
     std::snprintf(
         buf, sizeof(buf),
-        "expansion: next D%lld need pop %lld (have %lld) "
-        "cost %lld eligible=%d affordable=%d hint=%s",
+        "expansion: next D%lld need pop %s (have %s) "
+        "cost %s eligible=%d affordable=%d hint=%s",
         static_cast<long long>(q.next_district),
-        static_cast<long long>(q.population_needed),
-        static_cast<long long>(population < 0 ? 0 : population),
-        static_cast<long long>(q.cost), q.eligible ? 1 : 0,
-        q.affordable ? 1 : 0, hint);
+        format_compact(q.population_needed).c_str(),
+        format_compact(population < 0 ? 0 : population)
+            .c_str(),
+        format_compact(q.cost).c_str(),
+        q.eligible ? 1 : 0, q.affordable ? 1 : 0, hint);
   }
   return buf;
 }

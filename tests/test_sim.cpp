@@ -23,6 +23,7 @@
 #include "astivale/sim/game_clock.hpp"
 #include "astivale/sim/construction.hpp"
 #include "astivale/sim/geography.hpp"
+#include "astivale/sim/hud.hpp"
 #include "astivale/sim/land_value.hpp"
 #include "astivale/sim/expansion.hpp"
 #include "astivale/sim/objectives.hpp"
@@ -2898,21 +2899,21 @@ int main() {
       // (slice 6c: waiting asymptotes below the gate).
       assert(sim::expansion_line(2, 999, 500000) ==
              "expansion: next D2 need pop 1000 (have 999) "
-             "cost 50000 eligible=0 affordable=1 "
+             "cost 50k eligible=0 affordable=1 "
              "hint=grow-build-homes+jobs");
       assert(sim::expansion_line(2, 1000, 49999) ==
              "expansion: next D2 need pop 1000 (have 1000) "
-             "cost 50000 eligible=1 affordable=0 "
+             "cost 50k eligible=1 affordable=0 "
              "hint=save-for-founding");
       assert(sim::expansion_line(2, 1000, 50000) ==
              "expansion: next D2 need pop 1000 (have 1000) "
-             "cost 50000 eligible=1 affordable=1 "
+             "cost 50k eligible=1 affordable=1 "
              "hint=found-now");
       assert(sim::expansion_line(64, 100000, 999999) ==
              "expansion: district cap 64 reached");
       assert(sim::expansion_line(-3, -100, -1) ==
              "expansion: next D2 need pop 1000 (have 0) "
-             "cost 50000 eligible=0 affordable=0 "
+             "cost 50k eligible=0 affordable=0 "
              "hint=grow-and-save");
       // Empty-district seeding hint (slice 5): missing
       // pieces named, inhabited district silent.
@@ -7842,6 +7843,46 @@ int main() {
         sim::ZoningTable{}, grid, {}, good);
     assert(r2.roads().total_cells() == 3);
     std::printf("roads sim wiring ok\n");
+  }
+  {
+    // Slices 8m-8o HUD density: exact under 10000,
+    // k/M/B above, half-up, promotion, negatives.
+    using sim::format_compact;
+    assert(format_compact(0) == "0");
+    assert(format_compact(618) == "618");
+    assert(format_compact(9999) == "9999");
+    assert(format_compact(10000) == "10k");
+    assert(format_compact(12345) == "12.35k");
+    assert(format_compact(12344) == "12.34k");
+    assert(format_compact(100000) == "100k");
+    assert(format_compact(1081053) == "1.08M");
+    assert(format_compact(999999) == "1M");
+    assert(format_compact(190300000) == "190.3M");
+    assert(format_compact(-2500000) == "-2.5M");
+    assert(format_compact(-618) == "-618");
+    assert(format_compact(12345678901LL) == "12.35B");
+    // Founding district line unchanged in fields/order;
+    // megacity line stays phone-width.
+    const std::string founding = sim::district_hud_line(
+        0, 618, 1000, 300, 300, 42, 944, 2, 94, 10, 12,
+        30, 1, 900, 50);
+    assert(founding ==
+           "D0 pop=618 homes=1000 jobs=300 emp=300 "
+           "unemp=42 util=944 tier=2 queued=94 "
+           "cells=10/12 roads=30 access=900 edge=50");
+    const std::string mega = sim::district_hud_line(
+        3, 1081053, 1400000, 900000, 700000, 12345, 914,
+        3, 54321, 4096, 4096, 20000, 1, 1000, 100);
+    assert(mega.find("pop=1.08M") != std::string::npos);
+    assert(mega.size() < 130);
+    assert(sim::objective_hud_line(0, 7, 100, 0, 0, 0) ==
+           "objective: all 7 complete");
+    assert(sim::objective_hud_line(7, 6, 58, 419000,
+                                   0, 56) ==
+           "objective 7 (58%): +419k pop +0 treasury "
+           "+56 utility");
+    std::printf("hud density ok mega_len=%zu\n",
+                mega.size());
   }
   std::printf("ALL TESTS PASSED\n");
   return 0;
