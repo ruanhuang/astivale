@@ -68,6 +68,11 @@ idle start reaches the D2 gate at month 4 but
 asymptotes below D3 so expansion stays build-driven;
 objective 1 lands at the month-4 D2 gate, objective 2
 needs services + more building as utility dilutes),
+slices 7k-7o objective-4/5 sizing host-verified locally:
+per-need pacing (homes/jobs pop/16, services pop/6)
+clears 50000 pop at utility 924 and 100000 at 930,
+holding ~931 to 272952 pop, where uniform rounds decay
+under 600; pace-growth HUD hint surfaces the lesson
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with

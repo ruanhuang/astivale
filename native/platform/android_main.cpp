@@ -214,6 +214,7 @@ void publish_district_info(const astivale::sim::Sim& sim) {
   // utility across districts.
   int64_t weighted = 0, residents = 0;
   int64_t need_weighted[7] = {};
+  int64_t housing_weighted = 0;  // slice 7m pacing hint
   // Slice 7d: worst inhabited district coverage, not
   // resident-weighted -- a short district (D2 power
   // 344 in the 7b probe) is masked by the citywide
@@ -236,6 +237,7 @@ void publish_district_info(const astivale::sim::Sim& sim) {
                            d.needs.environment};
     for (int k = 0; k < 7; ++k)
       need_weighted[k] += nd[k] * d.residents;
+    housing_weighted += d.needs.housing * d.residents;
     if (d.residents > 0) {
       if (d.power_milli < power_worst)
         power_worst = d.power_milli;
@@ -279,7 +281,9 @@ void publish_district_info(const astivale::sim::Sim& sim) {
                     need_weighted[5] / residents,
                     need_weighted[6] / residents}
               : std::array<int64_t, 7>{},
-          power_worst, water_worst, condition_worst);
+          power_worst, water_worst, condition_worst,
+          residents > 0 ? housing_weighted / residents
+                        : 0);
   // Slice 3: announce each newly completed objective once
   // (log evidence + toast queue for Kotlin). Log the
   // objective line itself only when it changes.

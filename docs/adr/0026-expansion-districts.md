@@ -557,3 +557,34 @@ no intermediate APK to Nam.
   pop/12 under-provisions at scale. Next: larger
   round fraction (pop/8?) or per-need sizing probe;
   HUD backdrop variable.
+- Slices 7k-7l (objective-4 round sizing, 2027-01-02,
+  local): 7k uniform pop/8 rounds grow far faster
+  (344668 by cycle 11) but utility still slips under
+  600 at cycle 5 (49427/599), asymptote ~579 -- bigger
+  uniform rounds feed growth that dilutes delivered
+  coverage; treasury never binds. 7l per-need sizing
+  (homes/jobs paced pop/16, power/water/services
+  oversized pop/6, D1 half) holds utility 819->928
+  while pop grows 8494->83271; objective 4 (50000 +
+  utility 600) clears at cycle 9 (55940/924). Needs
+  at cycle 11 saturate ~960-985 except housing ~800
+  (occupancy) and environment ~850. The utility leg
+  is a pacing/sizing lesson for the player (hint
+  surface next), not a formula ceiling. No tune [GT].
+- Slices 7m-7n (pacing hint + objective-5 scale,
+  2027-01-02, local): 7m dilution hint appends
+  hint=pace-growth when housing >=700 beside weak
+  named services (<400) -- the 7k/7l lesson surfaced
+  to the player; shell passes resident-weighted
+  housing. 7n paced policy extended six cycles:
+  objective 5 (100000 + utility 650) clears at cycle
+  12 (101518/930), utility saturates ~931 to pop
+  272952 at cycle 17. Per-need sizing scales past
+  100k; housing/environment bind, not services.
+- Slice 7o (housing headroom, 2027-01-02, local):
+  homes/jobs pop/12 with services pop/6 raises
+  housing need to 857 and pop to 163523 by cycle 11,
+  but utility 867 < paced 928 -- service dilution
+  from faster growth costs more than housing gains.
+  Paced pop/16 + pop/6 stands as the reference
+  policy; the ~931 ceiling is not a housing cap.

@@ -2618,6 +2618,33 @@ int main() {
                  1000, 1000, 568) ==
              " hint=build-services:green+transport+leisure"
              " hint=maintain-services");
+      // Slice 7m: pacing hint. Strong housing (>=700)
+      // beside weak named services appends pace-growth
+      // (7k/7l: growth outpacing services decays
+      // utility however large the rounds); weak
+      // housing, no weak service, or default silent.
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {380, 680, 710, 90, 95, 85, 80},
+                 1000, 1000, 1000, 800) ==
+             " hint=build-services:green+transport+leisure"
+             " hint=pace-growth");
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {380, 680, 710, 90, 95, 85, 80},
+                 1000, 1000, 1000, 699) ==
+             " hint=build-services:green+transport+leisure");
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {500, 500, 500, 500, 500, 500, 500},
+                 1000, 1000, 1000, 900) ==
+             " hint=build-services");
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {380, 680, 710, 90, 95, 85, 80},
+                 1000, 1000, 568, 800) ==
+             " hint=build-services:green+transport+leisure"
+             " hint=maintain-services hint=pace-growth");
       assert(sim::utility_dilution_hint_named(
                  6322, 650, {0, 0, 0, 0, 0, 0, 0},
                  1000, 1000, 0)
@@ -4029,6 +4056,9 @@ int main() {
               // +250 in D1). Does pop reach 10000 with
               // utility >= 600 sustained?
               auto scaled = kept;  // slice 7i twin
+              auto scaled8 = kept;  // slice 7k twin
+              auto paced = kept;  // slice 7l twin
+              auto housed = kept;  // slice 7o twin
               for (int cycle = 0; cycle < 6; ++cycle) {
                 const int64_t ct = static_cast<int64_t>(
                                        kept.tick_count()) +
@@ -4213,6 +4243,494 @@ int main() {
                   assert(sr == kObj4Pop[cycle - 6]);
                   assert(sw / sr == kObj4Util[cycle - 6]);
                 }
+              }
+              // Slice 7k probe: larger round fraction.
+              // pop/12 under-provisions at objective-4
+              // scale (7j utility 576 at 51819). Twin
+              // with pop/8 rounds (pop/16 in D1), same
+              // 12 maintenance+growth cycles: does
+              // utility hold >=600 past 50000 pop, and
+              // what does the bigger round cost the
+              // treasury?
+              for (int cycle = 0; cycle < 12; ++cycle) {
+                const int64_t pop_now = scaled8.population();
+                const int64_t ct = static_cast<int64_t>(
+                                       scaled8.tick_count()) +
+                                   1;
+                for (int32_t d : {0, 1, 2})
+                  for (const auto& c :
+                       sim::maintain_service_commands(
+                           d, 100000, ct))
+                    scaled8.enqueue(c);
+                for (int32_t d : {0, 1, 2}) {
+                  const int64_t amt =
+                      d == 1 ? pop_now / 16 : pop_now / 8;
+                  scaled8.enqueue({ct, sim::CommandType::
+                                           kBuildHomes,
+                                   amt, d});
+                  scaled8.enqueue({ct, sim::CommandType::
+                                           kAddJobs,
+                                   amt, d});
+                  scaled8.enqueue({ct, sim::CommandType::
+                                           kAddPowerCapacity,
+                                   amt, d});
+                  scaled8.enqueue({ct, sim::CommandType::
+                                           kAddWaterCapacity,
+                                   amt, d});
+                  for (auto type :
+                       {sim::CommandType::
+                            kAddFoodCapacity,
+                        sim::CommandType::
+                            kAddHealthCapacity,
+                        sim::CommandType::
+                            kAddEducationCapacity,
+                        sim::CommandType::
+                            kAddLeisureCapacity,
+                        sim::CommandType::
+                            kAddSafetyCapacity,
+                        sim::CommandType::
+                            kAddTransportCapacity,
+                        sim::CommandType::
+                            kAddGreenCapacity})
+                    scaled8.enqueue({ct, type, amt, d});
+                }
+                scaled8.tick();
+                for (int i = 0; i < 6 * 3600 - 1; ++i)
+                  scaled8.tick();
+                const auto esums = sim::district_summaries(
+                    scaled8.cohorts(), scaled8.districts(),
+                    sim::deficit_austerity_milli(
+                        scaled8.treasury()),
+                    &scaled8.construction_queue());
+                int64_t ew = 0, er = 0;
+                for (const auto& d : esums) {
+                  ew += d.utility_milli * d.residents;
+                  er += d.residents;
+                }
+                std::printf(
+                    "seed-obj4-scaled8 cycle=%d pop=%lld "
+                    "city_util=%lld treasury=%lld\n",
+                    cycle, (long long)er,
+                    (long long)(er > 0 ? ew / er : 0),
+                    (long long)scaled8.treasury());
+                assert(er > 0);
+                // Exact (slice 7k): pop/8 rounds grow
+                // far faster (344668 by cycle 11) but
+                // utility still slips under 600 at
+                // cycle 5 (49427 / 599) and asymptotes
+                // ~579 -- bigger uniform rounds feed
+                // growth that dilutes delivered
+                // coverage; round size alone cannot
+                // hold the objective-4 utility leg.
+                // Treasury is never the constraint
+                // (386M by cycle 11). Next: per-need
+                // sizing (pace homes/jobs, oversize
+                // services/utilities).
+                static const int64_t kScaled8Pop[12] = {
+                    9377, 13160, 18431, 25666, 35659,
+                    49427, 68393, 94592, 130730, 180624,
+                    249518, 344668};
+                static const int64_t kScaled8Util[12] = {
+                    706, 667, 639, 621, 608, 599,
+                    592, 587, 584, 582, 580, 579};
+                assert(er == kScaled8Pop[cycle]);
+                assert(ew / er == kScaled8Util[cycle]);
+              }
+              // Slice 7l probe: per-need sizing. Uniform
+              // rounds (7i pop/12, 7k pop/8) both decay
+              // under 600 because homes feed growth that
+              // dilutes coverage. Pace homes/jobs at
+              // pop/16 (pop/32 in D1) and oversize
+              // power/water/services at pop/6 (pop/12
+              // in D1): does utility hold >=600 past
+              // objective-4 pop 50000?
+              for (int cycle = 0; cycle < 12; ++cycle) {
+                const int64_t pop_now = paced.population();
+                const int64_t ct = static_cast<int64_t>(
+                                       paced.tick_count()) +
+                                   1;
+                for (int32_t d : {0, 1, 2})
+                  for (const auto& c :
+                       sim::maintain_service_commands(
+                           d, 100000, ct))
+                    paced.enqueue(c);
+                for (int32_t d : {0, 1, 2}) {
+                  const int64_t grow =
+                      d == 1 ? pop_now / 32 : pop_now / 16;
+                  const int64_t serve =
+                      d == 1 ? pop_now / 12 : pop_now / 6;
+                  paced.enqueue({ct, sim::CommandType::
+                                         kBuildHomes,
+                                 grow, d});
+                  paced.enqueue({ct, sim::CommandType::
+                                         kAddJobs,
+                                 grow, d});
+                  paced.enqueue({ct, sim::CommandType::
+                                         kAddPowerCapacity,
+                                 serve, d});
+                  paced.enqueue({ct, sim::CommandType::
+                                         kAddWaterCapacity,
+                                 serve, d});
+                  for (auto type :
+                       {sim::CommandType::
+                            kAddFoodCapacity,
+                        sim::CommandType::
+                            kAddHealthCapacity,
+                        sim::CommandType::
+                            kAddEducationCapacity,
+                        sim::CommandType::
+                            kAddLeisureCapacity,
+                        sim::CommandType::
+                            kAddSafetyCapacity,
+                        sim::CommandType::
+                            kAddTransportCapacity,
+                        sim::CommandType::
+                            kAddGreenCapacity})
+                    paced.enqueue({ct, type, serve, d});
+                }
+                paced.tick();
+                for (int i = 0; i < 6 * 3600 - 1; ++i)
+                  paced.tick();
+                const auto psums = sim::district_summaries(
+                    paced.cohorts(), paced.districts(),
+                    sim::deficit_austerity_milli(
+                        paced.treasury()),
+                    &paced.construction_queue());
+                int64_t pw = 0, pr = 0;
+                for (const auto& d : psums) {
+                  pw += d.utility_milli * d.residents;
+                  pr += d.residents;
+                }
+                std::printf(
+                    "seed-obj4-paced cycle=%d pop=%lld "
+                    "city_util=%lld treasury=%lld\n",
+                    cycle, (long long)pr,
+                    (long long)(pr > 0 ? pw / pr : 0),
+                    (long long)paced.treasury());
+                assert(pr > 0);
+                // Exact (slice 7l): per-need sizing
+                // holds utility far above the floor --
+                // objective 4 (50000 pop + utility
+                // 600) clears at cycle 9 (55940 / 924)
+                // and utility keeps rising to 928 at
+                // pop 83271, vs uniform pop/8 decaying
+                // to 579 (7k). Services oversized at
+                // pop/6 saturate needs ~960-985;
+                // housing (~800, occupancy) and
+                // environment (~850) are the weakest
+                // delivered needs at cycle 11. The
+                // vertical-slice utility leg is a
+                // pacing/sizing lesson, not a formula
+                // ceiling.
+                static const int64_t kPacedPop[12] = {
+                    8494, 10641, 13265, 16456, 20310,
+                    24968, 30623, 37481, 45811, 55940,
+                    68261, 83271};
+                static const int64_t kPacedUtil[12] = {
+                    819, 866, 885, 892, 899, 905,
+                    911, 916, 921, 924, 927, 928};
+                assert(pr == kPacedPop[cycle]);
+                assert(pw / pr == kPacedUtil[cycle]);
+                if (cycle == 9)
+                  assert(sim::evaluate_objectives(
+                             pr, paced.treasury(),
+                             pw / pr)
+                             .completed >= 4);
+                if (cycle == 11)
+                  for (const auto& d : psums)
+                    std::printf(
+                        "seed-obj4-paced d%d res=%lld "
+                        "util=%lld needs h=%lld f=%lld "
+                        "he=%lld ed=%lld le=%lld sa=%lld "
+                        "tr=%lld en=%lld power=%lld "
+                        "water=%lld shortage=%lld\n",
+                        d.district,
+                        (long long)d.residents,
+                        (long long)d.utility_milli,
+                        (long long)d.needs.housing,
+                        (long long)d.needs.food,
+                        (long long)d.needs.health,
+                        (long long)d.needs.education,
+                        (long long)d.needs.leisure,
+                        (long long)d.needs.safety,
+                        (long long)d.needs.transport,
+                        (long long)d.needs.environment,
+                        (long long)d.power_milli,
+                        (long long)d.water_milli,
+                        (long long)
+                            d.goods_shortage_milli);
+              }
+              // Slice 7n probe: objective-5 extension.
+              // Continue the paced policy six more
+              // cycles from cycle 11 (83271 / 928):
+              // objective 5 is 100000 pop at utility
+              // >=650 -- does per-need sizing hold
+              // utility as the city crosses 100k, the
+              // first scale where the master plan's
+              // chunk/sector hierarchy matters?
+              for (int cycle = 12; cycle < 18; ++cycle) {
+                const int64_t pop_now = paced.population();
+                const int64_t ct = static_cast<int64_t>(
+                                       paced.tick_count()) +
+                                   1;
+                for (int32_t d : {0, 1, 2})
+                  for (const auto& c :
+                       sim::maintain_service_commands(
+                           d, 100000, ct))
+                    paced.enqueue(c);
+                for (int32_t d : {0, 1, 2}) {
+                  const int64_t grow =
+                      d == 1 ? pop_now / 32 : pop_now / 16;
+                  const int64_t serve =
+                      d == 1 ? pop_now / 12 : pop_now / 6;
+                  paced.enqueue({ct, sim::CommandType::
+                                         kBuildHomes,
+                                 grow, d});
+                  paced.enqueue({ct, sim::CommandType::
+                                         kAddJobs,
+                                 grow, d});
+                  paced.enqueue({ct, sim::CommandType::
+                                         kAddPowerCapacity,
+                                 serve, d});
+                  paced.enqueue({ct, sim::CommandType::
+                                         kAddWaterCapacity,
+                                 serve, d});
+                  for (auto type :
+                       {sim::CommandType::
+                            kAddFoodCapacity,
+                        sim::CommandType::
+                            kAddHealthCapacity,
+                        sim::CommandType::
+                            kAddEducationCapacity,
+                        sim::CommandType::
+                            kAddLeisureCapacity,
+                        sim::CommandType::
+                            kAddSafetyCapacity,
+                        sim::CommandType::
+                            kAddTransportCapacity,
+                        sim::CommandType::
+                            kAddGreenCapacity})
+                    paced.enqueue({ct, type, serve, d});
+                }
+                paced.tick();
+                for (int i = 0; i < 6 * 3600 - 1; ++i)
+                  paced.tick();
+                const auto qsums = sim::district_summaries(
+                    paced.cohorts(), paced.districts(),
+                    sim::deficit_austerity_milli(
+                        paced.treasury()),
+                    &paced.construction_queue());
+                int64_t qw = 0, qr = 0;
+                for (const auto& d : qsums) {
+                  qw += d.utility_milli * d.residents;
+                  qr += d.residents;
+                }
+                std::printf(
+                    "seed-obj5-paced cycle=%d pop=%lld "
+                    "city_util=%lld treasury=%lld\n",
+                    cycle, (long long)qr,
+                    (long long)(qr > 0 ? qw / qr : 0),
+                    (long long)paced.treasury());
+                assert(qr > 0);
+                // Exact (slice 7n): objective 5
+                // (100000 pop + utility 650) clears at
+                // cycle 12 (101518 / 930); utility
+                // saturates ~931 while pop grows to
+                // 272952 by cycle 17 -- per-need sizing
+                // scales past 100k with no utility
+                // decay; housing/environment remain
+                // the binding needs, not services.
+                static const int64_t kObj5Pop[6] = {
+                    101518, 123755, 150837, 183814,
+                    223991, 272952};
+                static const int64_t kObj5Util[6] = {
+                    930, 930, 931, 931, 931, 931};
+                assert(qr == kObj5Pop[cycle - 12]);
+                assert(qw / qr == kObj5Util[cycle - 12]);
+                if (cycle == 12)
+                  assert(sim::evaluate_objectives(
+                             qr, paced.treasury(),
+                             qw / qr)
+                             .completed >= 5);
+              }
+              // Slice 7p probe: objective-6/7 paced
+              // extension. Continue the paced policy
+              // seven more cycles from cycle 17
+              // (272952 / 931): objective 6 is 500000
+              // pop at utility >=650, objective 7 is
+              // 1000000 at >=700. Does per-need sizing
+              // hold utility to metropolis/megacity
+              // scale in only 3 districts, and which
+              // need binds at the top?
+              for (int cycle = 18; cycle < 25; ++cycle) {
+                const int64_t pop_now = paced.population();
+                const int64_t ct = static_cast<int64_t>(
+                                       paced.tick_count()) +
+                                   1;
+                for (int32_t d : {0, 1, 2})
+                  for (const auto& c :
+                       sim::maintain_service_commands(
+                           d, 100000, ct))
+                    paced.enqueue(c);
+                for (int32_t d : {0, 1, 2}) {
+                  const int64_t grow =
+                      d == 1 ? pop_now / 32 : pop_now / 16;
+                  const int64_t serve =
+                      d == 1 ? pop_now / 12 : pop_now / 6;
+                  paced.enqueue({ct, sim::CommandType::
+                                         kBuildHomes,
+                                 grow, d});
+                  paced.enqueue({ct, sim::CommandType::
+                                         kAddJobs,
+                                 grow, d});
+                  paced.enqueue({ct, sim::CommandType::
+                                         kAddPowerCapacity,
+                                 serve, d});
+                  paced.enqueue({ct, sim::CommandType::
+                                         kAddWaterCapacity,
+                                 serve, d});
+                  for (auto type :
+                       {sim::CommandType::
+                            kAddFoodCapacity,
+                        sim::CommandType::
+                            kAddHealthCapacity,
+                        sim::CommandType::
+                            kAddEducationCapacity,
+                        sim::CommandType::
+                            kAddLeisureCapacity,
+                        sim::CommandType::
+                            kAddSafetyCapacity,
+                        sim::CommandType::
+                            kAddTransportCapacity,
+                        sim::CommandType::
+                            kAddGreenCapacity})
+                    paced.enqueue({ct, type, serve, d});
+                }
+                paced.tick();
+                for (int i = 0; i < 6 * 3600 - 1; ++i)
+                  paced.tick();
+                const auto msums = sim::district_summaries(
+                    paced.cohorts(), paced.districts(),
+                    sim::deficit_austerity_milli(
+                        paced.treasury()),
+                    &paced.construction_queue());
+                int64_t mw = 0, mr = 0;
+                int64_t mh = 0, menv = 0, mfood = 0;
+                for (const auto& d : msums) {
+                  mw += d.utility_milli * d.residents;
+                  mh += d.needs.housing * d.residents;
+                  menv += d.needs.environment *
+                          d.residents;
+                  mfood += d.needs.food * d.residents;
+                  mr += d.residents;
+                }
+                std::printf(
+                    "seed-obj6-paced cycle=%d pop=%lld "
+                    "city_util=%lld housing=%lld env=%lld "
+                    "food=%lld treasury=%lld districts=%lld\n",
+                    cycle, (long long)mr,
+                    (long long)(mr > 0 ? mw / mr : 0),
+                    (long long)(mr > 0 ? mh / mr : 0),
+                    (long long)(mr > 0 ? menv / mr : 0),
+                    (long long)(mr > 0 ? mfood / mr : 0),
+                    (long long)paced.treasury(),
+                    (long long)paced.districts().district.size());
+                assert(mr > 0);
+              }
+              // Slice 7o probe: housing headroom. Paced
+              // utility saturates ~931 with housing
+              // ~800 the binding need (7l/7n). Twin
+              // with homes/jobs at pop/12 (pop/24 D1),
+              // services still pop/6: does housing
+              // need rise and utility break the 931
+              // ceiling, or does faster growth dilute
+              // services back down?
+              for (int cycle = 0; cycle < 12; ++cycle) {
+                const int64_t pop_now = housed.population();
+                const int64_t ct = static_cast<int64_t>(
+                                       housed.tick_count()) +
+                                   1;
+                for (int32_t d : {0, 1, 2})
+                  for (const auto& c :
+                       sim::maintain_service_commands(
+                           d, 100000, ct))
+                    housed.enqueue(c);
+                for (int32_t d : {0, 1, 2}) {
+                  const int64_t grow =
+                      d == 1 ? pop_now / 24 : pop_now / 12;
+                  const int64_t serve =
+                      d == 1 ? pop_now / 12 : pop_now / 6;
+                  housed.enqueue({ct, sim::CommandType::
+                                          kBuildHomes,
+                                  grow, d});
+                  housed.enqueue({ct, sim::CommandType::
+                                          kAddJobs,
+                                  grow, d});
+                  housed.enqueue({ct, sim::CommandType::
+                                          kAddPowerCapacity,
+                                  serve, d});
+                  housed.enqueue({ct, sim::CommandType::
+                                          kAddWaterCapacity,
+                                  serve, d});
+                  for (auto type :
+                       {sim::CommandType::
+                            kAddFoodCapacity,
+                        sim::CommandType::
+                            kAddHealthCapacity,
+                        sim::CommandType::
+                            kAddEducationCapacity,
+                        sim::CommandType::
+                            kAddLeisureCapacity,
+                        sim::CommandType::
+                            kAddSafetyCapacity,
+                        sim::CommandType::
+                            kAddTransportCapacity,
+                        sim::CommandType::
+                            kAddGreenCapacity})
+                    housed.enqueue({ct, type, serve, d});
+                }
+                housed.tick();
+                for (int i = 0; i < 6 * 3600 - 1; ++i)
+                  housed.tick();
+                const auto hsums = sim::district_summaries(
+                    housed.cohorts(), housed.districts(),
+                    sim::deficit_austerity_milli(
+                        housed.treasury()),
+                    &housed.construction_queue());
+                int64_t hw = 0, hr = 0, hh = 0;
+                for (const auto& d : hsums) {
+                  hw += d.utility_milli * d.residents;
+                  hh += d.needs.housing * d.residents;
+                  hr += d.residents;
+                }
+                std::printf(
+                    "seed-obj4-housed cycle=%d pop=%lld "
+                    "city_util=%lld housing=%lld "
+                    "treasury=%lld\n",
+                    cycle, (long long)hr,
+                    (long long)(hr > 0 ? hw / hr : 0),
+                    (long long)(hr > 0 ? hh / hr : 0),
+                    (long long)housed.treasury());
+                assert(hr > 0);
+                // Exact (slice 7o): homes/jobs at
+                // pop/12 raise housing need to 857
+                // (paced ~820) and pop to 163523 by
+                // cycle 11, but utility 867 stays
+                // well under paced 928 -- growth
+                // dilution of services costs more
+                // than housing headroom gains. The
+                // paced pop/16 + services pop/6
+                // ratio is the better policy; the
+                // 931 ceiling is not a housing cap.
+                static const int64_t kHousedPop[12] = {
+                    8851, 11686, 15405, 20204, 26384,
+                    34363, 44661, 57957, 75172, 97444,
+                    126219, 163523};
+                static const int64_t kHousedUtil[12] = {
+                    801, 822, 831, 839, 845, 850,
+                    854, 858, 861, 864, 866, 867};
+                assert(hr == kHousedPop[cycle]);
+                assert(hw / hr == kHousedUtil[cycle]);
               }
             } else {
               assert(rsum == 6697);

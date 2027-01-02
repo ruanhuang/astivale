@@ -206,7 +206,8 @@ inline std::string utility_dilution_hint_named(
     const std::array<int64_t, 7>& needs,
     int64_t power_milli = 1000,
     int64_t water_milli = 1000,
-    int64_t worst_condition_milli = 1000) {
+    int64_t worst_condition_milli = 1000,
+    int64_t housing_milli = 0) {
   const std::string base =
       utility_dilution_hint(population, utility_milli);
   if (base.empty()) return base;
@@ -248,6 +249,16 @@ inline std::string utility_dilution_hint_named(
   // appends a maintain hint beside build-services.
   if (worst_condition_milli < 700)
     out += " hint=maintain-services";
+  // Slice 7m: pacing leg. The 7k/7l twins showed
+  // uniform growth rounds decaying utility under 600
+  // however large, while pacing homes/jobs and
+  // oversizing services held 928 at 83k pop. When
+  // housing is already strong (>=700, occupancy need
+  // met) yet named services are weak (<400), growth
+  // is outpacing services: say so, so the player
+  // slows homes and builds services first.
+  if (housing_milli >= 700 && named > 0)
+    out += " hint=pace-growth";
   return out;
 }
 
