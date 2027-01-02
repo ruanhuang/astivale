@@ -207,6 +207,50 @@ class RoadGrid {
     return components;
   }
 
+
+
+  // Any road cell on district boundary (future external
+  // connection / neighbouring district link).
+  bool touches_edge(int64_t district) const {
+    const int64_t last = kPlacementCellsPerSide - 1;
+    for (int64_t i = 0; i < kPlacementCellsPerSide; ++i)
+      if (is_road(district, i, 0) || is_road(district, i, last) ||
+          is_road(district, 0, i) || is_road(district, last, i))
+        return true;
+    return false;
+  }
+
+  int64_t largest_component_cells(int64_t district) const {
+    if (district < 0 || district >= districts_) return 0;
+    std::vector<uint64_t> seen(kWordsPerDistrict, 0);
+    int64_t best = 0;
+    for (int64_t z = 0; z < kPlacementCellsPerSide; ++z)
+      for (int64_t x = 0; x < kPlacementCellsPerSide; ++x) {
+        if (!is_road(district, x, z)) continue;
+        const int64_t cell = z * kPlacementCellsPerSide + x;
+        if ((seen[cell / 64] >> (cell % 64)) & 1ULL) continue;
+        int64_t size = 0;
+        std::vector<int64_t> stack{cell};
+        seen[cell / 64] |= 1ULL << (cell % 64);
+        while (!stack.empty()) {
+          const int64_t c = stack.back(); stack.pop_back(); ++size;
+          const int64_t cx = c % kPlacementCellsPerSide;
+          const int64_t cz = c / kPlacementCellsPerSide;
+          const int64_t nx[4] = {cx - 1, cx + 1, cx, cx};
+          const int64_t nz[4] = {cz, cz, cz - 1, cz + 1};
+          for (int i = 0; i < 4; ++i) {
+            if (!is_road(district, nx[i], nz[i])) continue;
+            const int64_t n = nz[i] * kPlacementCellsPerSide + nx[i];
+            if ((seen[n / 64] >> (n % 64)) & 1ULL) continue;
+            seen[n / 64] |= 1ULL << (n % 64);
+            stack.push_back(n);
+          }
+        }
+        if (size > best) best = size;
+      }
+    return best;
+  }
+
   const std::vector<uint64_t>& words() const { return words_; }
 
   // L-segment cells in paving order (horizontal leg
@@ -275,6 +319,25 @@ class RoadGrid {
   int64_t total_ = 0;
 };
 
+
+
+// ADR 0023 slice 4b: road access development factor
+// [GT]. No streets develops at 700 milli (never stalls);
+// coverage saturates at 128 road cells/district and a
+// fully connected network adds up to 150 milli scaled by
+// coverage, so one isolated cell cannot earn the bonus.
+// Range [700,1150]; hostile counts clamp to no-road.
+inline int64_t road_access_factor_milli(int64_t road_cells,
+                                       int64_t largest_component) {
+  if (road_cells <= 0 || largest_component <= 0) return 700;
+  if (largest_component > road_cells)
+    largest_component = road_cells;
+  const int64_t coverage =
+      road_cells >= 128 ? 1000 : road_cells * 1000 / 128;
+  const int64_t connected = largest_component * 1000 / road_cells;
+  return 700 + coverage * 300 / 1000 +
+         coverage * connected * 150 / 1000000;
+}
 
 // ADR 0023 slice 4: zoning claim anchor that respects
 // roads. Same seeded-scatter selection as

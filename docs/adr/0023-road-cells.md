@@ -60,9 +60,12 @@ with occupied/reserved building cells.
   find_frontage_anchor -- never reserve over a road
   cell (plain allocator could), frontage anchors win,
   no-road districts fall back to identical scatter.
-  Later: buildings without frontage develop slower
-  [GT]; connectivity to a district edge gates external
-  migration bonus. Numbers benchmarked before wiring.
+- Slice 4b (local): road_access_factor_milli scales
+  zoning demand: no streets 700 milli (never stalls),
+  coverage saturates at 128 cells, connected network
+  (largest component share) adds up to +150 scaled by
+  coverage, cap 1150 [GT]. Later: edge connectivity
+  gates external migration bonus.
 
 Not in scope: routing/vehicles on roads (P2 bench stays
 separate), bridges, one-way, road tiers.

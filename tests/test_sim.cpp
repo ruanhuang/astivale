@@ -3676,6 +3676,50 @@ int main() {
                 "off-road\n");
   }
 
+  // ADR 0023 slice 4b: road access factor exact bounds.
+  {
+    assert(sim::road_access_factor_milli(0, 0) == 700);
+    assert(sim::road_access_factor_milli(-5, 99) == 700);
+    assert(sim::road_access_factor_milli(128, 128) == 1150);
+    assert(sim::road_access_factor_milli(10000, 10000) == 1150);
+    // Fragmented network earns less than connected twin.
+    assert(sim::road_access_factor_milli(128, 64) == 1075);
+    assert(sim::road_access_factor_milli(128, 64) <
+           sim::road_access_factor_milli(128, 128));
+    // Largest component from real grid.
+    sim::PlacementGrid bg(1);
+    sim::RoadGrid rg(1);
+    assert(rg.add_segment(bg, 0, 0, 10, 63, 10));
+    assert(rg.add_segment(bg, 0, 0, 20, 9, 20));
+    assert(rg.road_count(0) == 74);
+    assert(rg.largest_component_cells(0) == 64);
+    assert(rg.largest_component_cells(9) == 0);
+    assert(rg.touches_edge(0));
+    assert(!rg.touches_edge(9));
+    // Wiring A/B: identical zoned twins, roaded develops
+    // strictly more in month 1.
+    auto twin = [](bool pave) {
+      sim::Sim s(7);
+      s.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
+      s.enqueue({1, sim::CommandType::kZoneResidential,
+                 10000, 0});
+      if (pave) {
+        s.enqueue({1, sim::CommandType::kPaveRoad,
+                   sim::pack_road_segment(0, 32, 63, 32), 0});
+        s.enqueue({1, sim::CommandType::kPaveRoad,
+                   sim::pack_road_segment(32, 0, 32, 63), 0});
+      }
+      for (int i = 0; i < 3600; ++i) s.tick();
+      return s.queued_units();
+    };
+    const int64_t bare_q = twin(false);
+    const int64_t road_q = twin(true);
+    assert(bare_q > 0 && road_q > bare_q);
+    std::printf("road access ok factor 700..1150 largest=64 "
+                "queued bare=%lld roaded=%lld\n",
+                (long long)bare_q, (long long)road_q);
+  }
+
   // ADR 0022 slice 2: zoning development claims cells.
   // Cap 8 claims/district/month, one unit per claimed
   // cell, round-robin across kinds; the rest stays

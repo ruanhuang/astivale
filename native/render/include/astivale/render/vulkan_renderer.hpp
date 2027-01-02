@@ -64,7 +64,7 @@ class VulkanRenderer {
   // pitch alone is not the root cause).
   // Presentation debug, never sim.
   void set_debug_draw_mode(int mode) {
-    debug_draw_mode_ = mode < 0 || mode > 7 ? 0 : mode;
+    debug_draw_mode_ = mode < 0 || mode > 8 ? 0 : mode;
   }
   bool ready() const { return ready_; }
   FrameStats frame_stats() const;

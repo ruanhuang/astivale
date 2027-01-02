@@ -733,6 +733,20 @@ void Sim::tick() {
               if (demand < 0) demand = 0;
             }
           }
+          // Road access (ADR 0023 slice 4b): streets make
+          // zoned land develop faster; no-road districts
+          // still develop at 700 milli, connected network
+          // up to 1150 [GT].
+          {
+            const int64_t cells = roads_.road_count(d);
+            const int64_t largest =
+                roads_.largest_component_cells(d);
+            demand = demand *
+                     road_access_factor_milli(cells, largest) /
+                     1000;
+            if (demand > 1000) demand = 1000;
+            if (demand < 0) demand = 0;
+          }
           // Abandonment first (slice 3): remove this month's
           // share of built excess, salvage into treasury.
           // Civic removal splits proportional to each
