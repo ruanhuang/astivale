@@ -24,6 +24,7 @@
 #include "astivale/sim/construction.hpp"
 #include "astivale/sim/geography.hpp"
 #include "astivale/sim/land_value.hpp"
+#include "astivale/sim/expansion.hpp"
 #include "astivale/sim/objectives.hpp"
 #include "astivale/sim/placement.hpp"
 #include "astivale/sim/roads.hpp"
@@ -2579,6 +2580,26 @@ int main() {
       auto g6 = sim::objective_grant_due(99, 99);
       assert(g6.amount == 0 &&
              g6.new_paid == sim::kObjectiveCount);
+      // Expansion quote (ADR 0026 slice 1): district 2 at
+      // 1k pop / 50k, scaling +1k pop and +50k per district.
+      auto e0 = sim::expansion_quote(2, 999, 500000);
+      assert(e0.next_district == 2 && !e0.eligible);
+      assert(e0.population_needed == 1000 && e0.cost == 50000);
+      auto e1 = sim::expansion_quote(2, 1000, 50000);
+      assert(e1.eligible && e1.affordable);
+      auto e2 = sim::expansion_quote(2, 1000, 49999);
+      assert(e2.eligible && !e2.affordable);
+      auto e3 = sim::expansion_quote(5, 3999, 999999);
+      assert(e3.next_district == 5 && !e3.eligible);
+      assert(e3.population_needed == 4000 && e3.cost == 200000);
+      assert(sim::expansion_quote(5, 4000, 200000).eligible);
+      // Cap and hostile inputs fail closed / clamp.
+      assert(!sim::expansion_quote(64, 10000000, 99999999)
+                  .eligible);
+      assert(sim::expansion_quote(63, 62000, 3100000).eligible);
+      auto e4 = sim::expansion_quote(-3, -100, -1);
+      assert(e4.next_district == 2 && !e4.eligible &&
+             !e4.affordable);
       // Grant wiring (slice 5b): twin cities past 1k pop,
       // one with paid mark preset. After one month the
       // unpaid twin is exactly the 25k grant richer and

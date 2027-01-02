@@ -187,8 +187,18 @@ grep -q "astivale city=reset generation=1 saved=1" "$OUT/logcat-reset.txt" \
   || { echo "FAIL new_city reset did not re-found generation 1"; FAIL=1; }
 [ -s "$OUT/screenshot-reset.png" ] \
   || { echo "FAIL reset screenshot empty"; FAIL=1; }
-if grep -E "FATAL EXCEPTION|ANR in $PKG|Process: $PKG, PID" \
-     "$OUT/logcat.txt" >/dev/null; then
+# Crash markers count only for our package: the emulator's
+# preinstalled apps (e.g. Gmail) crash on their own and must
+# not fail the gate (2027-01-02 run 53250809456 false red).
+if awk -v pkg="$PKG" '
+  /FATAL EXCEPTION/ { fatal = 1; next }
+  fatal && /Process: / {
+    if (index($0, "Process: " pkg ", PID")) found = 1
+    fatal = 0
+  }
+  /ANR in / { if (index($0, "ANR in " pkg)) found = 1 }
+  END { exit !found }
+' "$OUT/logcat.txt"; then
   echo "FAIL crash/ANR markers in logcat"; FAIL=1
 fi
 if [ "$FAIL" != 0 ]; then

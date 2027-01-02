@@ -50,7 +50,9 @@ presentation ADR 0025 option B: playable clearing,
 backdrop taper/thinning, warm founding plot, aggregate
 house projection wired into shell scene, dynamic
 clearing by live district ids, backdrop desaturation
-flag so the playable town dominates),
+flag so the playable town dominates; expansion-district
+eligibility/cost pure core ADR 0026 slice 1, command
+wiring next),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with

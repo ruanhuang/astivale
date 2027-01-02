@@ -1,0 +1,53 @@
+#pragma once
+// ADR 0026 slice 1: expansion-district pure core. Founding
+// districts 0+1 exist from city creation; district n >= 2 is
+// founded by the player once the city outgrows its land.
+// Eligibility and cost are pure functions of (district count,
+// population, treasury) so HUD, Sim command handling and
+// tests share one rule; nothing here mutates state.
+// Thresholds/costs are [GT] until playtest.
+#include <cstdint>
+
+namespace astivale::sim {
+
+// Hard cap: bench/snapshot sizing assumes <= 64 districts.
+inline constexpr int64_t kMaxDistricts = 64;
+// District 2 unlocks at objective 1 (1k residents); each
+// further district needs another 1k residents [GT], so land
+// pressure tracks population instead of a fixed gate.
+inline constexpr int64_t kExpansionPopPerDistrict = 1000;
+// Founding cost scales with district index: district n
+// costs 50k * (n - 1) [GT] (district 2 = 50k, about a
+// tenth of the 500k founding treasury; objective grants
+// 25k/125k/250k pace early expansion).
+inline constexpr int64_t kExpansionBaseCost = 50000;
+
+struct ExpansionQuote {
+  int64_t next_district = -1;   // id that would be created
+  int64_t population_needed = 0;
+  int64_t cost = 0;
+  bool eligible = false;        // pop gate + cap only
+  bool affordable = false;      // treasury covers cost
+};
+
+// Hostile inputs clamp: negative count/population read as
+// the founding state; treasury may be negative (debt) and
+// then nothing is affordable (expansion never into deficit,
+// matching construction ADR 0007 slice 3).
+inline ExpansionQuote expansion_quote(int64_t district_count,
+                                      int64_t population,
+                                      int64_t treasury) {
+  if (district_count < 2) district_count = 2;
+  if (population < 0) population = 0;
+  ExpansionQuote q;
+  q.next_district = district_count;
+  q.population_needed =
+      kExpansionPopPerDistrict * (district_count - 1);
+  q.cost = kExpansionBaseCost * (district_count - 1);
+  q.eligible = district_count < kMaxDistricts &&
+               population >= q.population_needed;
+  q.affordable = treasury >= q.cost;
+  return q;
+}
+
+}  // namespace astivale::sim
