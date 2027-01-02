@@ -687,7 +687,7 @@ inline std::vector<Instance> make_building_shadows(
   out.reserve(max_instances);
   for (const Instance& b : buildings) {
     if (out.size() >= max_instances) break;
-    if (b.scale[1] <= 3.0f || b.seed <= 18u ||
+    if (b.scale[1] <= 3.0f || b.seed <= 22u ||
         b.seed >= 0xffffff00u ||
         (b.seed & kBackdropSeedBit) != 0u)
       continue;
@@ -723,7 +723,7 @@ inline std::vector<Instance> make_rooftop_details(
   for (const Instance& b : buildings) {
     if (out.size() >= max_instances) break;
     if (b.scale[1] < 12.8f || b.scale[0] < 5.0f ||
-        b.scale[2] < 5.0f || b.seed <= 18u ||
+        b.scale[2] < 5.0f || b.seed <= 22u ||
         b.seed >= 0xffffff00u ||
         (b.seed & kBackdropSeedBit) != 0u)
       continue;
@@ -781,6 +781,48 @@ inline std::vector<Instance> make_street_lamp_scene(
         in.scale[1] = 5.6f;
         in.scale[2] = 0.4f;
         in.seed = kLampSeed;
+        out.push_back(in);
+      }
+  }
+  return out;
+}
+
+// Slice 8bj parked cars (presentation only): every sixth
+// road cell (x+z divisible by 6, offset from trees/lamps)
+// carries a low modern car box in one of four muted
+// colours (seeds 19..22), orientation hash-chosen, so
+// streets read as lived-in modern avenues instead of
+// empty asphalt at attract pitch. Deterministic order
+// (district, z, x), capped, never mutates roads, no
+// sim/save/hash effect.
+inline constexpr uint32_t kCarSeedBase = 19u;
+inline std::vector<Instance> make_parked_car_scene(
+    const sim::RoadGrid& roads, uint32_t max_instances) {
+  std::vector<Instance> out;
+  if (max_instances == 0) return out;
+  out.reserve(max_instances);
+  for (int64_t d = 0; d < roads.district_count(); ++d) {
+    const sim::GridCell cell = sim::spiral_cell(d);
+    const float ox = static_cast<float>(cell.x) * 512.0f - 256.0f;
+    const float oz = static_cast<float>(cell.y) * 512.0f - 256.0f;
+    for (int64_t z = 0; z < sim::kPlacementCellsPerSide; ++z)
+      for (int64_t x = 0; x < sim::kPlacementCellsPerSide; ++x) {
+        if (!roads.is_road(d, x, z) || (x + z) % 6 != 2)
+          continue;
+        if (out.size() >= max_instances) return out;
+        const uint32_t h = hash32(static_cast<uint32_t>(
+            d * 4096 + z * 64 + x) * 2246822519u ^ 0xca75u);
+        Instance in{};
+        const bool along_x = (h & 4u) != 0u;
+        in.pos[0] = ox + static_cast<float>(x) * 8.0f +
+                    (along_x ? 1.9f : 3.05f);
+        in.pos[1] = 0.3f;  // on the road slab
+        in.pos[2] = oz + static_cast<float>(z) * 8.0f +
+                    (along_x ? 3.05f : 1.9f);
+        in.scale[0] = along_x ? 4.2f : 1.9f;
+        in.scale[1] = 1.5f;
+        in.scale[2] = along_x ? 1.9f : 4.2f;
+        in.seed = kCarSeedBase + (h % 4u);
         out.push_back(in);
       }
   }

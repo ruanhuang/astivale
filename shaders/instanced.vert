@@ -36,6 +36,10 @@ vec3 palette(uint seed) {
     if (seed == 16u) return vec3(0.34, 0.29, 0.21);  // 8ba building drop shadow
     if (seed == 17u) return vec3(0.42, 0.44, 0.46);  // 8be rooftop plant room
     if (seed == 18u) return vec3(0.95, 0.85, 0.55);  // 8bh street lamp
+    if (seed == 19u) return vec3(0.78, 0.80, 0.84);  // 8bj parked car silver
+    if (seed == 20u) return vec3(0.62, 0.20, 0.18);  // 8bj parked car red
+    if (seed == 21u) return vec3(0.18, 0.32, 0.55);  // 8bj parked car blue
+    if (seed == 22u) return vec3(0.16, 0.17, 0.19);  // 8bj parked car black
     if (seed == 0xffffffffu) return vec3(1.0, 0.72, 0.25);  // placement ghost
     if (seed == 0xfffffffeu) return vec3(0.85, 0.2, 0.16);  // blocked preview
     if (seed == 0xfffffffd) return vec3(0.13, 0.13, 0.15);  // asphalt road
@@ -100,7 +104,7 @@ void main() {
     vColor = palette(instSeed);
     // Taller buildings slightly lighter/cooler so downtown
     // separates from low suburbs (height tint, presentation).
-    if ((instSeed & 0x80000000u) == 0u && instSeed != 7u && instSeed != 8u && instSeed != 9u && instSeed != 10u && instSeed != 11u && instSeed != 12u && instSeed != 13u && instSeed != 14u && instSeed != 15u && instSeed != 16u && instSeed != 17u && instSeed != 18u && instSeed != 0xfffffffd && (instSeed & 0x40000000u) == 0u) {
+    if ((instSeed & 0x80000000u) == 0u && instSeed != 7u && instSeed != 8u && instSeed != 9u && instSeed != 10u && instSeed != 11u && instSeed != 12u && instSeed != 13u && instSeed != 14u && instSeed != 15u && instSeed != 16u && instSeed != 17u && instSeed != 18u && instSeed != 19u && instSeed != 20u && instSeed != 21u && instSeed != 22u && instSeed != 19u && instSeed != 20u && instSeed != 21u && instSeed != 22u && instSeed != 0xfffffffd && (instSeed & 0x40000000u) == 0u) {
         float ht = clamp(instScale.y / 220.0, 0.0, 1.0);
         vColor = mix(vColor, vec3(0.78, 0.84, 0.90), ht * 0.35);
     }

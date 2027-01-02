@@ -7920,6 +7920,12 @@ int main() {
     assert(sim::city_date_line(3600) == "Year 1 Month 2");
     assert(sim::city_date_line(3600 * 12) == "Year 2 Month 1");
     assert(sim::city_date_line(-5) == "Year 1 Month 1");
+    // Slice 8bk budget trend line.
+    assert(sim::budget_trend_line(33700) == "+33.7k/mo");
+    assert(sim::budget_trend_line(-2500) == "-2500/mo");
+    assert(sim::budget_trend_line(0) == "0/mo");
+    assert(sim::budget_trend_line(33700, sim::HudLang::kVi) ==
+           "+33.7k/tháng");
     assert(sim::city_date_line(3600 * 25, sim::HudLang::kVi) ==
            "Năm 3 Tháng 2");
     assert(sim::expansion_line(2, 999, 500000,

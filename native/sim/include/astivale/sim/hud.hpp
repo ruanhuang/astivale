@@ -152,4 +152,15 @@ inline std::string city_date_line(int64_t tick,
          std::to_string(month);
 }
 
+// Slice 8bk budget trend: last monthly net as a signed
+// compact per-month figure beside the treasury, so the
+// player sees whether the city is gaining or bleeding
+// without opening a panel. Pure presentation.
+inline std::string budget_trend_line(
+    int64_t net, HudLang lang = HudLang::kEn) {
+  const std::string sign = net > 0 ? "+" : "";
+  return sign + format_compact(net) +
+         (lang == HudLang::kVi ? "/tháng" : "/mo");
+}
+
 }  // namespace astivale::sim

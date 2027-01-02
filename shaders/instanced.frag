@@ -14,14 +14,14 @@ layout(location = 0) out vec4 outColor;
 
 void main() {
     float ndl = max(dot(normalize(vNormal), normalize(cam.sunDir.xyz)), 0.0);
-    vec3 lit = vColor * (0.25 + 0.75 * ndl);  // facade contrast
+    vec3 lit = vColor * (0.16 + 0.95 * ndl);  // 8bi facade contrast step (was 0.25+0.75)
     // Slice 8z window bands: side faces of real buildings
-    // (not ground/tree/shadow/rooftop seeds 7..18, not road/ghost
+    // (not ground/tree/shadow/rooftop/car seeds 7..22, not road/ghost
     // sentinels) get a dark window grid -- one band per
     // 3.2 m floor, six bays across -- so facades read as
     // modern buildings instead of flat boxes at attract
     // distance. Presentation only.
-    bool building = !(vSeed >= 7u && vSeed <= 18u) &&
+    bool building = !(vSeed >= 7u && vSeed <= 22u) &&
                     vSeed < 0xffffff00u;
     if (building && abs(vNormal.y) < 0.5 && vScaleY > 3.0) {
         float u = abs(vNormal.x) > 0.5 ? vLocal.z : vLocal.x;

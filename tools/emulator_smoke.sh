@@ -184,6 +184,9 @@ grep -qE "rooftops=[1-9]" "$OUT/logcat.txt" \
 # Slice 8bh: street lamps reach the scene.
 grep -qE "lamps=[1-9]" "$OUT/logcat.txt" \
   || { echo "FAIL street lamps never reached scene"; FAIL=1; }
+# Slice 8bj: parked cars reach the scene.
+grep -qE "cars=[1-9]" "$OUT/logcat.txt" \
+  || { echo "FAIL parked cars never reached scene"; FAIL=1; }
 grep -q "astivale city=loaded generation=2 saved=1" "$OUT/logcat.txt" \
   || { echo "FAIL relaunch did not load persisted city generation 2"; FAIL=1; }
 grep -q "astivale save self-check ok" "$OUT/logcat.txt" \

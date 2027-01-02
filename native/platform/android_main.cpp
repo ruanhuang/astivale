@@ -57,6 +57,7 @@ std::atomic<bool> g_thermal_severe{false};
 std::atomic<int64_t> g_live_tick{0};
 std::atomic<int64_t> g_live_population{0};
 std::atomic<int64_t> g_live_treasury{0};
+std::atomic<int64_t> g_live_budget_net{0};  // 8bk last monthly net
 std::atomic<int64_t> g_applied_tools{0};
 // ADR 0024 slice 2: new-city request crosses JNI->sim thread
 // as an atomic; the live loop applies it (clear_all +
@@ -582,6 +583,7 @@ extern "C" void android_main(struct android_app* app) {
   g_live_tick.store(static_cast<int64_t>(sim.tick_count()));
   g_live_population.store(sim.population());
   g_live_treasury.store(sim.treasury());
+        g_live_budget_net.store(sim.last_budget().net);
   g_district_count.store(static_cast<int64_t>(
       sim.districts().district.size()));
   publish_district_info(sim);
@@ -654,6 +656,16 @@ extern "C" void android_main(struct android_app* app) {
       inst.insert(inst.end(), lamp_inst.begin(),
                   lamp_inst.end());
     }
+    // Slice 8bj parked cars share the budget after lamps.
+    size_t car_count = 0;
+    if (inst.size() < 1024) {
+      auto car_inst = astivale::render::make_parked_car_scene(
+          sim.roads(),
+          static_cast<uint32_t>(1024 - inst.size()));
+      car_count = car_inst.size();
+      inst.insert(inst.end(), car_inst.begin(),
+                  car_inst.end());
+    }
     // Projected aggregate houses fill the remaining budget
     // after real placement + roads (real cells always win).
     size_t projected_count = 0;
@@ -697,10 +709,11 @@ extern "C" void android_main(struct android_app* app) {
       inst.insert(inst.end(), ghost.begin(), ghost.end());
     }
     LOGI("astivale placement scene instances=%zu "
-         preview=%zu roads=%zu trees=%zu projected=%zu shadows=%zu rooftops=%zu lamps=%zu "
+         "preview=%zu roads=%zu trees=%zu projected=%zu shadows=%zu rooftops=%zu lamps=%zu cars=%zu "
          "occupied=%lld reserved=%lld",
          inst.size(), preview_count, road_count, tree_count,
          projected_count, shadow_count, rooftop_count, lamp_count,
+         car_count,
          static_cast<long long>(
              sim.placement().total_occupied()),
          static_cast<long long>(
@@ -773,6 +786,7 @@ extern "C" void android_main(struct android_app* app) {
               static_cast<int64_t>(sim.tick_count()));
           g_live_population.store(sim.population());
           g_live_treasury.store(sim.treasury());
+        g_live_budget_net.store(sim.last_budget().net);
           g_district_count.store(static_cast<int64_t>(
               sim.districts().district.size()));
           publish_district_info(sim);
@@ -909,6 +923,7 @@ extern "C" void android_main(struct android_app* app) {
             static_cast<int64_t>(sim.tick_count()));
         g_live_population.store(sim.population());
         g_live_treasury.store(sim.treasury());
+        g_live_budget_net.store(sim.last_budget().net);
         g_district_count.store(static_cast<int64_t>(
             sim.districts().district.size()));
         if (ticks_since_log >= 300) {
@@ -1023,10 +1038,14 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
         std::string(f.status.data()) == "ready: rendering";
     std::snprintf(
         buf, sizeof(buf),
-        "pop=%lld treasury=%lld speed=%u save=%s %s\n"
+        "pop=%lld treasury=%lld (%s) speed=%u save=%s %s\n"
         "frame ms p50=%.1f p95=%.1f tick=%lld tools=%lld%s%s",
         static_cast<long long>(g_live_population.load()),
         static_cast<long long>(g_live_treasury.load()),
+        astivale::sim::budget_trend_line(
+            g_live_budget_net.load(),
+            astivale::sim::hud_lang_from_code(
+                g_hud_lang_code.load())).c_str(),
         g_speed.load(),
         g_save_state.load() == 1   ? "ok"
         : g_save_state.load() == 2 ? "FAIL"

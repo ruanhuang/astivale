@@ -812,6 +812,24 @@ int main() {
     std::printf("street lamps ok n=%zu cap/hostile\n",
                 lamps.size());
   }
+  // Slice 8bj parked cars: every sixth road cell,
+  // four colour seeds, capped, deterministic.
+  {
+    astivale::sim::PlacementGrid cb(1);
+    astivale::sim::RoadGrid cr(1);
+    if (!cr.add_segment(cb, 0, 0, 4, 31, 4)) return 160;
+    auto cars = make_parked_car_scene(cr, 256);
+    if (cars.size() != 5) return 157;
+    for (const auto& c : cars) {
+      if (c.seed < kCarSeedBase || c.seed > kCarSeedBase + 3u ||
+          c.scale[1] != 1.5f || c.pos[1] != 0.3f)
+        return 158;
+    }
+    if (make_parked_car_scene(cr, 2).size() != 2) return 159;
+    if (!make_parked_car_scene(cr, 0).empty()) return 161;
+    std::printf("parked cars ok n=%zu cap/hostile\n",
+                cars.size());
+  }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),
               a.size() * sizeof(Instance));

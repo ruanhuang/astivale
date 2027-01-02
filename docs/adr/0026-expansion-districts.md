@@ -947,3 +947,21 @@ no intermediate APK to Nam.
   budget, logged lamps=N and smoke-grepped; shader
   exclusions extended to seed 18. Host test locks
   count/cap. Presentation only.
+- Slice 8bi facade contrast (local 2027-01-02): fragment
+  lighting 0.25+0.75*ndl -> 0.16+0.95*ndl, one variable
+  after repeated flat-carpet verdicts; screenshot verdict
+  pending CI.
+- Slice 8bj parked cars (local 2027-01-02): low car boxes
+  (seeds 19-22, four muted colours) on every sixth road
+  cell, hash orientation, capped by the shared placement
+  budget, logged cars=N and smoke-grepped; shader
+  exclusions extended to seed 22. Host test_scene locks
+  count/seeds/cap. Presentation only.
+- Slice 8bk budget trend (local 2027-01-02): HUD stats
+  line shows last monthly net beside treasury
+  (+33.7k/mo, VI /tháng) via pure budget_trend_line with
+  exact host tests; shell publishes last_budget().net.
+- Fix (2027-01-02): placement-scene LOGI second format
+  line lost its opening quote in the 8bh pile; CI run
+  53326101873 host green, emulator build red on that
+  line. Quote restored in the same-scope fix push.
