@@ -449,3 +449,19 @@ no intermediate APK to Nam.
   with rotating size-scaled rounds; the named
   weakest-services hint (6q) plus district size is
   the guidance the player needs. No tune [GT].
+- Slice 6x (idle-decay probe, 2027-01-02, host test):
+  from the 6w state (pop 3150, citywide utility 604)
+  24 idle months decay to pop 3008, utility 471 --
+  condition decay plus dilution; standing still loses
+  the 600 floor.
+- Slice 6y (grow-leg probe, 2027-01-02, host test):
+  homes/jobs/service rounds clear objective 2's pop
+  leg (5569 at +24 months) but citywide utility
+  collapses to 429. Decomposition: housing need is
+  vacant-share, so full districts read ~200-285, and
+  food is goods-capped ~250-330; objective 3
+  (10000 pop + utility 600) is structurally
+  unreachable under the current needs formula.
+  Next design unit: occupancy-based housing need
+  (housed share high when capacity >= residents,
+  vacant share only a small bonus), then re-probe.

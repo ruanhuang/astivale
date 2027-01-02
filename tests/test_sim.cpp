@@ -3530,6 +3530,157 @@ int main() {
           for (const auto& d : sums)
             assert(d.utility_milli >= 600);
         }
+        auto grown = active;
+        // Slice 6x probe: from the 6w state (pop 3150,
+        // citywide utility 604) can objective 2's
+        // 5000-pop leg be reached while holding
+        // utility >= 600? Leg A idle 24 months;
+        // prints decide the exact asserts.
+        for (int leg = 0; leg < 4; ++leg) {
+          for (int i = 0; i < 6 * 3600; ++i)
+            active.tick();
+          const auto sums = sim::district_summaries(
+              active.cohorts(), active.districts(),
+              sim::deficit_austerity_milli(
+                  active.treasury()),
+              &active.construction_queue());
+          int64_t wsum = 0, rsum = 0;
+          for (const auto& d : sums) {
+            std::printf(
+                "seed-full5 m+%d d%lld res=%lld "
+                "util=%lld\n",
+                (leg + 1) * 6,
+                (long long)d.district,
+                (long long)d.residents,
+                (long long)d.utility_milli);
+            wsum += d.utility_milli * d.residents;
+            rsum += d.residents;
+          }
+          std::printf(
+              "seed-full5 m+%d city_util=%lld pop=%lld "
+              "treasury=%lld\n",
+              (leg + 1) * 6,
+              (long long)(rsum > 0 ? wsum / rsum : 0),
+              (long long)rsum,
+              (long long)active.treasury());
+          assert(rsum > 0);
+          if (leg == 3) {
+            // Exact idle decay: utility 604 -> 471 and
+            // pop shrinks 3150 -> 3008 in 24 months
+            // (condition decay + dilution); standing
+            // still loses objective 3's floor.
+            assert(rsum == 3008);
+            assert(wsum / rsum == 471);
+          }
+        }
+        // Slice 6y probe: same 6w state, active leg:
+        // homes+jobs+services round now, service
+        // round again at +12 months. Reach pop 5000
+        // holding citywide utility >= 600?
+        {
+          auto build_round = [&](int64_t homes0,
+                                 int64_t jobs0,
+                                 int64_t svc0,
+                                 int64_t homes2,
+                                 int64_t jobs2,
+                                 int64_t svc2) {
+            const int64_t t = static_cast<int64_t>(
+                                  grown.tick_count()) +
+                              1;
+            if (homes0 > 0)
+              grown.enqueue({t,
+                             sim::CommandType::
+                                 kBuildHomes,
+                             homes0, 0});
+            if (jobs0 > 0)
+              grown.enqueue({t,
+                             sim::CommandType::kAddJobs,
+                             jobs0, 0});
+            if (homes2 > 0)
+              grown.enqueue({t,
+                             sim::CommandType::
+                                 kBuildHomes,
+                             homes2, 2});
+            if (jobs2 > 0)
+              grown.enqueue({t,
+                             sim::CommandType::kAddJobs,
+                             jobs2, 2});
+            for (auto type :
+                 {sim::CommandType::kAddFoodCapacity,
+                  sim::CommandType::kAddHealthCapacity,
+                  sim::CommandType::
+                      kAddEducationCapacity,
+                  sim::CommandType::
+                      kAddLeisureCapacity,
+                  sim::CommandType::kAddSafetyCapacity,
+                  sim::CommandType::
+                      kAddTransportCapacity,
+                  sim::CommandType::kAddGreenCapacity}) {
+              if (svc0 > 0)
+                grown.enqueue({t, type, svc0, 0});
+              if (svc2 > 0)
+                grown.enqueue({t, type, svc2, 2});
+            }
+            grown.tick();
+          };
+          build_round(1500, 900, 1000, 1000, 600, 500);
+          for (int leg = 0; leg < 4; ++leg) {
+            for (int i = 0; i < 6 * 3600 - 1; ++i)
+              grown.tick();
+            const auto sums = sim::district_summaries(
+                grown.cohorts(), grown.districts(),
+                sim::deficit_austerity_milli(
+                    grown.treasury()),
+                &grown.construction_queue());
+            int64_t wsum = 0, rsum = 0;
+            for (const auto& d : sums) {
+              std::printf(
+                  "seed-grow m+%d d%lld res=%lld "
+                  "util=%lld needs h=%lld/%lld/%lld/%lld"
+                  "/%lld/%lld/%lld/%lld emp=%lld\n",
+                  (leg + 1) * 6,
+                  (long long)d.district,
+                  (long long)d.residents,
+                  (long long)d.utility_milli,
+                  (long long)d.needs.housing,
+                  (long long)d.needs.food,
+                  (long long)d.needs.health,
+                  (long long)d.needs.education,
+                  (long long)d.needs.leisure,
+                  (long long)d.needs.safety,
+                  (long long)d.needs.transport,
+                  (long long)d.needs.environment,
+                  (long long)d.employed);
+              wsum += d.utility_milli * d.residents;
+              rsum += d.residents;
+            }
+            std::printf(
+                "seed-grow m+%d city_util=%lld pop=%lld "
+                "treasury=%lld\n",
+                (leg + 1) * 6,
+                (long long)(rsum > 0 ? wsum / rsum : 0),
+                (long long)rsum,
+                (long long)grown.treasury());
+            assert(rsum > 0);
+            if (leg == 3) {
+              // Exact: pop leg clears 5000 (5569) but
+              // citywide utility collapses to 429 --
+              // housing need is vacant-share (full
+              // districts read ~200-285) and food is
+              // goods-capped (~250-330), so utility
+              // >=600 at objective 3's 10000 pop is
+              // structurally unreachable under the
+              // current needs formula. Design fix
+              // queued (occupancy-based housing).
+              assert(rsum == 5569);
+              assert(wsum / rsum == 429);
+              assert(sums[0].needs.housing < 300);
+              assert(sums[0].needs.food < 350);
+            }
+            if (leg == 1)
+              build_round(0, 0, 1000, 0, 0, 500);
+          }
+        }
         // Early-build probe (slice 6i): HUD says
         // hint=grow-build-homes+jobs from month 1, but
         // idle already gates at month 4 via zoning.
