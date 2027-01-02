@@ -34,13 +34,18 @@ struct Camera {
   // clean steep shot (0.62 rad) and above grazing.
   // Shared by renderer + shell seed so the first gesture
   // does not jump.
-  static constexpr float kAttractPitch = 0.52f;
+  // Clearing screenshot (CI 53230873472) still read as a
+  // streak slab at 0.52 rad/1500 m: the camera sat inside
+  // the decorative ring and foreground roofs filled the
+  // frame. Steeper + closer (city-builder default view)
+  // puts the eye above the ring looking into the clearing.
+  static constexpr float kAttractPitch = 0.85f;
   // 1500 m frames the 512 m founding district (cleared in
   // the decorative scene, scene.hpp) with the backdrop
   // skyline behind it; 2500 m framed the whole 2.6 km
   // decorative grid and read as a flat roof slab
   // (screenshot 2027-01-02). Screenshot decides.
-  static constexpr float kAttractDistance = 1500.0f;
+  static constexpr float kAttractDistance = 1800.0f;
   static constexpr float kMaxPitch = 1.35f;   // ~77 deg: plan view
   static constexpr float kMaxTargetRadius = 4000.0f;
   // One full-screen drag pans roughly one view width at the

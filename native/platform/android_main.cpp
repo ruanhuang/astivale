@@ -52,6 +52,11 @@ std::atomic<int64_t> g_live_tick{0};
 std::atomic<int64_t> g_live_population{0};
 std::atomic<int64_t> g_live_treasury{0};
 std::atomic<int64_t> g_applied_tools{0};
+// ADR 0024 slice 2: new-city request crosses JNI->sim thread
+// as an atomic; the live loop applies it (clear_all +
+// re-found) so the Kotlin intent extra never races
+// load-or-found at startup.
+std::atomic<bool> g_new_city_requested{false};
 // ADR 0019 slice 3: player camera (presentation only, never
 // sim state). JNI gestures mutate under mutex; render thread
 // copies per frame. Until the first gesture the renderer
@@ -557,6 +562,61 @@ extern "C" void android_main(struct android_app* app) {
       source->process(app, source);
     }
     if (shell.window_ready) {
+      // ADR 0024 slice 2: apply a pending new-city reset in
+      // the live loop (even while paused). Fail-closed: if
+      // clear_all fails the old city stays untouched. On
+      // success the founding city replays its first month
+      // and saves as generation 1, exactly like first launch.
+      if (g_new_city_requested.exchange(false)) {
+        bool cleared = true;
+        if (city_store_open) cleared = city_store.clear_all();
+        if (!cleared) {
+          LOGE("astivale city reset FAILED clear; old city kept");
+        } else {
+          g_player_queue.clear();
+          sim = founding;
+          for (int i = 0; i < 3600; ++i) sim.tick();
+          live_generation = 1;
+          ticks_since_save = 0;
+          ticks_since_log = 0;
+          placement_hash_seen = ~0ull;
+          g_objective_tracker =
+              astivale::sim::ObjectiveTracker{};
+          g_objective_logged.clear();
+          {
+            std::lock_guard<std::mutex> lock(
+                g_district_info_mu);
+            g_objective_toasts.clear();
+          }
+          bool reset_saved = false;
+          if (city_store_open) {
+            const std::vector<uint8_t> blob =
+                astivale::sim::encode_snapshot(
+                    astivale::sim::snapshot_of(sim, sim.seed()));
+            if (!blob.empty()) {
+              astivale::save::ChunkRow row;
+              row.morton = 0;
+              row.blob = blob;
+              reset_saved = city_store.write_generation(
+                  1, static_cast<int64_t>(sim.tick_count()),
+                  {row});
+            }
+          }
+          g_live_tick.store(
+              static_cast<int64_t>(sim.tick_count()));
+          g_live_population.store(sim.population());
+          g_live_treasury.store(sim.treasury());
+          g_district_count.store(static_cast<int64_t>(
+              sim.districts().district.size()));
+          publish_district_info(sim);
+          LOGI("astivale city=reset generation=1 saved=%d "
+               "pop=%lld hash=%016llx",
+               reset_saved ? 1 : 0,
+               static_cast<long long>(sim.population()),
+               static_cast<unsigned long long>(
+                   sim.state_hash()));
+        }
+      }
       const auto now = std::chrono::steady_clock::now();
       const int64_t frame_micros =
           std::chrono::duration_cast<std::chrono::microseconds>(
@@ -733,6 +793,16 @@ Java_com_astivale_citybuilder_MainActivity_nativeSetSpeed(
           : 1u;
   g_speed.store(snapped);
   LOGI("astivale speed requested=%d snapped=%u", speed, snapped);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeNewCity(
+    JNIEnv* /*env*/, jobject /*thiz*/) {
+  // ADR 0024 slice 2: only stage the request; the sim thread
+  // performs clear_all + re-found in the live loop.
+  g_new_city_requested.store(true);
+  LOGI("astivale new city requested");
+  return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL

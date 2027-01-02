@@ -36,3 +36,13 @@ roads + ghosts + backdrop already read as a town site.
 A only if placement seeding is wanted as game design
 for other reasons. Screenshot decides; do not implement
 before that evidence.
+
+Evidence 2027-01-02 (CI 53230873472): clearing landed but
+the attract shot still reads as a roof-streak slab -- the
+camera (0.52 rad, 1500 m) sits inside the decorative ring,
+so foreground roofs bury the clearing; the district does
+not read empty, it does not read at all. Next step is
+framing, not projection: attract pitch 0.85 rad / 1800 m
+written locally, screenshot decides again. B stays
+unimplemented until a readable shot shows the founding
+district itself looks empty.

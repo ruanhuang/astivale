@@ -1,7 +1,9 @@
 # ADR 0024: New-city reset (design)
 
-Status: slice 1 written locally 2027-01-02 (clear_all + test);
-slices 2-3 not yet.
+Status: slice 1 in CI (clear_all + test, commit 07281a3);
+slice 2 written locally 2027-01-02 (live-loop reset +
+intent proof + two-tap palette button + smoke launch 5),
+unverified until its CI/emulator run; slice 3 not yet.
 
 Problem: the shell loads-or-founds one city forever (ADR
 0014). A player who bankrupts or mis-zones a city has no
@@ -35,5 +37,8 @@ Decision (slices):
   outside the store transaction.
 - Slice 3: objectives/HUD reset with the new city;
   command log restarts empty (new seed = founding seed).
+  Tracker/toast reset + staged-queue clear() written with
+  slice 2 locally 2027-01-02; HUD palette state (district/
+  tool) intentionally kept, it is player preference.
 
 Not in scope: multiple save slots, cloud save, undo.

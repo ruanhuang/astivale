@@ -240,6 +240,15 @@ class PlayerCommandQueue {
     }
     return staged.size();
   }
+  // ADR 0024 slice 3: drop staged commands (new-city reset
+  // must not replay the old city's tools into the new one).
+  // Returns how many were dropped.
+  size_t clear() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const size_t dropped = pending_.size();
+    pending_.clear();
+    return dropped;
+  }
   size_t size() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return pending_.size();

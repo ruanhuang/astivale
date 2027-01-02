@@ -117,6 +117,15 @@ sleep 10
 # sound and streaks were density/framing. Keeping steep
 # (3) + fixed attract (4) shots only saves ~1 min CI and
 # ~2-3 MB artifact per run.
+# Fifth launch: ADR 0024 slice 2 reset proof. new_city=1
+# must clear the store in the live loop and re-found as
+# generation 1 (city=reset), not load generation 5.
+"$ADB" shell am force-stop "$PKG" || true
+sleep 2
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei new_city 1 | tee "$OUT/launch5.log"
+sleep 10
+"$ADB" exec-out screencap -p > "$OUT/screenshot-reset.png" || true
+"$ADB" logcat -d > "$OUT/logcat-reset.txt" || true
 ls -l "$OUT"
 
 FAIL=0
@@ -170,6 +179,10 @@ grep -q "astivale debug draw mode=4" "$OUT/logcat-fixed.txt" \
 # read_generation chunk-count bug made it fall back).
 grep -q "astivale city=loaded generation=3 saved=1" "$OUT/logcat-steep.txt" \
   || { echo "FAIL third launch did not load persisted city generation 3"; FAIL=1; }
+grep -q "astivale city=reset generation=1 saved=1" "$OUT/logcat-reset.txt" \
+  || { echo "FAIL new_city reset did not re-found generation 1"; FAIL=1; }
+[ -s "$OUT/screenshot-reset.png" ] \
+  || { echo "FAIL reset screenshot empty"; FAIL=1; }
 if grep -E "FATAL EXCEPTION|ANR in $PKG|Process: $PKG, PID" \
      "$OUT/logcat.txt" >/dev/null; then
   echo "FAIL crash/ANR markers in logcat"; FAIL=1

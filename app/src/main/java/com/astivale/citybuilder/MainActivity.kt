@@ -31,6 +31,7 @@ class MainActivity : GameActivity() {
     private external fun nativeGetStats(): String
     private external fun nativePlayerTool(tool: Int, district: Int, amount: Long, cellX: Int, cellZ: Int): Boolean
     private external fun nativeSetSpeed(speed: Int)
+    private external fun nativeNewCity(): Boolean
     private external fun nativeSetDebugDraw(mode: Int)
     private external fun nativeSetThermalSevere(severe: Boolean)
     private external fun nativeCameraGesture(kind: Int, a: Float, b: Float): Boolean
@@ -114,6 +115,9 @@ class MainActivity : GameActivity() {
     private var incomeTaxStep = 2
     private var propertyTaxStep = 2
     private var paletteFeedback = ""
+    // ADR 0024 slice 2: two-tap new-city confirm; first tap
+    // arms for 5 s, second tap inside the window resets.
+    private var newCityArmedAtMs = 0L
     // Smoke-only scripted camera check, deferred to the first
     // stats tick: in onCreate the sim thread has not published
     // district info yet (len=0 in run 53191031768).
@@ -221,6 +225,14 @@ class MainActivity : GameActivity() {
             // path as the touch drag; native validates).
             val roadTool = if (savedInstanceState == null)
                 intent?.getIntExtra("road_tool", 0) ?: 0 else 0
+            // ADR 0024 slice 2 smoke proof: new_city=1 stages
+            // a reset the native live loop applies (no race
+            // with load-or-found; fresh launch only).
+            if (savedInstanceState == null &&
+                (intent?.getIntExtra("new_city", 0) ?: 0) != 0) {
+                val accepted = nativeNewCity()
+                Log.i(TAG, "astivale new city intent accepted=$accepted")
+            }
             if (roadTool != 0) {
                 val district = intent?.getIntExtra("district", 0) ?: 0
                 val x0 = intent?.getIntExtra("road_x0", -1) ?: -1
@@ -359,6 +371,38 @@ class MainActivity : GameActivity() {
         }) {
             propertyTaxStep = (propertyTaxStep + 1) % propertyTaxSteps.size
             applyPolicy(19, propertyTaxSteps[propertyTaxStep])
+        })
+        policy.addView(btn({
+            val vi = Locale.getDefault().language == "vi"
+            val armed = System.currentTimeMillis() -
+                newCityArmedAtMs in 1..5000
+            when {
+                armed && vi -> "Chạm nữa để xóa thành phố!"
+                armed -> "Tap again to erase city!"
+                vi -> "Thành phố mới"
+                else -> "New city"
+            }
+        }) {
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - newCityArmedAtMs in 1..5000) {
+                newCityArmedAtMs = 0L
+                var accepted = false
+                if (loadError == null) try {
+                    accepted = nativeNewCity()
+                } catch (t: Throwable) {
+                    Log.e(TAG, "native new city failed", t)
+                }
+                paletteFeedback = if (accepted)
+                    "OK new city" else "REJECTED new city"
+                Log.i(TAG, "astivale palette new city " +
+                    "accepted=$accepted")
+            } else {
+                newCityArmedAtMs = nowMs
+                paletteFeedback =
+                    if (Locale.getDefault().language == "vi")
+                        "Chạm Thành phố mới lần nữa trong 5 giây để xóa"
+                    else "Tap New city again within 5 s to erase"
+            }
         })
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

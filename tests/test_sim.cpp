@@ -3414,6 +3414,15 @@ int main() {
     assert(road_q.drain_into(road_sim, 1) == 1);
     road_sim.tick();
     assert(road_sim.roads().is_road(0, 2, 1));
+    // ADR 0024 slice 3: clear drops staged tools exactly.
+    sim::PlayerCommandQueue reset_q;
+    assert(reset_q.push_tool(sim::PlayerTool::kBuildHomes,
+                             0, 10));
+    assert(reset_q.push_road(sim::PlayerTool::kPaveRoad, 0,
+                             1, 1, 4, 1));
+    assert(reset_q.clear() == 2);
+    assert(reset_q.size() == 0);
+    assert(reset_q.clear() == 0);
     std::printf("player queue ok staged=8 cap=256 threads=200\n");
   }
 

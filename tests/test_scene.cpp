@@ -254,10 +254,11 @@ int main() {
                         cr[2]*a.normal[2];
       if (dot != -1.0f) return 50;
     }
-    // Attract pitch sits above the grazing streak zone
-    // and below the clean steep shot (0.62 rad).
-    if (!(Camera::kAttractPitch > Camera::kMinPitch &&
-          Camera::kAttractPitch < 0.62f &&
+    // Attract pitch sits above the grazing streak zone;
+    // 0.85 rad since the clearing screenshot (53230873472)
+    // showed 0.52 rad still roof-streaked.
+    if (!(Camera::kAttractPitch > 0.62f &&
+          Camera::kAttractPitch < 1.0f &&
           Camera::kMinPitch > 0.25f))
       return 49;
     Camera cam;
