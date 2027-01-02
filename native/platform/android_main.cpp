@@ -58,6 +58,13 @@ std::atomic<int64_t> g_applied_tools{0};
 // re-found) so the Kotlin intent extra never races
 // load-or-found at startup.
 std::atomic<bool> g_new_city_requested{false};
+// ADR 0026 slice 4c: founding request deferred to the sim
+// thread, which alone knows the live next district id.
+// Substituting from g_district_count in JNI raced startup
+// (count still the founding-pair default before load), so
+// founding D3+ right after relaunch staged a stale id and
+// Sim refused it. One pending founding at a time.
+std::atomic<bool> g_found_district_pending{false};
 // ADR 0019 slice 3: player camera (presentation only, never
 // sim state). JNI gestures mutate under mutex; render thread
 // copies per frame. Until the first gesture the renderer
@@ -625,6 +632,7 @@ extern "C" void android_main(struct android_app* app) {
           LOGE("astivale city reset FAILED clear; old city kept");
         } else {
           g_player_queue.clear();
+          g_found_district_pending.store(false);
           sim = founding;
           for (int i = 0; i < 3600; ++i) sim.tick();
           live_generation = 1;
@@ -679,6 +687,21 @@ extern "C" void android_main(struct android_app* app) {
       clock.set_thermal_severe(g_thermal_severe.load());
       const int64_t ticks = clock.advance(frame_micros);
       if (ticks > 0) {
+        if (g_found_district_pending.exchange(false)) {
+          int64_t max_id = -1;
+          for (int32_t d : sim.districts().district)
+            if (d > max_id) max_id = d;
+          const bool staged = g_player_queue.push_tool(
+              astivale::sim::PlayerTool::kFoundDistrict,
+              static_cast<int32_t>(max_id + 1), 0, -1, -1);
+          LOGI("astivale district founding staged "
+               "district=%lld ok=%d",
+               static_cast<long long>(max_id + 1),
+               staged ? 1 : 0);
+        }
+        const size_t districts_before =
+            sim.districts().district.size();
+        const auto expansion_before = sim.last_expansion();
         const size_t applied = g_player_queue.drain_into(
             sim, sim.tick_count() + 1);
         if (applied > 0) {
@@ -687,6 +710,26 @@ extern "C" void android_main(struct android_app* app) {
           LOGI("astivale tool applied count=%zu tick=%lld",
                applied,
                static_cast<long long>(sim.tick_count() + 1));
+          // ADR 0026 slice 4b: founding outcome is smoke/HUD
+          // evidence; a refused founding logs its reason
+          // instead of failing silently.
+          if (sim.districts().district.size() !=
+              districts_before) {
+            LOGI("astivale district founded count=%zu "
+                 "treasury=%lld",
+                 sim.districts().district.size(),
+                 static_cast<long long>(sim.treasury()));
+            publish_district_info(sim);
+          } else if (sim.last_expansion().district !=
+                         expansion_before.district ||
+                     sim.last_expansion().reason !=
+                         expansion_before.reason) {
+            LOGI("astivale district founding refused "
+                 "district=%d reason=%lld",
+                 sim.last_expansion().district,
+                 static_cast<long long>(
+                     sim.last_expansion().reason));
+          }
         }
         for (int64_t i = 0; i < ticks; ++i) sim.tick();
         ticks_since_save += ticks;
@@ -821,13 +864,22 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_astivale_citybuilder_MainActivity_nativePlayerTool(
     JNIEnv* /*env*/, jobject /*thiz*/, jint tool, jint district,
     jlong amount, jint cell_x, jint cell_z) {
-  // ADR 0026 slice 3b: founding targets the expected new
-  // id, which only native knows live; the shell sends
-  // district=0/amount=0 and native substitutes the count.
-  // Sim still re-checks id + quote, so a stale double-tap
-  // fails closed instead of founding twice.
-  if (tool == 23)
-    district = static_cast<jint>(g_district_count.load());
+  // ADR 0026 slice 4c: founding is deferred to the sim
+  // thread (live next id there; JNI count can be stale at
+  // startup). Amount/cell validate here like the pure
+  // mapping; Sim still re-checks id + quote, and a second
+  // tap while one founding is pending is rejected.
+  if (tool == 23) {
+    const bool valid = amount == 0 && cell_x == -1 &&
+                       cell_z == -1;
+    const bool accepted =
+        valid && !g_found_district_pending.exchange(true);
+    LOGI("astivale tool %s tool=23 district=-1 amount=%lld "
+         "cell=%d,%d",
+         accepted ? "accepted" : "rejected",
+         static_cast<long long>(amount), cell_x, cell_z);
+    return accepted ? JNI_TRUE : JNI_FALSE;
+  }
   const bool accepted = g_player_queue.push_tool(
       static_cast<astivale::sim::PlayerTool>(
           static_cast<uint32_t>(tool)),

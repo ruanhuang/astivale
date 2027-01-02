@@ -379,10 +379,10 @@ int main() {
       if (dot != -1.0f) return 50;
     }
     // Attract pitch sits above the grazing streak zone;
-    // 0.85 rad since the clearing screenshot (53230873472)
-    // showed 0.52 rad still roof-streaked.
+    // 1.0 rad since CI 53256784160 (0.85 still foreground-
+    // streaked after near-ring thinning to 10%).
     if (!(Camera::kAttractPitch > 0.62f &&
-          Camera::kAttractPitch < 1.0f &&
+          Camera::kAttractPitch < 1.1f &&
           Camera::kMinPitch > 0.25f))
       return 49;
     Camera cam;

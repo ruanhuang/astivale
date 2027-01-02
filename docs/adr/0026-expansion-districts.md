@@ -80,3 +80,19 @@ no intermediate APK to Nam.
   kAddResidents stays an internal seeding command.
   Tests: guarded district 5 spends/queues nothing;
   after founding district 2 the same build queues.
+- Slice 4b (emulator proof, local 2027-01-02): smoke
+  gains a fifth launch (tool 23) before the reset launch;
+  startup months put pop past the 1000 gate, so founding
+  must succeed end-to-end (tool accepted district=2,
+  "district founded count=3", expansion line advances to
+  D3/2000, screenshot). Shell logs founding outcome /
+  refusal reason after tool drain instead of silence.
+  Unverified until CI emulator run.
+- Slice 4c (deferred founding, local 2027-01-02): JNI
+  tool 23 no longer substitutes the expected id from the
+  published district count (stale founding-pair default
+  before load made D3+ founding right after relaunch
+  stage a wrong id and get refused). It sets a pending
+  flag; the sim thread stages kFoundDistrict with the
+  live max_id+1 before draining, Sim re-checks quote.
+  Second tap while pending rejected; reset clears it.

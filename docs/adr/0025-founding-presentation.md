@@ -200,3 +200,8 @@ the attract foreground (CI 53246277223 bottom half dark
 carpet at uniform 65% flatten). Host: near standing
 224/1521 (14.7%), far 1973/5574 (35.4%), overall
 3482/10920; ctest 21/21. Screenshot verdict after push.
+- Attract pitch 0.85 -> 1.0 rad (local 2027-01-02):
+  CI 53256784160 screenshot (near-ring survival 10%)
+  still shows dark foreground streak bands below a
+  readable founding town; steepen one variable, distance
+  unchanged 1500 m. Screenshot verdict next CI.

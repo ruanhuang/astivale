@@ -50,9 +50,11 @@ presentation ADR 0025 option B: playable clearing,
 backdrop taper/thinning, warm founding plot, aggregate
 house projection wired into shell scene, dynamic
 clearing by live district ids, backdrop desaturation
-flag so the playable town dominates; expansion-district
-eligibility/cost pure core + kFoundDistrict command
-ADR 0026 slices 1-2, player tool next),
+flag so the playable town dominates; expansion districts
+ADR 0026 slices 1-4 CI/emulator-verified (eligibility/
+cost core, kFoundDistrict command, palette tool + HUD
+gate line, headless balance probe; emulator founding
+proof + deferred founding local, unverified),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with

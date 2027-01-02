@@ -117,7 +117,19 @@ sleep 10
 # sound and streaks were density/framing. Keeping steep
 # (3) + fixed attract (4) shots only saves ~1 min CI and
 # ~2-3 MB artifact per run.
-# Fifth launch: ADR 0024 slice 2 reset proof. new_city=1
+# Fifth launch: ADR 0026 slice 4b expansion proof. Each
+# launch advances one startup month, so by now pop is past
+# the 1000 gate for district 2 and treasury covers 50000;
+# tool 23 must found it end-to-end (palette -> queue -> Sim)
+# and the expansion line must advance to D3.
+"$ADB" shell am force-stop "$PKG" || true
+sleep 2
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei tool 23 | tee "$OUT/launch-expand.log"
+grep -q "^Error" "$OUT/launch-expand.log" && { echo "FAIL am start (expansion) error"; exit 1; }
+sleep 12
+"$ADB" exec-out screencap -p > "$OUT/screenshot-expansion.png" || true
+"$ADB" logcat -d > "$OUT/logcat-expansion.txt" || true
+# Sixth launch: ADR 0024 slice 2 reset proof. new_city=1
 # must clear the store in the live loop and re-found as
 # generation 1 (city=reset), not load generation 5.
 "$ADB" shell am force-stop "$PKG" || true
@@ -183,6 +195,16 @@ grep -q "astivale debug draw mode=4" "$OUT/logcat-fixed.txt" \
 # read_generation chunk-count bug made it fall back).
 grep -q "astivale city=loaded generation=3 saved=1" "$OUT/logcat-steep.txt" \
   || { echo "FAIL third launch did not load persisted city generation 3"; FAIL=1; }
+grep -q "astivale tool accepted tool=23 district=-1 amount=0" "$OUT/logcat-expansion.txt" \
+  || { echo "FAIL expansion tool not accepted"; FAIL=1; }
+grep -q "astivale district founding staged district=2 ok=1" "$OUT/logcat-expansion.txt" \
+  || { echo "FAIL expansion founding not staged by sim thread"; FAIL=1; }
+grep -q "astivale district founded count=3" "$OUT/logcat-expansion.txt" \
+  || { echo "FAIL district 2 not founded end-to-end"; FAIL=1; }
+grep -q "astivale expansion: next D3 need pop 2000" "$OUT/logcat-expansion.txt" \
+  || { echo "FAIL expansion line did not advance to D3"; FAIL=1; }
+[ -s "$OUT/screenshot-expansion.png" ] \
+  || { echo "FAIL expansion screenshot empty"; FAIL=1; }
 grep -q "astivale city=reset generation=1 saved=1" "$OUT/logcat-reset.txt" \
   || { echo "FAIL new_city reset did not re-found generation 1"; FAIL=1; }
 [ -s "$OUT/screenshot-reset.png" ] \
