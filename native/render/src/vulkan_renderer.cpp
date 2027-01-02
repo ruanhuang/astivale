@@ -799,7 +799,8 @@ bool VulkanRenderer::draw_frame(float time_sec,
              debug_draw_mode_ == 5 ||
              debug_draw_mode_ == 6 ||
              debug_draw_mode_ == 7 ||
-             debug_draw_mode_ == 8) {
+             debug_draw_mode_ == 8 ||
+             debug_draw_mode_ == 9) {
     Camera fixed;  // reproducible attract framing
     fixed.yaw = 0.6f;
     fixed.pitch = Camera::kAttractPitch;
@@ -855,19 +856,24 @@ bool VulkanRenderer::draw_frame(float time_sec,
   // clean boxes => density/aliasing presentation. Mode 7
   // streaked (53219301236); mode 8 = mode 7 + cull-off
   // pipeline: clean => winding/cull, streaked => vertex
-  // data/transform.
+  // data/transform. Mode 8 streaked (53222517982) =>
+  // not culling. Mode 9: exactly one mid-city instance;
+  // a stretched bar => per-instance transform/scale,
+  // a clean box => overlap/presentation.
   if (debug_draw_mode_ != 2 && debug_draw_mode_ != 5 &&
       debug_draw_mode_ != 6 && debug_draw_mode_ != 7 &&
-      debug_draw_mode_ != 8)
+      debug_draw_mode_ != 8 && debug_draw_mode_ != 9)
     vkCmdDrawIndexed(cmd, 36, 1, 0, 0, m.instance_count);
   if (debug_draw_mode_ != 1) {
     const uint32_t draw_count =
         debug_draw_mode_ == 6 ? m.instance_count / 2
+        : debug_draw_mode_ == 9 ? 1u
         : (debug_draw_mode_ == 7 || debug_draw_mode_ == 8)
               ? 100u
                                 : m.instance_count;
     const uint32_t first_instance =
-        (debug_draw_mode_ == 7 || debug_draw_mode_ == 8)
+        (debug_draw_mode_ == 7 || debug_draw_mode_ == 8 ||
+         debug_draw_mode_ == 9)
             ? m.instance_count / 2
             : 0u;
     vkCmdDrawIndexed(cmd, 36, draw_count, 0, 0,

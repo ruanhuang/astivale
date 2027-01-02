@@ -64,8 +64,12 @@ with occupied/reserved building cells.
   zoning demand: no streets 700 milli (never stalls),
   coverage saturates at 128 cells, connected network
   (largest component share) adds up to +150 scaled by
-  coverage, cap 1150 [GT]. Later: edge connectivity
-  gates external migration bonus.
+  coverage, cap 1150 [GT].
+- Slice 4c (local): edge_connection_bonus_milli adds
+  up to +40 milli migration utility when the road
+  network touches the district edge, scaled by
+  coverage (saturates 128 cells) and largest-component
+  share; lone edge stub earns ~0 [GT].
 
 Not in scope: routing/vehicles on roads (P2 bench stays
 separate), bridges, one-way, road tiers.

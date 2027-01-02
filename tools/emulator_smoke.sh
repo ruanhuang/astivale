@@ -149,6 +149,15 @@ sleep 2
 sleep 10
 "$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-nocull.png" || true
 "$ADB" logcat -d > "$OUT/logcat-fixed-nocull.txt" || true
+
+# Launch 9: single mid-city instance (debug_draw 9).
+# Mode 8 cull-off streaked (53222517982): not culling.
+"$ADB" shell am force-stop "$PKG" || true
+sleep 2
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 9 | tee "$OUT/launch9.log"
+sleep 12
+"$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-single.png" || true
+"$ADB" logcat -d > "$OUT/logcat-fixed-single.txt" || true
 ls -l "$OUT"
 
 FAIL=0

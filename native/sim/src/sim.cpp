@@ -618,11 +618,17 @@ void Sim::tick() {
               row < districts_.size()
                   ? districts_.transit_capacity[row]
                   : 0);
+      // ADR 0023 slice 4c: streets reaching the district
+      // edge are the outside link, easing arrival.
+      const int64_t edge_bonus = edge_connection_bonus_milli(
+          roads_.touches_edge(d), roads_.road_count(d),
+          roads_.largest_component_cells(d));
       const int64_t utility_delta =
           residents == 0 && d_homes > 0
-              ? 250  // new district with homes attracts settlers
+              ? 250 + edge_bonus  // settlers, road-assisted
               : (utility_milli - 500) + employment_milli -
-                    tax_burden_milli - commute_penalty;
+                    tax_burden_milli - commute_penalty +
+                    edge_bonus;
       external_migration(&cohorts_, seed_, tick_, d, vacant,
                          utility_delta,
                          /*base_out_per_mille=*/20,

@@ -339,6 +339,26 @@ inline int64_t road_access_factor_milli(int64_t road_cells,
          coverage * connected * 150 / 1000000;
 }
 
+// ADR 0023 slice 4c: edge-connection migration bonus
+// [GT]. A road network reaching the district boundary
+// is the outside-world link: up to +40 milli utility,
+// scaled by coverage (saturates 128 cells) and by the
+// largest component share, so a lone edge stub earns
+// ~0. No edge contact / hostile counts earn 0.
+inline int64_t edge_connection_bonus_milli(
+    bool touches_edge, int64_t road_cells,
+    int64_t largest_component) {
+  if (!touches_edge || road_cells <= 0 ||
+      largest_component <= 0)
+    return 0;
+  if (largest_component > road_cells)
+    largest_component = road_cells;
+  const int64_t coverage =
+      road_cells >= 128 ? 1000 : road_cells * 1000 / 128;
+  const int64_t connected = largest_component * 1000 / road_cells;
+  return coverage * connected * 40 / 1000000;
+}
+
 // ADR 0023 slice 4: zoning claim anchor that respects
 // roads. Same seeded-scatter selection as
 // find_free_anchor (smallest splitmix64 hash), but an

@@ -3720,6 +3720,44 @@ int main() {
                 (long long)bare_q, (long long)road_q);
   }
 
+  // ADR 0023 slice 4c: edge-connection migration bonus.
+  {
+    assert(sim::edge_connection_bonus_milli(false, 128, 128) == 0);
+    assert(sim::edge_connection_bonus_milli(true, 0, 0) == 0);
+    assert(sim::edge_connection_bonus_milli(true, -3, 99) == 0);
+    assert(sim::edge_connection_bonus_milli(true, 128, 128) == 40);
+    assert(sim::edge_connection_bonus_milli(true, 128, 64) == 20);
+    assert(sim::edge_connection_bonus_milli(true, 1, 1) == 0);
+    // Wiring A/B: identical towns, edge-cross roads vs
+    // same-length interior cross; edge town attracts at
+    // least as many, strictly more over 12 months.
+    auto town = [](bool edge) {
+      sim::Sim s(11);
+      s.enqueue({1, sim::CommandType::kBuildHomes, 3000, 0});
+      s.enqueue({1, sim::CommandType::kAddJobs, 1000, 0});
+      s.enqueue({1, sim::CommandType::kAddResidents, 500, 0});
+      if (edge) {
+        s.enqueue({1, sim::CommandType::kPaveRoad,
+                   sim::pack_road_segment(0, 32, 63, 32), 0});
+        s.enqueue({1, sim::CommandType::kPaveRoad,
+                   sim::pack_road_segment(32, 0, 32, 63), 0});
+      } else {
+        s.enqueue({1, sim::CommandType::kPaveRoad,
+                   sim::pack_road_segment(10, 32, 53, 32), 0});
+        s.enqueue({1, sim::CommandType::kPaveRoad,
+                   sim::pack_road_segment(32, 10, 32, 53), 0});
+      }
+      for (int i = 0; i < 3600 * 12; ++i) s.tick();
+      return s.population();
+    };
+    const int64_t interior_pop = town(false);
+    const int64_t edge_pop = town(true);
+    assert(edge_pop > interior_pop);
+    std::printf("edge bonus ok 0..40 pop interior=%lld "
+                "edge=%lld\n",
+                (long long)interior_pop, (long long)edge_pop);
+  }
+
   // ADR 0022 slice 2: zoning development claims cells.
   // Cap 8 claims/district/month, one unit per claimed
   // cell, round-robin across kinds; the rest stays
