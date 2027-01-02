@@ -702,6 +702,28 @@ int main() {
                housing_only, t, 0) == -1);
     std::printf("utility weights band0 housing=300 band4=200 "
                 "weighted=275\n");
+
+  // Occupancy housing need (slice 6z): spacious 1000, full
+  // 700, overcrowded decays, no homes 0, hostile clamps.
+  {
+    assert(sim::housing_need_milli(0, 3000) == 1000);
+    assert(sim::housing_need_milli(1500, 3000) == 1000);
+    assert(sim::housing_need_milli(2250, 3000) == 850);
+    assert(sim::housing_need_milli(3000, 3000) == 700);
+    assert(sim::housing_need_milli(6000, 3000) == 350);
+    assert(sim::housing_need_milli(12000, 3000) == 175);
+    assert(sim::housing_need_milli(100, 0) == 0);
+    assert(sim::housing_need_milli(0, 0) == 0);
+    assert(sim::housing_need_milli(-5, 3000) == 1000);
+    assert(sim::housing_need_milli(100, -3) == 0);
+    int64_t prev = 1001;
+    for (int64_t r = 0; r <= 9000; r += 137) {
+      const int64_t h = sim::housing_need_milli(r, 3000);
+      assert(h >= 0 && h <= 1000 && h <= prev);
+      prev = h;
+    }
+    std::printf("housing need empty=1000 full=700 2x=350\n");
+  }
   }
   // Per-district built state (ADR 0004): homes/jobs/services
   // honour the command district; only the district with homes
@@ -3328,12 +3350,13 @@ int main() {
                  sums[2].needs.safety > 0 &&
                  sums[2].needs.transport > 0 &&
                  sums[2].needs.environment > 0);
-          // Exact host value 523: above the 6p cap
-          // but still below the 600 objective floor,
-          // so full seeding is necessary, not
-          // sufficient -- service density/staffing
-          // must still grow with population.
-          assert(sums[2].utility_milli == 523);
+          // Exact host value 588 (523 before slice 6z
+          // occupancy housing): above the 6p cap but
+          // still below the 600 objective floor, so
+          // full seeding is necessary, not sufficient
+          // -- service density/staffing must still
+          // grow with population.
+          assert(sums[2].utility_milli == 588);
         }
         // Slice 6t probe: one more seed-sized service
         // round in D2 (all seven +500, no homes/jobs),
@@ -3371,12 +3394,13 @@ int main() {
                 (long long)d.district,
                 (long long)d.residents,
                 (long long)d.utility_milli);
-          assert(sums[2].residents == 936);
-          // Exact: the extra round lifts D2 past the
-          // 600 floor (669) while the founding pair
-          // dilutes to ~500 -- utility is a per-
-          // district treadmill, not a one-time fix.
-          assert(sums[2].utility_milli == 669);
+          assert(sums[2].residents == 1013);
+          // Exact (slice 6z re-baseline): the extra
+          // round lifts D2 past the 600 floor (757,
+          // was 669) while the founding pair dilutes
+          // to 560/598 -- utility is a per-district
+          // treadmill, not a one-time fix.
+          assert(sums[2].utility_milli == 757);
           // Slice 6u probe: objective 3 reads resident-
           // weighted citywide utility (sim.cpp/android
           // shell), not the best district. D2 at 669
@@ -3396,9 +3420,9 @@ int main() {
               "pop=%lld\n",
               (long long)city_util, (long long)umin,
               (long long)rsum);
-          assert(city_util == 557);
-          assert(umin == 495);
-          assert(rsum == 2656);
+          assert(city_util == 633);
+          assert(umin == 560);
+          assert(rsum == 2884);
           assert(umin < city_util);
           assert(city_util < sums[2].utility_milli);
         }
@@ -3459,16 +3483,18 @@ int main() {
               (long long)(rsum > 0 ? wsum / rsum : 0),
               (long long)rsum,
               (long long)active.treasury());
-          // Exact: rotating rounds lift citywide
-          // 557 -> 582 but still below 600; D0 (1599
-          // residents) only reaches 540 on the same
-          // +500 round that takes D1 (350) to 666 --
-          // rounds must scale with district size.
-          assert(rsum == 2963);
-          assert(wsum / rsum == 582);
-          assert(sums[0].utility_milli == 540);
-          assert(sums[1].utility_milli == 666);
-          assert(sums[2].utility_milli == 622);
+          // Exact (slice 6z re-baseline): rotating
+          // rounds lift citywide 633 -> 653, every
+          // district >= 600 (602/794/685 at pop
+          // 3214); D0 (1737 residents) still gains
+          // least from the same +500 round that
+          // takes D1 (393) to 794 -- rounds must
+          // scale with district size.
+          assert(rsum == 3214);
+          assert(wsum / rsum == 653);
+          assert(sums[0].utility_milli == 602);
+          assert(sums[1].utility_milli == 794);
+          assert(sums[2].utility_milli == 685);
         }
         // Slice 6w probe: a double round (+1000 all
         // seven) in D0 alone, twelve months: does
@@ -3519,20 +3545,21 @@ int main() {
               (long long)(rsum > 0 ? wsum / rsum : 0),
               (long long)rsum,
               (long long)active.treasury());
-          // Exact: size-scaled round clears the
-          // floor everywhere (606/608/600, citywide
-          // 604 at pop 3150). Objective 3's utility
-          // leg is reachable at ~3k pop with rotating
-          // size-scaled service rounds; treasury
-          // still grows (3.08M) -- money never binds.
-          assert(rsum == 3150);
-          assert(wsum / rsum == 604);
+          // Exact (slice 6z re-baseline): size-scaled
+          // round clears the floor everywhere
+          // (655/681/660, citywide 659 at pop 3455).
+          // Objective 3's utility leg is reachable
+          // at ~3.5k pop with rotating size-scaled
+          // service rounds; treasury still grows
+          // (3.10M) -- money never binds.
+          assert(rsum == 3455);
+          assert(wsum / rsum == 659);
           for (const auto& d : sums)
             assert(d.utility_milli >= 600);
         }
         auto grown = active;
-        // Slice 6x probe: from the 6w state (pop 3150,
-        // citywide utility 604) can objective 2's
+        // Slice 6x probe: from the 6w state (pop 3455,
+        // citywide utility 659) can objective 2's
         // 5000-pop leg be reached while holding
         // utility >= 600? Leg A idle 24 months;
         // prints decide the exact asserts.
@@ -3565,12 +3592,13 @@ int main() {
               (long long)active.treasury());
           assert(rsum > 0);
           if (leg == 3) {
-            // Exact idle decay: utility 604 -> 471 and
-            // pop shrinks 3150 -> 3008 in 24 months
-            // (condition decay + dilution); standing
-            // still loses objective 3's floor.
-            assert(rsum == 3008);
-            assert(wsum / rsum == 471);
+            // Exact idle decay (slice 6z re-baseline):
+            // utility 659 -> 544 and pop shrinks
+            // 3455 -> 3265 in 24 months (condition
+            // decay + dilution); standing still loses
+            // objective 3's floor.
+            assert(rsum == 3265);
+            assert(wsum / rsum == 544);
           }
         }
         // Slice 6y probe: same 6w state, active leg:
@@ -3663,18 +3691,20 @@ int main() {
                 (long long)grown.treasury());
             assert(rsum > 0);
             if (leg == 3) {
-              // Exact: pop leg clears 5000 (5569) but
-              // citywide utility collapses to 429 --
-              // housing need is vacant-share (full
-              // districts read ~200-285) and food is
-              // goods-capped (~250-330), so utility
-              // >=600 at objective 3's 10000 pop is
-              // structurally unreachable under the
-              // current needs formula. Design fix
-              // queued (occupancy-based housing).
-              assert(rsum == 5569);
-              assert(wsum / rsum == 429);
-              assert(sums[0].needs.housing < 300);
+              // Exact (slice 6z re-baseline): pop leg
+              // clears 5000 (5836) but citywide utility
+              // still falls to 482 (was 429 under
+              // vacant-share housing). Occupancy housing
+              // now reads 395-547 -- the utility gate
+              // (power/water coverage as homes grow)
+              // scales it down -- and food stays
+              // goods-capped (210-292), so utility
+              // >=600 at objective 3's 10000 pop needs
+              // the food/goods and utility-capacity
+              // legs fixed next, not housing.
+              assert(rsum == 5836);
+              assert(wsum / rsum == 482);
+              assert(sums[0].needs.housing < 600);
               assert(sums[0].needs.food < 350);
             }
             if (leg == 1)
@@ -3769,13 +3799,12 @@ int main() {
         std::printf("shell-start d3_month=%lld\n",
                     static_cast<long long>(d3_month));
         // One seed carries the real start to D3:
-        // gate at month 12 total (8 months after
-        // founding D2), treasury 841250 -- the still-
-        // growing founding pair supplies what the
-        // synthetic slice-6c city lacked. Expansion
-        // cadence from a fresh city: D2 month 4
-        // (month 2 if building early), D3 month 12.
-        assert(d3_month == 12);
+        // gate at month 11 total (slice 6z occupancy
+        // housing speeds migration; was month 12).
+        // Expansion cadence from a fresh city: D2
+        // month 4 (month 2 if building early), D3
+        // month 11.
+        assert(d3_month == 11);
         // Objectives + D1-role probe (slices 6k/6l):
         // same full loop extended to month 36 with no
         // builds after the D2 seed. When do objectives
@@ -3863,19 +3892,19 @@ int main() {
         // Objective 1 lands exactly at the D2 gate
         // (month 4, grant paid same month). Objective
         // 2 (pop 5000) is unreachable by month 36 on
-        // one seed: pop asymptotes ~2470 and utility
-        // dilutes 865 -> 426 as services are outgrown
-        // (below objective 3's 600 floor from month
-        // 10), so the mid-game decision is services +
-        // more building, not waiting. D1 neither drains
-        // nor booms: 100 -> ~306 residents, a stable
-        // ~12% suburb share.
+        // one seed: pop asymptotes ~2688 (slice 6z
+        // re-baseline, was ~2470) and utility dilutes
+        // to 496 as services are outgrown, so the
+        // mid-game decision is services + more
+        // building, not waiting. D1 neither drains
+        // nor booms: 100 -> ~337 residents, a stable
+        // ~13% suburb share.
         assert(obj1_month == 4);
         assert(obj2_month == -1);
-        assert(obj.population() > 2400 &&
-               obj.population() < 2500);
-        assert(final_utility > 400 && final_utility < 500);
-        assert(final_d1 > 280 && final_d1 < 330);
+        assert(obj.population() > 2600 &&
+               obj.population() < 2750);
+        assert(final_utility > 450 && final_utility < 550);
+        assert(final_d1 > 320 && final_d1 < 360);
         assert(obj.objectives_paid() == 1);
         // D3-seed continuation probe (slice 6n): active
         // player founds + seeds D3 at the month-12 gate
@@ -3951,7 +3980,8 @@ int main() {
         std::printf("shell-start cont_obj2=%lld\n",
                     static_cast<long long>(cont_obj2));
         // Two seeds still asymptote below objective 2
-        // (pop ~3204 at month 48, utility 384):
+        // (pop ~3496 at month 48, utility 454; slice
+        // 6z re-baseline):
         // expansion alone never reaches 5000, each
         // seeded district adds ~700 residents against
         // +1000 pop gates, so densifying existing
@@ -3959,8 +3989,8 @@ int main() {
         // is the required mid-game action, and the
         // dilution hint (6m) fires throughout.
         assert(cont_obj2 == -1);
-        assert(cont.population() > 3100 &&
-               cont.population() < 3300);
+        assert(cont.population() > 3400 &&
+               cont.population() < 3600);
         assert(cont.objectives_paid() == 1);
         // Densification probe (slice 6o):
         // same two-seed leg plus a seed-sized build
@@ -4025,15 +4055,16 @@ int main() {
             static_cast<long long>(dens_obj2),
             static_cast<long long>(dens_util600));
         // Active densification reaches objective 2 at
-        // month 33 (pop 6322 by month 48, grant 2
-        // paid), but utility never recovers to 600
-        // despite seed-sized service rounds every 6
-        // months (382 at month 48): the bundle's
+        // month 31 (slice 6z re-baseline; pop 6772 by
+        // month 48, grant 2 paid), but utility never
+        // recovers to 600 despite seed-sized service
+        // rounds every 6 months (445 at month 48):
+        // the bundle's
         // service ratio does not restore utility at
         // scale, so the 6m hint alone may not be
         // actionable -- utility formula/ratio probe
         // queued before any tune.
-        assert(dens_obj2 == 33);
+        assert(dens_obj2 == 31);
         assert(dens_util600 == -1);
         assert(dens.population() > 6000);
         assert(dens.objectives_paid() == 2);
@@ -4049,11 +4080,9 @@ int main() {
               &dens.construction_queue());
           int64_t d2_leisure = -1, d2_scale2_util = -1;
           for (const auto& d : sums) {
-            const int64_t cap = d.homes * 3;
-            const int64_t vacant =
-                cap > d.residents ? cap - d.residents : 0;
             const int64_t housing =
-                cap > 0 ? vacant * 1000 / cap : 0;
+                sim::housing_need_milli(d.residents,
+                                        d.homes * 3);
             if (d.district == 2)
               d2_leisure = d.needs.leisure;
             const auto needs =
@@ -4138,11 +4167,12 @@ int main() {
           // transport/green (seed bundle builds only
           // food/health/education): those needs are 0
           // and doubling every built capacity still
-          // caps utility at 448 < 600. The fix is
+          // caps utility at 532 < 600 (slice 6z
+          // re-baseline, was 448). The fix is
           // building the missing four (6q names them),
           // not more of the built three.
           assert(d2_leisure == 0);
-          assert(d2_scale2_util == 448);
+          assert(d2_scale2_util == 532);
         }
       }
       // Grant wiring (slice 5b): twin cities past 1k pop,

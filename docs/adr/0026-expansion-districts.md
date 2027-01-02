@@ -465,3 +465,18 @@ no intermediate APK to Nam.
   Next design unit: occupancy-based housing need
   (housed share high when capacity >= residents,
   vacant share only a small bonus), then re-probe.
+- Slice 6z (occupancy housing, 2027-01-02, local):
+  housing_need_milli replaces vacant-share at both
+  sites (summary + migration): occupancy <=50% reads
+  1000, full reads 700 [GT], overcrowding decays as
+  700*capacity/residents, no homes 0. Immigration is
+  still capped by vacant capacity separately.
+  Re-baselined probes: 6s D2 utility 523->588, 6t
+  669->757, 6u citywide 557->633, 6v 582->653 (all
+  districts >=600), 6w 604->659 at pop 3455, 6x idle
+  decay 659->544/24mo, 6y grow leg pop 5836 utility
+  482 (was 429) -- objective 3 still blocked, now by
+  food goods-cap (210-292) and the power/water gate
+  scaling housing (395-547), not housing itself.
+  D3 gate month 12->11, objective 2 densify month
+  33->31. Next: food/goods + utility-capacity legs.

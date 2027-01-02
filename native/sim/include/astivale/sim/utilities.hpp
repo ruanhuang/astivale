@@ -55,7 +55,7 @@ inline UtilityGate utility_gate(int64_t homes, int64_t jobs,
 
 // Housing need under utilities (ADR 0010 slice 3): a vacant
 // home without power/water is worth less to a migrant than a
-// serviced one. The vacant-share housing need s_k scales by
+// serviced one. The occupancy housing need s_k scales by
 // 250 + 750 * worse_coverage / 1000 [GT]: full coverage
 // keeps it, zero coverage keeps a quarter (people still move
 // into unserviced housing, just reluctantly), half coverage

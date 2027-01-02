@@ -567,8 +567,8 @@ void Sim::tick() {
     // + employment-opportunity term, where U_d is the
     // resident-weighted average over income bands present
     // (ADR 0005 slice 2b) of sum_k w_k(band) * s_k, s_k from
-    // district needs s_k (plan 11.3): housing from the district
-    // vacant share, food/health/education from district service
+    // district needs s_k (plan 11.3): housing from district
+    // occupancy (housing_need_milli, slice 6z), food/health/education from district service
     // coverage vs district residents, other four needs neutral
     // 500 until their systems exist. Employment opportunity
     // (district jobs vs 60% of district residents) maps to
@@ -609,10 +609,8 @@ void Sim::tick() {
       const int64_t d_capacity = d_homes * 3;
       const int64_t vacant =
           d_capacity > residents ? d_capacity - residents : 0;
-      const int64_t housing_milli = d_capacity > 0
-          ? static_cast<int64_t>(static_cast<__int128>(vacant) *
-                                 1000 / d_capacity)
-          : 0;
+      const int64_t housing_milli =
+          housing_need_milli(residents, d_capacity);
       // Staffing reads employed as of month entry (last
       // month's assignment; ADR 0006 slice 1), never feeds
       // back into this month's employment step.

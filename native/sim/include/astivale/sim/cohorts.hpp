@@ -540,6 +540,37 @@ inline std::vector<DistrictTotals> district_totals(
 // on every device. Per-income-band weights w_k(income_band)
 // are below (ADR 0005 slice 2b); district utility is the
 // resident-weighted average over bands present.
+// Occupancy-based housing satisfaction (ADR 0026 slice 6z,
+// replaces vacant-share): residents who are housed are
+// satisfied even when the district is full -- vacant share
+// read a full, well-served district at ~0-285 and made
+// objective 3 (10000 pop at utility >= 600) structurally
+// unreachable (slice 6y). Spacious (occupancy <= 50%) reads
+// 1000, full (100%) reads 700 [GT], overcrowding decays as
+// 700 * capacity / residents (2x over = 350). No homes reads
+// 0; an empty district with homes reads 1000 (settlers are
+// not repelled). Pure integer arithmetic, hostile inputs
+// clamp. Immigration volume is still capped separately by
+// vacant capacity in external_migration, so a full district
+// stays attractive to its residents without admitting more.
+inline int64_t housing_need_milli(int64_t residents,
+                                  int64_t capacity) {
+  if (capacity <= 0) return 0;
+  if (residents <= 0) return 1000;
+  if (static_cast<__int128>(residents) * 2 <= capacity)
+    return 1000;
+  if (residents <= capacity) {
+    // Linear 1000 at 50% occupancy to 700 at 100%:
+    // 1000 - 600 * (residents - capacity/2) / capacity.
+    const __int128 drop = static_cast<__int128>(600) *
+                          (2 * static_cast<__int128>(residents) -
+                           capacity) /
+                          (2 * static_cast<__int128>(capacity));
+    return 1000 - static_cast<int64_t>(drop);
+  }
+  return static_cast<int64_t>(static_cast<__int128>(700) *
+                              capacity / residents);
+}
 struct DistrictNeeds {
   int64_t housing = 500;
   int64_t food = 500;
@@ -631,7 +662,7 @@ inline int64_t district_utility_milli_resident_weighted(
 // past full satisfaction. All seven service needs are live
 // from capacity (food/health/education/leisure/safety/
 // transport/green-environment); housing is computed by the
-// caller from vacant share.
+// caller from occupancy (housing_need_milli).
 struct DistrictServices {
   int64_t food_capacity = 0;
   int64_t health_capacity = 0;
@@ -1415,12 +1446,8 @@ inline std::vector<DistrictSummary> district_summaries(
     d.goods_shortage_milli =
         goods_cover_shortage_milli(d.goods_stock, d.residents);
     const int64_t capacity = d.homes * 3;
-    const int64_t vacant =
-        capacity > d.residents ? capacity - d.residents : 0;
-    const int64_t housing = capacity > 0
-        ? static_cast<int64_t>(static_cast<__int128>(vacant) * 1000 /
-                               capacity)
-        : 0;
+    const int64_t housing =
+        housing_need_milli(d.residents, capacity);
     for (size_t i = 0; i < cohorts.size(); ++i) {
       if (cohorts.district[i] != d.district) continue;
       if (cohorts.age_band[i] <= 1)
