@@ -682,7 +682,8 @@ int main() {
     int distinct_seeds = 0;
     for (const auto& in : proj) {
       if (!is_projection_seed(in.seed)) return 118;
-      if (in.scale[1] < 6.4f || in.scale[1] > 16.0f) return 119;
+      // 8bd: landmarks reach 9 floors (28.8 m).
+      if (in.scale[1] < 6.4f || in.scale[1] > 28.81f) return 119;
       // 8s: footprint varies 6.2..7.0, below player 7.2.
       if (in.scale[0] < 6.19f || in.scale[0] > 7.01f ||
           in.scale[0] != in.scale[2]) return 136;
@@ -756,6 +757,60 @@ int main() {
     if (make_building_shadows(bs, 1).size() != 1) return 143;
     if (!make_building_shadows(bs, 0).empty()) return 144;
     std::printf("building shadows ok n=2 offset/cap\n");
+  }
+  // Slice 8bd skyline variance: founding tier mostly
+  // 2-5 floors with a rare 7-9 floor landmark share.
+  {
+    int landmarks = 0, low = 0;
+    for (uint32_t h = 0; h < 20000; ++h) {
+      const int64_t f = projection_floors(
+          hash32(h * 2654435761u), 1000, 300);
+      if (f >= 7 && f <= 9) ++landmarks;
+      else if (f >= 2 && f <= 5) ++low;
+      else return 145;
+    }
+    if (landmarks < 400 || landmarks > 1200) return 146;
+    if (low + landmarks != 20000) return 147;
+    std::printf("skyline variance ok landmarks=%d/20000\n",
+                landmarks);
+  }
+  // Slice 8be rooftop details: tall standing buildings
+  // only, box sits on roof inside footprint, capped.
+  {
+    std::vector<Instance> bs;
+    for (int i = 0; i < 40; ++i)
+      bs.push_back({{static_cast<float>(i * 10), 0, 0},
+                    {7, 19.2f, 7}, 100u + i});
+    bs.push_back({{500, 0, 0}, {7, 6.4f, 7}, 200u});
+    bs.push_back({{520, 0, 0}, {7, 60, 7}, 0x80000064u});
+    auto rt = make_rooftop_details(bs, 320);
+    if (rt.size() < 10 || rt.size() > 40) return 148;
+    for (const auto& r : rt) {
+      if (r.seed != kRooftopSeed || r.pos[1] != 19.2f ||
+          r.scale[1] != 1.2f)
+        return 149;
+    }
+    if (make_rooftop_details(bs, 3).size() != 3) return 150;
+    if (!make_rooftop_details(bs, 0).empty()) return 151;
+    std::printf("rooftop details ok n=%zu cap/hostile\n",
+                rt.size());
+  }
+  // Slice 8bh street lamps: every eighth road cell
+  // offset from trees, capped, deterministic.
+  {
+    astivale::sim::PlacementGrid lb(1);
+    astivale::sim::RoadGrid lr(1);
+    if (!lr.add_segment(lb, 0, 0, 4, 31, 4)) return 156;
+    auto lamps = make_street_lamp_scene(lr, 256);
+    if (lamps.size() != 4) return 152;
+    for (const auto& l : lamps)
+      if (l.seed != kLampSeed || l.scale[1] != 5.6f)
+        return 153;
+    if (make_street_lamp_scene(lr, 2).size() != 2)
+      return 154;
+    if (!make_street_lamp_scene(lr, 0).empty()) return 155;
+    std::printf("street lamps ok n=%zu cap/hostile\n",
+                lamps.size());
   }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),

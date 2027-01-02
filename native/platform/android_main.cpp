@@ -644,6 +644,16 @@ extern "C" void android_main(struct android_app* app) {
       inst.insert(inst.end(), tree_inst.begin(),
                   tree_inst.end());
     }
+    // Slice 8bh street lamps share the budget after trees.
+    size_t lamp_count = 0;
+    if (inst.size() < 1024) {
+      auto lamp_inst = astivale::render::make_street_lamp_scene(
+          sim.roads(),
+          static_cast<uint32_t>(1024 - inst.size()));
+      lamp_count = lamp_inst.size();
+      inst.insert(inst.end(), lamp_inst.begin(),
+                  lamp_inst.end());
+    }
     // Projected aggregate houses fill the remaining budget
     // after real placement + roads (real cells always win).
     size_t projected_count = 0;
@@ -661,8 +671,15 @@ extern "C" void android_main(struct android_app* app) {
     auto shadow_inst = astivale::render::make_building_shadows(
         inst, 640);
     const size_t shadow_count = shadow_inst.size();
+    // Slice 8be: rooftop details from the same building
+    // set (before shadows join, so they never get roofs).
+    auto roof_inst = astivale::render::make_rooftop_details(
+        inst, 320);
+    const size_t rooftop_count = roof_inst.size();
     inst.insert(inst.end(), shadow_inst.begin(),
                 shadow_inst.end());
+    inst.insert(inst.end(), roof_inst.begin(),
+                roof_inst.end());
     size_t preview_count = 0;
     if (preview.active && preview.tool == 21) {
       auto ghost = astivale::render::make_road_preview_scene(
@@ -680,10 +697,10 @@ extern "C" void android_main(struct android_app* app) {
       inst.insert(inst.end(), ghost.begin(), ghost.end());
     }
     LOGI("astivale placement scene instances=%zu "
-         "preview=%zu roads=%zu trees=%zu projected=%zu shadows=%zu "
+         preview=%zu roads=%zu trees=%zu projected=%zu shadows=%zu rooftops=%zu lamps=%zu "
          "occupied=%lld reserved=%lld",
          inst.size(), preview_count, road_count, tree_count,
-         projected_count, shadow_count,
+         projected_count, shadow_count, rooftop_count, lamp_count,
          static_cast<long long>(
              sim.placement().total_occupied()),
          static_cast<long long>(

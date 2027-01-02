@@ -16,12 +16,12 @@ void main() {
     float ndl = max(dot(normalize(vNormal), normalize(cam.sunDir.xyz)), 0.0);
     vec3 lit = vColor * (0.25 + 0.75 * ndl);  // facade contrast
     // Slice 8z window bands: side faces of real buildings
-    // (not ground/tree/shadow seeds 7..16, not road/ghost
+    // (not ground/tree/shadow/rooftop seeds 7..18, not road/ghost
     // sentinels) get a dark window grid -- one band per
     // 3.2 m floor, six bays across -- so facades read as
     // modern buildings instead of flat boxes at attract
     // distance. Presentation only.
-    bool building = !(vSeed >= 7u && vSeed <= 16u) &&
+    bool building = !(vSeed >= 7u && vSeed <= 18u) &&
                     vSeed < 0xffffff00u;
     if (building && abs(vNormal.y) < 0.5 && vScaleY > 3.0) {
         float u = abs(vNormal.x) > 0.5 ? vLocal.z : vLocal.x;

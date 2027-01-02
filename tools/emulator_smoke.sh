@@ -178,6 +178,12 @@ grep -q "astivale help first-launch shown" "$OUT/logcat-first.txt" \
 # Slice 8ba: building drop shadows reach the scene.
 grep -qE "shadows=[1-9][0-9][0-9]" "$OUT/logcat.txt" \
   || { echo "FAIL building shadows never reached scene"; FAIL=1; }
+# Slice 8be: rooftop details reach the scene.
+grep -qE "rooftops=[1-9]" "$OUT/logcat.txt" \
+  || { echo "FAIL rooftop details never reached scene"; FAIL=1; }
+# Slice 8bh: street lamps reach the scene.
+grep -qE "lamps=[1-9]" "$OUT/logcat.txt" \
+  || { echo "FAIL street lamps never reached scene"; FAIL=1; }
 grep -q "astivale city=loaded generation=2 saved=1" "$OUT/logcat.txt" \
   || { echo "FAIL relaunch did not load persisted city generation 2"; FAIL=1; }
 grep -q "astivale save self-check ok" "$OUT/logcat.txt" \

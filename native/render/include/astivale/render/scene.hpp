@@ -487,7 +487,16 @@ inline int64_t projection_floors(uint32_t h, int64_t homes,
   units += jobs > 0 ? jobs : 0;
   const int64_t cells = sim::kPlacementCellsPerSide *
                         sim::kPlacementCellsPerSide;
-  if (units < cells) return 2 + h % 4;
+  // Slice 8bd skyline variance: founding tier keeps the
+  // 2-5 floor base but ~4% of houses (hash slice) rise to
+  // 7-9 floor landmarks, so the projected town has a
+  // skyline step instead of one uniform roof plane
+  // (8bc verdict: still flat carpet after shadows).
+  if (units < cells) {
+    if ((h >> 16) % 100u >= 37u && (h >> 16) % 100u < 41u)
+      return 7 + static_cast<int64_t>((h >> 8) % 3u);
+    return 2 + h % 4;
+  }
   if (units < 4 * cells) return 4 + h % 6;
   if (units < 16 * cells) return 8 + h % 10;
   if (units < 64 * cells) return 16 + h % 16;
@@ -678,7 +687,7 @@ inline std::vector<Instance> make_building_shadows(
   out.reserve(max_instances);
   for (const Instance& b : buildings) {
     if (out.size() >= max_instances) break;
-    if (b.scale[1] <= 3.0f || b.seed <= 16u ||
+    if (b.scale[1] <= 3.0f || b.seed <= 18u ||
         b.seed >= 0xffffff00u ||
         (b.seed & kBackdropSeedBit) != 0u)
       continue;
@@ -693,6 +702,87 @@ inline std::vector<Instance> make_building_shadows(
     sh.scale[2] = b.scale[2];
     sh.seed = kShadowSeed;
     out.push_back(sh);
+  }
+  return out;
+}
+
+// Slice 8be rooftop details (presentation only): a small
+// plant-room / water-tank box on ~60% of standing
+// buildings at least 4 floors tall, hash-placed inside
+// the roof, so roofs read as modern city blocks from the
+// attract pitch instead of bare slabs. Seed 17 is the
+// rooftop tint; backdrop/ground/tree/shadow/ghost/road
+// seeds are skipped. Deterministic, capped, never sim.
+inline constexpr uint32_t kRooftopSeed = 17u;
+inline std::vector<Instance> make_rooftop_details(
+    const std::vector<Instance>& buildings,
+    uint32_t max_instances) {
+  std::vector<Instance> out;
+  if (max_instances == 0) return out;
+  out.reserve(max_instances);
+  for (const Instance& b : buildings) {
+    if (out.size() >= max_instances) break;
+    if (b.scale[1] < 12.8f || b.scale[0] < 5.0f ||
+        b.scale[2] < 5.0f || b.seed <= 18u ||
+        b.seed >= 0xffffff00u ||
+        (b.seed & kBackdropSeedBit) != 0u)
+      continue;
+    const uint32_t h = hash32(
+        static_cast<uint32_t>(b.pos[0] * 8.0f + 4096.0f) *
+            2654435761u ^
+        static_cast<uint32_t>(b.pos[2] * 8.0f + 4096.0f) *
+            2246822519u);
+    if (h % 100u >= 60u) continue;
+    Instance r{};
+    const float w = 1.4f + static_cast<float>(h % 3u) * 0.4f;
+    r.pos[0] = b.pos[0] + 0.8f +
+        static_cast<float>((h >> 8) % 100u) / 100.0f *
+            (b.scale[0] - w - 1.6f);
+    r.pos[1] = b.scale[1];
+    r.pos[2] = b.pos[2] + 0.8f +
+        static_cast<float>((h >> 16) % 100u) / 100.0f *
+            (b.scale[2] - w - 1.6f);
+    r.scale[0] = w;
+    r.scale[1] = 1.2f;
+    r.scale[2] = w;
+    r.seed = kRooftopSeed;
+    out.push_back(r);
+  }
+  return out;
+}
+
+// Slice 8bh street lamps (presentation only): every
+// eighth road cell (x+z divisible by 8, offset from the
+// tree pattern) carries a slim modern lamp post at the
+// cell corner opposite the trees, so streets read as lit
+// modern avenues at attract pitch. Seed 18 is the lamp
+// tint. Deterministic order (district, z, x), capped,
+// never mutates roads, no sim/save/hash effect.
+inline constexpr uint32_t kLampSeed = 18u;
+inline std::vector<Instance> make_street_lamp_scene(
+    const sim::RoadGrid& roads, uint32_t max_instances) {
+  std::vector<Instance> out;
+  if (max_instances == 0) return out;
+  out.reserve(max_instances);
+  for (int64_t d = 0; d < roads.district_count(); ++d) {
+    const sim::GridCell cell = sim::spiral_cell(d);
+    const float ox = static_cast<float>(cell.x) * 512.0f - 256.0f;
+    const float oz = static_cast<float>(cell.y) * 512.0f - 256.0f;
+    for (int64_t z = 0; z < sim::kPlacementCellsPerSide; ++z)
+      for (int64_t x = 0; x < sim::kPlacementCellsPerSide; ++x) {
+        if (!roads.is_road(d, x, z) || (x + z) % 8 != 4)
+          continue;
+        if (out.size() >= max_instances) return out;
+        Instance in{};
+        in.pos[0] = ox + static_cast<float>(x) * 8.0f + 0.4f;
+        in.pos[1] = 0.0f;
+        in.pos[2] = oz + static_cast<float>(z) * 8.0f + 7.2f;
+        in.scale[0] = 0.4f;
+        in.scale[1] = 5.6f;
+        in.scale[2] = 0.4f;
+        in.seed = kLampSeed;
+        out.push_back(in);
+      }
   }
   return out;
 }

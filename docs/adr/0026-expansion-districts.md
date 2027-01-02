@@ -918,3 +918,32 @@ no intermediate APK to Nam.
   more facade than 0.80, HUD/help button readable, city
   still flat carpet -- drop shadows 8ba are the next
   lever, already written locally.
+- Slice 8bd skyline variance (local 2027-01-02): founding
+  projection tier keeps 2-5 floor base, ~4% hash-slice
+  houses rise to 7-9 floor landmarks (host distribution
+  751/20000), so the projected town gains a skyline step
+  instead of one uniform roof plane. Presentation only.
+- Slice 8be rooftop details (local 2027-01-02): small
+  plant-room box (seed 17) on ~60% of standing buildings
+  >= 4 floors, hash-placed inside the roof, capped 320,
+  logged rooftops=N and smoke-grepped; shader palette +
+  window/AO/roof exclusions extended to seed 17. Host
+  test_scene locks filter/roof-seat/cap. Screenshot
+  verdict pending CI.
+- Slice 8bg screenshot verdict (CI 53324289944,
+  2027-01-02): 8az-8bb compile/run on emulator (shell
+  pop=618, save ok, renderer ready, trees=27,
+  projected=299, shadows=299; first-launch help log +
+  date HUD "Year 1 Month 9" in seed shot); drop shadows
+  are subtle at attract distance, city still flat
+  carpet -- skyline landmarks 8bd + rooftop details 8be
+  are the next lever, already written locally.
+- Slice 8bf help guidance (local 2027-01-02): help
+  overlay gains objective-line + treasury/tax guidance
+  bullet (VI/EN). Shell text only.
+- Slice 8bh street lamps (local 2027-01-02): slim lamp
+  posts (seed 18) on every eighth road cell offset from
+  the tree pattern, capped by the shared placement
+  budget, logged lamps=N and smoke-grepped; shader
+  exclusions extended to seed 18. Host test locks
+  count/cap. Presentation only.
