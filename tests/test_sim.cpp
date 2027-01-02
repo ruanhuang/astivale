@@ -3454,6 +3454,166 @@ int main() {
         assert(final_utility > 400 && final_utility < 500);
         assert(final_d1 > 280 && final_d1 < 330);
         assert(obj.objectives_paid() == 1);
+        // D3-seed continuation probe (slice 6n): active
+        // player founds + seeds D3 at the month-12 gate
+        // (slice 6j), then no further builds. Does the
+        // second seed carry pop to objective 2 (5000),
+        // and what happens to utility with two seeded
+        // districts diluting founding services?
+        auto cont = shell_start();
+        auto seed_district = [](sim::Sim& sim, int64_t d) {
+          const int64_t t =
+              static_cast<int64_t>(sim.tick_count()) + 1;
+          sim.enqueue({t, sim::CommandType::kBuildHomes,
+                       500, d});
+          sim.enqueue({t, sim::CommandType::kAddJobs, 300,
+                       d});
+          sim.enqueue({t,
+                       sim::CommandType::kAddFoodCapacity,
+                       500, d});
+          sim.enqueue({t,
+                       sim::CommandType::kAddHealthCapacity,
+                       500, d});
+          sim.enqueue(
+              {t, sim::CommandType::kAddEducationCapacity,
+               500, d});
+          sim.enqueue({t,
+                       sim::CommandType::kAddPowerCapacity,
+                       500, d});
+          sim.enqueue({t,
+                       sim::CommandType::kAddWaterCapacity,
+                       500, d});
+        };
+        int64_t cont_obj2 = -1;
+        for (int month = 1; month <= 48; ++month) {
+          if (month == 5 || month == 13) {
+            const int64_t d = month == 5 ? 2 : 3;
+            const int64_t ft =
+                static_cast<int64_t>(cont.tick_count()) + 1;
+            cont.enqueue(
+                {ft, sim::CommandType::kFoundDistrict, 0, d});
+            cont.tick();
+            seed_district(cont, d);
+          }
+          for (int i = 0; i < 3600; ++i) cont.tick();
+          const auto sums = sim::district_summaries(
+              cont.cohorts(), cont.districts(),
+              sim::deficit_austerity_milli(cont.treasury()),
+              &cont.construction_queue());
+          int64_t weighted = 0, residents = 0;
+          for (const auto& dd : sums) {
+            weighted += dd.utility_milli * dd.residents;
+            residents += dd.residents;
+          }
+          const int64_t utility =
+              residents > 0 ? weighted / residents : 0;
+          const auto prog = sim::evaluate_objectives(
+              cont.population(), cont.treasury(), utility);
+          if (cont_obj2 < 0 && prog.completed >= 2)
+            cont_obj2 = month;
+          if (month % 6 == 0 || month == 12 || month == 13)
+            std::printf(
+                "shell-start cont m%d pop=%lld "
+                "treasury=%lld utility=%lld completed=%lld "
+                "paid=%lld\n",
+                month,
+                static_cast<long long>(cont.population()),
+                static_cast<long long>(cont.treasury()),
+                static_cast<long long>(utility),
+                static_cast<long long>(prog.completed),
+                static_cast<long long>(
+                    cont.objectives_paid()));
+          assert(cont.treasury() >= 0);
+        }
+        std::printf("shell-start cont_obj2=%lld\n",
+                    static_cast<long long>(cont_obj2));
+        // Two seeds still asymptote below objective 2
+        // (pop ~3204 at month 48, utility 384):
+        // expansion alone never reaches 5000, each
+        // seeded district adds ~700 residents against
+        // +1000 pop gates, so densifying existing
+        // districts (the grow-build-homes+jobs hint)
+        // is the required mid-game action, and the
+        // dilution hint (6m) fires throughout.
+        assert(cont_obj2 == -1);
+        assert(cont.population() > 3100 &&
+               cont.population() < 3300);
+        assert(cont.objectives_paid() == 1);
+        // Densification probe (slice 6o):
+        // same two-seed leg plus a seed-sized build
+        // round every 6 months rotating districts.
+        // When does objective 2 (pop 5000) land, and
+        // does utility recover above 600?
+        auto dens = shell_start();
+        int64_t dens_obj2 = -1, dens_util600 = -1;
+        for (int month = 1; month <= 48; ++month) {
+          if (month == 5 || month == 13) {
+            const int64_t d = month == 5 ? 2 : 3;
+            const int64_t ft =
+                static_cast<int64_t>(dens.tick_count()) + 1;
+            dens.enqueue(
+                {ft, sim::CommandType::kFoundDistrict, 0, d});
+            dens.tick();
+            seed_district(dens, d);
+          }
+          if (month % 6 == 0) {
+            const int64_t d =
+                (month / 6) % 3 == 0 ? 0
+                : (month / 6) % 3 == 1 ? 2 : 3;
+            if (static_cast<int64_t>(
+                    dens.districts().size()) > d)
+              seed_district(dens, d);
+          }
+          for (int i = 0; i < 3600; ++i) dens.tick();
+          const auto sums = sim::district_summaries(
+              dens.cohorts(), dens.districts(),
+              sim::deficit_austerity_milli(dens.treasury()),
+              &dens.construction_queue());
+          int64_t weighted = 0, residents = 0;
+          for (const auto& dd : sums) {
+            weighted += dd.utility_milli * dd.residents;
+            residents += dd.residents;
+          }
+          const int64_t utility =
+              residents > 0 ? weighted / residents : 0;
+          const auto prog = sim::evaluate_objectives(
+              dens.population(), dens.treasury(), utility);
+          if (dens_obj2 < 0 && prog.completed >= 2)
+            dens_obj2 = month;
+          if (month > 12 && dens_util600 < 0 &&
+              utility >= 600)
+            dens_util600 = month;
+          if (month % 6 == 0)
+            std::printf(
+                "shell-start dens m%d pop=%lld "
+                "treasury=%lld utility=%lld completed=%lld "
+                "paid=%lld\n",
+                month,
+                static_cast<long long>(dens.population()),
+                static_cast<long long>(dens.treasury()),
+                static_cast<long long>(utility),
+                static_cast<long long>(prog.completed),
+                static_cast<long long>(
+                    dens.objectives_paid()));
+          assert(dens.treasury() >= 0);
+        }
+        std::printf(
+            "shell-start dens_obj2=%lld dens_util600=%lld\n",
+            static_cast<long long>(dens_obj2),
+            static_cast<long long>(dens_util600));
+        // Active densification reaches objective 2 at
+        // month 33 (pop 6322 by month 48, grant 2
+        // paid), but utility never recovers to 600
+        // despite seed-sized service rounds every 6
+        // months (382 at month 48): the bundle's
+        // service ratio does not restore utility at
+        // scale, so the 6m hint alone may not be
+        // actionable -- utility formula/ratio probe
+        // queued before any tune.
+        assert(dens_obj2 == 33);
+        assert(dens_util600 == -1);
+        assert(dens.population() > 6000);
+        assert(dens.objectives_paid() == 2);
       }
       // Grant wiring (slice 5b): twin cities past 1k pop,
       // one with paid mark preset. After one month the

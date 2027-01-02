@@ -350,3 +350,26 @@ no intermediate APK to Nam.
   shell wiring CI/emulator-verified (objective line
   log grep unchanged, hint absent at founding
   utility). No threshold tune [GT].
+- Slice 6n (D3-seed continuation probe, 2027-01-02,
+  host test, local pile): founding + seeding D3 at
+  the month-12 gate, then no builds, still
+  asymptotes at pop ~3204 by month 48 (utility 384),
+  below objective 2's 5000. Each seeded district
+  adds ~700 residents against +1000 pop gates, so
+  expansion alone cannot pace objectives: densifying
+  existing districts is the required mid-game action
+  (already the grow-build-homes+jobs hint), and the
+  6m dilution hint fires throughout this leg. No
+  threshold tune [GT]; objective 2 timing under
+  active densification is the next probe.
+- Slice 6o (densification probe, 2027-01-02, host
+  test, local pile): two-seed leg plus a seed-sized
+  build round every 6 months rotating districts.
+  Objective 2 lands at month 33 (pop 6322 by month
+  48, grant 2 paid), but utility never recovers to
+  600 (382 at month 48) despite the service rounds:
+  the seed bundle's service ratio does not restore
+  utility at scale, so the 6m build-services hint
+  may not be actionable as-is. Next probe: utility
+  formula components vs service capacity per
+  resident, before any ratio/threshold tune [GT].
