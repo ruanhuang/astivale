@@ -717,3 +717,26 @@ no intermediate APK to Nam.
   clear bits 31+30, backdrop sets bit 31. Presentation
   only; sim/hash unchanged. 8t darker brown projection roofs vs lighter
   player slate roofs. Shader verdict pending CI screenshot.
+- Slices 8u-8v plot frame (local 2027-01-02): margin-ring
+  ground tiles (inside the 288 m clearing, outside every
+  512 m playable plot) take dark seed 12 so the playable
+  union is framed against backdrop ground; founding
+  interior alternates seed 13 per 4-block superblock so
+  the tan plot has block structure under projection
+  houses. Host scene test: border 177, checker 240,
+  founding 243 tiles at 12k; player seeds now clear
+  reserved 7..13. Presentation only; sim/hash unchanged.
+  Shader verdict pending CI screenshot.
+- Slice 8w income-scaled levy probe (local 2027-01-02):
+  pure levy_burden_income_scaled_milli, reference wage
+  1500/home reproduces the 8l curve, rich homes half,
+  poor homes double capped 1000. Not wired; wiring
+  waits for evidence the flat curve is too blunt.
+- Slice 8x screenshot verdict (CI 53308428637,
+  2027-01-02): 8r-8t varied facades compile and run on
+  the emulator (shell pop=618, save ok, renderer
+  ready); seed + expansion shots still read as a flat
+  carpet at attract framing, HUD/policy rows readable.
+  8u border + 8v checker are the next contrast lever;
+  if they do not separate the playable union, camera
+  framing (not more palette) is the following unit.

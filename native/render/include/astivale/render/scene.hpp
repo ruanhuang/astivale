@@ -151,6 +151,7 @@ inline std::vector<Instance> make_city_scene(
     // margin; founding district 0 keeps the warm tint,
     // later districts the cooler seed 9 so boundaries read.
     bool in_plot = false;
+    bool in_playable = false;
     bool in_founding = false;
     float nearest_r = 1e9f;
     const size_t n_ids = district_ids.size() > 64
@@ -168,6 +169,9 @@ inline std::vector<Instance> make_city_scene(
         in_plot = true;
         if (district_ids[di] == 0) in_founding = true;
       }
+      if (dx >= -256.0f && dx <= 256.0f &&
+          dz >= -256.0f && dz <= 256.0f)
+        in_playable = true;
     }
     if (in_plot) {
       in.scale[1] = 0.2f;  // footprint kept: centre stable
@@ -175,7 +179,23 @@ inline std::vector<Instance> make_city_scene(
       // ground (seed 7): the playable district must read as
       // one town site against the backdrop, not blend into
       // thinned-backdrop ground tiles (ADR 0025).
-      in.seed = in_founding ? 8u : 9u;
+      // Slice 8u plot border: margin-ring tiles (inside
+      // the 288 m clearing, outside every 512 m playable
+      // plot) take dark seed 12 so the playable union is
+      // framed against backdrop ground instead of the warm
+      // tint bleeding into it. Slice 8v checker: founding
+      // interior alternates seed 13 per 4-block superblock
+      // so the tan plot itself has block structure under
+      // the projection houses (one flat tint read as a
+      // carpet in founding screenshots).
+      if (!in_playable) {
+        in.seed = 12u;
+      } else if (in_founding &&
+                 ((gx / 4u + gz / 4u) % 2u == 1u)) {
+        in.seed = 13u;
+      } else {
+        in.seed = in_founding ? 8u : 9u;
+      }
     } else {
       // Backdrop taper (2027-01-02): downtown-boosted towers
       // sat immediately outside the clearing (ring 400-800 m
@@ -336,10 +356,10 @@ inline std::vector<Instance> make_placement_scene(
                           : 3.2f;
         // Ghost sentinel (seed 7 is the ground tint).
         // Player buildings clear the backdrop bit and never
-        // collide with reserved ground seeds 7/8/9/10/11.
+        // collide with reserved ground seeds 7/8/9/10/11/12/13.
         uint32_t player_seed = h & ~kBackdropSeedBit &
                              ~kProjectionSeedBit;
-        if (player_seed <= 11u) player_seed += 16u;
+        if (player_seed <= 13u) player_seed += 16u;
         in.seed = res ? 0xffffffffu : player_seed;
         out.push_back(in);
       }

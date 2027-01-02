@@ -15,7 +15,8 @@ int main() {
     return 3;
   for (const Instance& in : a) {
     if (in.seed == 7u || in.seed == 8u || in.seed == 9u ||
-        in.seed == 10u || in.seed == 11u) {
+        in.seed == 10u || in.seed == 11u ||
+        in.seed == 12u || in.seed == 13u) {
       // Ground tile: backdrop (7/10) or founding plot (8).
       if (in.scale[1] != 0.2f) return 4;
       continue;
@@ -61,7 +62,8 @@ int main() {
         std::fabs(in.pos[2]) > 2000.0f)
       return 43;
     if ((in.seed == 7u || in.seed == 8u || in.seed == 9u ||
-         in.seed == 10u || in.seed == 11u) &&
+         in.seed == 10u || in.seed == 11u ||
+        in.seed == 12u || in.seed == 13u) &&
         in.scale[1] != 0.2f) return 44;
     // Ground seed only as a flat tile (clearing or thinned
     // backdrop); never a standing building.
@@ -118,8 +120,17 @@ int main() {
       // the district boundary must be visible (ADR 0025).
       // District 1 has its own tint (seed 9) outside the
       // founding overlap.
-      if (inside && in.seed != 8u) return 112;
-      if (!inside && inside_d1 && in.seed != 9u) return 116;
+      // 8u border ring / 8v checker: margin-only tiles
+      // seed 12, playable interior 8/13 founding or 9.
+      const bool playable =
+          (ccx >= -256.0f && ccx <= 256.0f &&
+           ccz >= -256.0f && ccz <= 256.0f) ||
+          (ccx >= 256.0f && ccx <= 768.0f &&
+           ccz >= -256.0f && ccz <= 256.0f);
+      if ((inside || inside_d1) && !playable &&
+          in.seed != 12u) return 112;
+      if (playable && in.seed != 8u && in.seed != 9u &&
+          in.seed != 13u) return 116;
       if (!inside && !inside_d1 && in.scale[1] <= 1.0f &&
           in.seed != 7u && in.seed != 10u &&
           in.seed != 11u)
@@ -141,6 +152,16 @@ int main() {
     if (avenue11 < 200) return 122;
     std::printf("scene ground tones 7=%d 10=%d avenue=%d\n",
                 tone7, tone10, avenue11);
+    int border12 = 0, checker13 = 0, founding8 = 0;
+    for (const Instance& in : v) {
+      if (in.seed == 12u) ++border12;
+      if (in.seed == 13u) ++checker13;
+      if (in.seed == 8u) ++founding8;
+    }
+    if (border12 < 20 || checker13 < 20 || founding8 < 20)
+      return 125;
+    std::printf("scene plot border=%d checker=%d founding=%d\n",
+                border12, checker13, founding8);
     // Backdrop taper: nothing tall beside the clearing;
     // height allowance grows with distance from its edge.
     for (const Instance& in : v) {
@@ -226,14 +247,16 @@ int main() {
       const bool in_d2 = ccx > 288.0f && ccx < 800.0f &&
                          ccz > 288.0f && ccz < 800.0f;
       if (in_d2) {
-        if (in.scale[1] > 1.0f || in.seed != 9u) return 117;
+        if (in.scale[1] > 1.0f ||
+            (in.seed != 9u && in.seed != 12u)) return 117;
         ++d2_tiles;
       }
     }
     if (d2_tiles < 50) return 118;
     auto none = make_city_scene(12000, 42, {});
     for (const Instance& in : none)
-      if (in.seed == 8u || in.seed == 9u) return 119;
+      if (in.seed == 8u || in.seed == 9u ||
+          in.seed == 12u || in.seed == 13u) return 119;
     std::vector<int64_t> hostile(200, -5);
     hostile.push_back(2);
     auto hv = make_city_scene(12000, 42, hostile);
@@ -505,7 +528,7 @@ int main() {
     // Player buildings never carry the backdrop flag or a
     // reserved ground seed (full palette colour in shader).
     for (const auto& bi : built)
-      if ((bi.seed & kBackdropSeedBit) != 0u || bi.seed <= 11u)
+      if ((bi.seed & kBackdropSeedBit) != 0u || bi.seed <= 13u)
         return 121;
     std::printf("footprint ghost ok 2x2=4 amber\n");
   }

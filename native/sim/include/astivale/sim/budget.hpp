@@ -68,6 +68,30 @@ inline int64_t levy_burden_milli(int64_t rate_milli_per_home) {
                                      : rate_milli_per_home);
   return r <= 10000 ? r / 20 : 500 + (r - 10000) / 160;
 }
+// Slice 8w income-scaled levy burden probe (pure, NOT
+// wired: 8d sketch measured before any sim change).
+// Reference wage income 1500 units/home/month [GT]
+// (placeholder wage) reproduces the 8l curve exactly;
+// richer homes feel half, poorer homes double (factor
+// clamped [500,2000] permille, burden capped 1000).
+// Zero/negative income = poorest band; hostile rates
+// clamp through levy_burden_milli. Wiring waits for a
+// play probe showing the flat curve too blunt (8l).
+inline int64_t levy_burden_income_scaled_milli(
+    int64_t rate_milli_per_home,
+    int64_t income_milli_per_home) {
+  const int64_t base = levy_burden_milli(rate_milli_per_home);
+  if (base == 0) return 0;
+  int64_t factor = 2000;
+  if (income_milli_per_home > 0) {
+    __int128 f = static_cast<__int128>(1500000) * 1000 /
+                 income_milli_per_home;
+    factor = f < 500 ? 500 : (f > 2000 ? 2000
+                                       : static_cast<int64_t>(f));
+  }
+  const int64_t scaled = base * factor / 1000;
+  return scaled > 1000 ? 1000 : scaled;
+}
 inline constexpr int64_t kAdminThresholdResidents = 50'000;
 inline constexpr int64_t kAdminPerResident = 36;
 inline int64_t admin_overhead_for(int64_t population) {

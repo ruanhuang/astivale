@@ -119,3 +119,7 @@ Host evidence (placeholder rates, not balance tuning):
 headless seed 42 / 100k ticks treasury 5348200, pop 2819,
 hash 07fe459f7a106348 (property burden in migration,
 local, CI pending).
+- Income-scaled levy probe (slice 8w, 2027-01-02, pure,
+  not wired): burden scales by reference wage income
+  1500/home (rich half, poor double, cap 1000); the flat
+  8l curve stays live until a play probe shows it blunt.

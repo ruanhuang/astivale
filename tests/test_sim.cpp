@@ -2814,6 +2814,20 @@ int main() {
       assert(sim::levy_burden_milli(50000) == 750);
       assert(sim::levy_burden_milli(-100) == 0);
       assert(sim::levy_burden_milli(999999) == 750);
+      // Slice 8w income-scaled probe: reference income
+      // reproduces 8l, rich halves, poor doubles/caps.
+      assert(sim::levy_burden_income_scaled_milli(
+                 10000, 1500000) == 500);
+      assert(sim::levy_burden_income_scaled_milli(
+                 10000, 3000000) == 250);
+      assert(sim::levy_burden_income_scaled_milli(
+                 10000, 750000) == 1000);
+      assert(sim::levy_burden_income_scaled_milli(
+                 1000, 0) == 100);
+      assert(sim::levy_burden_income_scaled_milli(
+                 0, 3000000) == 0);
+      assert(sim::levy_burden_income_scaled_milli(
+                 50000, -5) == 1000);
       // Slice 8i levy hint: silent founding/low levy,
       // named at scale + high levy, hostile silent.
       assert(sim::levy_burden_hint(49999, 25000).empty());
