@@ -147,6 +147,11 @@ grep -q "astivale road tool=21 district=0 2,20-12,20 accepted=1" "$OUT/logcat.tx
   || { echo "FAIL scripted road drag not accepted"; FAIL=1; }
 grep -q "astivale tool applied count=2" "$OUT/logcat.txt" \
   || { echo "FAIL scripted player tools never applied"; FAIL=1; }
+# Road drag must reach the renderer scene: founding cross
+# 111 cells + scripted segment 11 cells = roads=122
+# (verified in run 53229175949 logcat).
+grep -q "roads=122" "$OUT/logcat.txt" \
+  || { echo "FAIL scripted road segment never reached scene"; FAIL=1; }
 grep -qE "astivale placement scene instances=[1-9]" "$OUT/logcat.txt" \
   || { echo "FAIL placed cell never reached renderer scene"; FAIL=1; }
 grep -q "astivale objective 1:" "$OUT/logcat.txt" \

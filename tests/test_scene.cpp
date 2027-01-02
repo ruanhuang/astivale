@@ -14,6 +14,11 @@ int main() {
   if (scene_checksum(make_city_scene(20000, 43)) == scene_checksum(a))
     return 3;
   for (const Instance& in : a) {
+    if (in.seed == 7u) {
+      // Playable-clearing ground tile (founding district).
+      if (in.scale[1] != 0.2f) return 4;
+      continue;
+    }
     if (in.scale[1] < 2.0f || in.scale[1] > 660.0f) return 4;  // x2.2 presentation heights
     if (in.scale[0] < 10.0f || in.scale[0] > 21.0f) return 5;
     if (in.scale[2] < 10.0f || in.scale[2] > 21.0f) return 6;
@@ -51,7 +56,15 @@ int main() {
     if (std::fabs(in.pos[0]) > 2000.0f ||
         std::fabs(in.pos[2]) > 2000.0f)
       return 43;
-    if (in.seed == 7u) return 44;
+    if (in.seed == 7u) {
+      // Ground seed only as a flat clearing tile inside
+      // the founding-district clearing (+-288 m centre).
+      const float ccx = in.pos[0] + in.scale[0] * 0.5f;
+      const float ccz = in.pos[2] + in.scale[2] * 0.5f;
+      if (in.scale[1] != 0.2f || ccx <= -288.0f ||
+          ccx >= 288.0f || ccz <= -288.0f || ccz >= 288.0f)
+        return 44;
+    }
   }
   // Skyline profile: downtown towers exist and the centre is
   // much taller than the edge (presentation exaggeration).
@@ -61,7 +74,11 @@ int main() {
     for (const Instance& in : a) {
       if (in.scale[1] > max_h) max_h = in.scale[1];
       float r2 = in.pos[0] * in.pos[0] + in.pos[2] * in.pos[2];
-      if (r2 < 300.0f * 300.0f) { centre_sum += in.scale[1]; ++centre_n; }
+      // Ring just outside the playable clearing (the
+      // centre itself is flat ground now).
+      if (r2 > 400.0f * 400.0f && r2 < 800.0f * 800.0f) {
+        centre_sum += in.scale[1]; ++centre_n;
+      }
       if (r2 > 1500.0f * 1500.0f) { edge_sum += in.scale[1]; ++edge_n; }
     }
     if (max_h < 450.0f) return 13;  // downtown towers read at orbit distance
@@ -85,6 +102,19 @@ int main() {
     float sx = max_x - min_x, sz = max_z - min_z;
     if (sx < 0.75f * sz || sz < 0.75f * sx) return 16;
     std::printf("scene extents x=%.0f z=%.0f\n", sx, sz);
+    // Playable clearing at shell count: many flat tiles,
+    // no tall decorative instance inside +-288 m.
+    int cleared = 0;
+    for (const Instance& in : v) {
+      const float ccx = in.pos[0] + in.scale[0] * 0.5f;
+      const float ccz = in.pos[2] + in.scale[2] * 0.5f;
+      const bool inside = ccx > -288.0f && ccx < 288.0f &&
+                          ccz > -288.0f && ccz < 288.0f;
+      if (inside && in.scale[1] > 1.0f) return 17;
+      if (inside) ++cleared;
+    }
+    if (cleared < 100) return 18;
+    std::printf("scene clearing tiles=%d\n", cleared);
   }
 
   // ADR 0019 slice 1 camera core.
@@ -261,6 +291,35 @@ int main() {
       if (facing[f] != (area > 0)) return 51;
     }
     std::printf("box winding ok\n");
+    // Attract framing lock (2027-01-02): the 512 m
+    // founding district fits inside the frame at
+    // kAttractDistance/Pitch (host projection: corners
+    // NDC x -0.47..0.44, y -0.09..0.86), so the cleared
+    // playable district -- not the 2.6 km decorative
+    // grid -- is what the player sees first.
+    {
+      Camera ac;
+      ac.yaw = 0.6f;
+      ac.pitch = Camera::kAttractPitch;
+      ac.distance = Camera::kAttractDistance;
+      float avp[16];
+      camera_view_proj(ac, 16.0f / 9.0f, 150.0f, avp);
+      const float corners[4][2] = {{-256, -256}, {256, 256},
+                                   {256, -256}, {-256, 256}};
+      for (const auto& c : corners) {
+        const float v[4] = {c[0], 0.0f, c[1], 1.0f};
+        float o[4] = {0, 0, 0, 0};
+        for (int row = 0; row < 4; ++row)
+          for (int col = 0; col < 4; ++col)
+            o[row] += avp[col * 4 + row] * v[col];
+        if (o[3] <= 0) return 52;
+        const float nx = o[0] / o[3], ny = o[1] / o[3];
+        if (nx < -1.0f || nx > 1.0f || ny < -1.0f ||
+            ny > 1.0f)
+          return 53;
+      }
+      std::printf("attract framing ok\n");
+    }
   }
   // ADR 0021 slice 4: placement projection positions.
   {

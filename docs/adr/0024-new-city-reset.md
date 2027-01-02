@@ -1,6 +1,7 @@
 # ADR 0024: New-city reset (design)
 
-Status: design written locally 2027-01-02; no code yet.
+Status: slice 1 written locally 2027-01-02 (clear_all + test);
+slices 2-3 not yet.
 
 Problem: the shell loads-or-founds one city forever (ADR
 0014). A player who bankrupts or mis-zones a city has no
@@ -17,7 +18,15 @@ Decision (slices):
   the old city stays readable. Test: write gen 1-2, clear,
   latest -1, write gen 1 again readable; clear on empty
   store succeeds.
-- Slice 2 (shell): intent extra `new_city=1` proof path
+- Slice 2 (shell): ORDERING CONSTRAINT found 2027-01-02:
+  Kotlin reads intent extras in onCreate after
+  super.onCreate, while the native android_main thread
+  may already have load-or-founded the city -- a JNI
+  atomic set from Kotlin races the load. The proof path
+  must either read the extra natively before load-or-
+  found, or apply the reset in the live loop (stop,
+  clear_all, re-found, generation restarts at 1) when
+  the flag lands. Intent extra `new_city=1` proof path
   first (emulator smoke: relaunch with extra founds
   generation 1 again, log `city=reset`), then palette
   entry with two-tap confirm (first tap arms, second

@@ -117,6 +117,23 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
       if (in.scale[2] > 21.0f) in.scale[2] = 21.0f;
     }
     in.seed = h;
+    // Playable clearing (2027-01-02 readability audit): the
+    // decorative city and the player's founding district
+    // (512 m, centred on origin) occupied the same ground,
+    // so placement buildings and roads were buried inside
+    // decorative towers and every screenshot read as one
+    // roof slab. Decorative instances whose centre falls
+    // inside the founding district plus a margin become
+    // flat ground tiles; the decorative city remains as a
+    // backdrop skyline around the playable district.
+    // Presentation only; instance count unchanged.
+    const float ccx = in.pos[0] + in.scale[0] * 0.5f;
+    const float ccz = in.pos[2] + in.scale[2] * 0.5f;
+    if (ccx > -288.0f && ccx < 288.0f && ccz > -288.0f &&
+        ccz < 288.0f) {
+      in.scale[1] = 0.2f;  // footprint kept: centre stable
+      in.seed = 7u;  // ground tint
+    }
     out.push_back(in);
   }
   return out;

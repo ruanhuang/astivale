@@ -124,6 +124,20 @@ class SqliteStore {
     return ok;
   }
 
+  // ADR 0024 slice 1 (new-city reset): delete meta + all
+  // chunk rows in one transaction. After success
+  // latest_generation() == -1 and load-or-found founds a
+  // fresh city; any SQL error rolls back so the old city
+  // stays readable. Clearing an empty store succeeds;
+  // a closed store fails closed.
+  bool clear_all() {
+    if (!db_) return false;
+    if (!exec("BEGIN IMMEDIATE;")) return false;
+    const bool ok = exec("DELETE FROM chunks;") &&
+                    exec("DELETE FROM meta;");
+    return exec(ok ? "COMMIT;" : "ROLLBACK;") && ok;
+  }
+
   // Fail closed: returns false unless meta + every expected chunk
   // row of that generation verifies (generation_readable).
   bool read_generation(int64_t expected_chunks,

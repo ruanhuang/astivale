@@ -95,7 +95,21 @@ int main() {
   // Meta survives chunk corruption: shell can tell corrupt
   // save (generation 4) from no save (ADR 0014 slice 2).
   assert(store.latest_generation() == 4);
+  // ADR 0024 slice 1: clear_all empties the slot in one
+  // transaction; a fresh generation 1 is writable and
+  // readable afterwards, and clearing an empty store
+  // still succeeds.
+  assert(store.clear_all());
+  assert(store.latest_generation() == -1);
+  assert(!store.read_generation(12, &info, &out));
+  assert(store.write_generation(1, 100, make_chunks(12, 5)));
+  assert(store.read_generation(12, &info, &out));
+  assert(info.generation == 1 && out[0].blob[0] == 5);
+  assert(store.clear_all());
+  assert(store.clear_all());  // empty store: still ok
+  assert(store.latest_generation() == -1);
   store.close();
+  assert(!store.clear_all());  // closed: fail closed
   std::printf("save sqlite OK (sqlite %s)\n", sqlite3_libversion());
   return 0;
 }
