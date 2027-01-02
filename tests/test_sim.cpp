@@ -234,7 +234,7 @@ int main() {
   hostile.tick();
   // Homes are funded but queued (ADR 0008): nothing instant.
   assert(hostile.population() > 0 && hostile.homes() == 0);
-  assert(hostile.queued_units() == 125000);
+  assert(hostile.queued_units() == 25000);
   assert(hostile.population() <= 4000000000000LL);
 
   // Housing capacity caps cohort births in Sim (snapshot v2 wiring):
@@ -857,14 +857,13 @@ int main() {
     city.enqueue({2, sim::CommandType::kAddEducationCapacity, -700});
     for (int i = 0; i < 3600; ++i) city.tick();
     assert(city.services().food_capacity == 0);
-    // Construction costs: homes 1000x4 spent first, health
-    // INT64_MAX builds only affordable units:
-    // (500000-4000)/12 = 41333, treasury remainder 4, so
-    // education 700 (x8) builds nothing.
-    // Health takes 6 months: month 1 lands
-    // floor(41333*167/1000)=6902, rest stays queued.
-    assert(city.services().health_capacity == 6902);
-    assert(city.queued_units() == 500 + 34431);
+    // Construction costs (x5): homes 1000x20 spent
+    // first, health INT64_MAX builds only affordable
+    // units: (500000-20000)/60 = 8000, treasury 0, so
+    // education 700 builds nothing. Health takes 6
+    // months: month 1 lands floor(8000*167/1000)=1336.
+    assert(city.services().health_capacity == 1336);
+    assert(city.queued_units() == 500 + 6664);
     assert(city.last_construction().built == 0 &&
            city.last_construction().queued == 0);
     assert(city.services().education_capacity == 0);
@@ -1260,17 +1259,17 @@ int main() {
     // grant, shortfall report visible.
     {
       auto q = sim::construction_quote(0, 100, 100000);
-      assert(q.unit_cost == 4 && q.built == 100 &&
-             q.spent == 400 && q.fully_funded);
+      assert(q.unit_cost == 20 && q.built == 100 &&
+             q.spent == 2000 && q.fully_funded);
       q = sim::construction_quote(3, 1000, 5000);  // health
-      assert(q.built == 416 && q.spent == 4992 &&
+      assert(q.built == 83 && q.spent == 4980 &&
              !q.fully_funded);
       q = sim::construction_quote(0, 100, -50);
       assert(q.built == 0 && q.spent == 0);
       q = sim::construction_quote(12, 100, 100000);
       assert(q.built == 0 && q.unit_cost == 0);
       q = sim::construction_quote(0, INT64_MAX, 500000);
-      assert(q.built == 125000 && q.spent == 500000);
+      assert(q.built == 25000 && q.spent == 500000);
       sim::Sim town(5);
       assert(town.treasury() == sim::kFoundingTreasury);
       town.enqueue({1, sim::CommandType::kBuildHomes, 1000, 0});
@@ -1280,8 +1279,8 @@ int main() {
       // Funded up front, queued (ADR 0008): nothing instant.
       assert(town.homes() == 0 && town.queued_units() == 2000);
       assert(town.treasury() ==
-             sim::kFoundingTreasury - 4000 - 12000);
-      assert(town.last_construction().spent == 12000 &&
+             sim::kFoundingTreasury - 20000 - 60000);
+      assert(town.last_construction().spent == 60000 &&
              town.last_construction().queued == 1000 &&
              town.last_construction().built == 0);
       // Homes land in 2 months, health in 6: exact pacing.
@@ -1292,16 +1291,16 @@ int main() {
       assert(town.services().health_capacity == 1000);
       assert(town.queued_units() == 0);
       // Demolition: salvage refund 1/4 of unit cost (slice 6):
-      // 400 homes * 4 / 4 = 400 back, report carries it.
+      // 400 homes * 20 / 4 = 2000 back, report carries it.
       const int64_t before = town.treasury();
       town.enqueue({town.tick_count() + 1,
                     sim::CommandType::kBuildHomes, -400, 0});
       town.tick();
       assert(town.homes() == 600 &&
-             town.treasury() == before + 400);
-      assert(town.last_construction().refund == 400 &&
+             town.treasury() == before + 2000);
+      assert(town.last_construction().refund == 2000 &&
              town.last_construction().built == -400);
-      assert(sim::salvage_refund(3, 100) == 300);
+      assert(sim::salvage_refund(3, 100) == 1500);
       assert(sim::salvage_refund(12, 100) == 0);
       assert(sim::salvage_refund(0, -5) == 0);
       // Over-demolition refunds only what existed.
@@ -1309,7 +1308,7 @@ int main() {
                     sim::CommandType::kBuildHomes, -100000, 0});
       town.tick();
       assert(town.homes() == 0 &&
-             town.last_construction().refund == 600);
+             town.last_construction().refund == 3000);
       // Unaffordable build: partial, treasury never negative
       // from construction, shortfall in report.
       sim::Sim poor(6);
@@ -1319,13 +1318,13 @@ int main() {
       assert(poor.homes() == 0 && poor.treasury() == 0);
       assert(poor.last_construction().requested == INT64_MAX &&
              poor.last_construction().built == 0 &&
-             poor.last_construction().queued == 125000);
+             poor.last_construction().queued == 25000);
       // Zero-affordable build creates no district row.
       poor.enqueue({2, sim::CommandType::kAddJobs, 10, 9});
       poor.tick();
       assert(poor.jobs() == 0 && poor.districts().size() == 1);
       std::printf("construction homes=1000 health=1000 "
-                  "spent=16000 partial=125000\n");
+                  "spent=80000 partial=25000\n");
     }
     // Deficit consequences (ADR 0007 slice 5): austerity
     // bands, effective coverage scaling, debt interest exact,
@@ -1673,15 +1672,15 @@ int main() {
     }
     // Cancel (ADR 0008 slice 3): refund 3/4 of unbuilt cost,
     // completed units stay, unknown id is a no-op.
-    assert(sim::cancellation_refund(0, 100) == 300);
-    assert(sim::cancellation_refund(3, 101) == 909);
+    assert(sim::cancellation_refund(0, 100) == 1500);
+    assert(sim::cancellation_refund(3, 101) == 4545);
     assert(sim::cancellation_refund(12, 100) == 0);
     sim::Sim cancel_city(3);
     cancel_city.enqueue(
         {1, sim::CommandType::kAddHealthCapacity, 600, 0});
     cancel_city.tick();
     const int64_t spent_treasury = cancel_city.treasury();
-    assert(spent_treasury == sim::kFoundingTreasury - 7200);
+    assert(spent_treasury == sim::kFoundingTreasury - 36000);
     for (int i = 0; i < 3600; ++i) cancel_city.tick();
     // Month 1 landed floor(600*167/1000)=100, 500 unbuilt.
     assert(cancel_city.services().health_capacity == 100);
@@ -1689,17 +1688,17 @@ int main() {
     cancel_city.enqueue(
         {3602, sim::CommandType::kCancelConstruction, 1, 0});
     cancel_city.tick();
-    // Refund 500*12*3/4 = 4500; built 100 stays, queue empty.
-    assert(cancel_city.treasury() == before_cancel + 4500);
+    // Refund 500*60*3/4 = 22500; built 100 stays, queue empty.
+    assert(cancel_city.treasury() == before_cancel + 22500);
     assert(cancel_city.services().health_capacity == 100);
     assert(cancel_city.queued_units() == 0);
-    assert(cancel_city.last_construction().refund == 4500 &&
+    assert(cancel_city.last_construction().refund == 22500 &&
            cancel_city.last_construction().built == 100 &&
            cancel_city.last_construction().queued == -500);
     cancel_city.enqueue(
         {3603, sim::CommandType::kCancelConstruction, 99, 0});
     cancel_city.tick();
-    assert(cancel_city.treasury() == before_cancel + 4500);
+    assert(cancel_city.treasury() == before_cancel + 22500);
     // Fuzz: random builds/demolitions/cancels across
     // districts; invariants + snapshot v11 round-trip hold
     // every month (queue state survives save/load).
@@ -1993,10 +1992,11 @@ int main() {
     assert(dz.districts().food_capacity[0] == 669);  // -31
     assert(dz.districts().homes[1] == 1000);  // unzoned safe
     assert(dz.last_abandonment().units == 76);
-    // Salvage: 30*4/4 + 15*6/4 + 31*3/4 = 30+22+23 = 75,
+    // Salvage: 30*20/4 + 15*30/4 + 31*15/4
+    // = 150+112+116 = 378,
     // minus month upkeep/property tax in treasury; refund
     // itself is reported exact.
-    assert(dz.last_abandonment().refund == 75);
+    assert(dz.last_abandonment().refund == 378);
     for (int i = 0; i < 3600 * 11; ++i) dz.tick();
     assert(dz.districts().homes[0] > 400 &&
            dz.districts().homes[0] < 970);
@@ -2072,7 +2072,7 @@ int main() {
     assert(sums.size() == 1 &&
            sums[0].utility_factor_milli == 1000 &&
            sums[0].power_capacity == 1000);
-    // Build command queues kind 9 at cost 8/unit [GT],
+    // Build command queues kind 9 at cost 40/unit [GT],
     // lands after 4 build months; demolition salvages 1/4.
     sim::Sim build(3);
     build.enqueue({1, sim::CommandType::kAddPowerCapacity,
@@ -2081,7 +2081,7 @@ int main() {
                    50});
     build.tick();
     assert(build.queued_units() == 150);
-    assert(build.treasury() == 500000 - 800 - 300);
+    assert(build.treasury() == 500000 - 4000 - 1500);
     assert(build.power_capacity() == 0);  // not instant
     for (int i = 0; i < 3600 * 4; ++i) build.tick();
     assert(build.power_capacity() == 100 &&
@@ -2091,7 +2091,7 @@ int main() {
                    sim::CommandType::kAddPowerCapacity, -40});
     build.tick();
     assert(build.power_capacity() == 60);
-    assert(build.treasury() == before + 80);  // 40*8/4
+    assert(build.treasury() == before + 400);  // 40*40/4
     std::printf("utilities slice2 powered_q=%lld "
                 "unpowered_q=%lld power=%lld water=%lld\n",
                 (long long)powered.queued_units(),
@@ -2944,6 +2944,65 @@ int main() {
           // Founding D3 (100000) costs under four months
           // of surplus at this size.
           assert(100000 < 4 * b.net);
+          // Balance-decision probe (slice 6f): which knob
+          // can make money bind without a death spiral?
+          // Upkeep multipliers on this month: revenue is
+          // fixed, so net(x) = revenue - x*upkeep. Even
+          // x4 leaves a large surplus here, and the
+          // founding town (revenue ~46000, upkeep ~12300
+          // in shell logs) flips negative near x4, so a
+          // uniform upkeep raise cannot bind here while
+          // keeping the founding town solvent.
+          const int64_t revenue = b.tax_revenue +
+              b.property_tax + b.fare_revenue;
+          for (int64_t x = 1; x <= 8; ++x)
+            std::printf(
+                "balance probe upkeep x%lld net=%lld\n",
+                static_cast<long long>(x),
+                static_cast<long long>(revenue -
+                                       x * b.upkeep));
+          assert(revenue - 4 * b.upkeep > b.net / 2);
+          assert(revenue - 8 * b.upkeep < 0);
+          // Construction knob: exact seed-bundle cost
+          // from unit costs (kinds 0,1,2,3,4,9,10).
+          const int64_t bundle_cost =
+              500 * sim::construction_unit_cost(0) +
+              300 * sim::construction_unit_cost(1) +
+              500 * (sim::construction_unit_cost(2) +
+                     sim::construction_unit_cost(3) +
+                     sim::construction_unit_cost(4) +
+                     sim::construction_unit_cost(9) +
+                     sim::construction_unit_cost(10));
+          std::printf(
+              "balance probe bundle=%lld months_x1=%lld "
+              "months_x5=%lld months_x10=%lld\n",
+              static_cast<long long>(bundle_cost),
+              static_cast<long long>(bundle_cost / b.net),
+              static_cast<long long>(5 * bundle_cost /
+                                     b.net),
+              static_cast<long long>(10 * bundle_cost /
+                                     b.net));
+          // At x1 costs a whole district seed cost
+          // under one month of surplus (22300 < 40084);
+          // the x5 tune (applied 2027-01-02) puts the
+          // bundle at 111500, between two and three
+          // months of surplus -- money now binds on
+          // expansion builds, upkeep unchanged.
+          assert(bundle_cost > 2 * b.net);
+          assert(bundle_cost < 3 * b.net);
+          // Objective-grant review vs x5 (same slice):
+          // grant 1 (25000 at pop 1000) covers under a
+          // quarter of one seed bundle, so it cannot
+          // refill the construction constraint; grant 2
+          // (125000 at pop 5000) covers about one bundle
+          // plus founding share at a much larger city.
+          // Grants stay unchanged [GT].
+          assert(sim::objective_grant_for_id(1) == 25000);
+          assert(4 * sim::objective_grant_for_id(1) <
+                 bundle_cost);
+          assert(sim::objective_grant_for_id(2) == 125000);
+          assert(sim::objective_grant_for_id(2) <
+                 bundle_cost + 50000);
         }
         // Seeding alone asymptotes below the D3 gate
         // (pop 1573 at month 12, gap closing ~4/month):
@@ -3433,15 +3492,15 @@ int main() {
     assert(sums[0].transit_capacity == 100 &&
            sums[0].transit_riders == 100 &&
            sums[0].transit_crowding_milli == 1000);
-    // Command build queues kind 11 at cost 11 [GT], lands
+    // Command build queues kind 11 at cost 55 [GT], lands
     // after 5 build months; demolition salvages 1/4.
     sim::Sim s(7);
     const int64_t treasury0 = s.treasury();
     s.enqueue({1, sim::CommandType::kAddTransitCapacity, 100, 0});
     s.tick();
     assert(s.last_construction().queued == 100 &&
-           s.last_construction().spent == 1100);
-    assert(s.treasury() == treasury0 - 1100);
+           s.last_construction().spent == 5500);
+    assert(s.treasury() == treasury0 - 5500);
     for (int i = 0; i < 3600 * 5; ++i) s.tick();
     assert(s.districts().transit_capacity[0] == 100);
     const int64_t treasury1 = s.treasury();
@@ -3449,7 +3508,7 @@ int main() {
                sim::CommandType::kAddTransitCapacity, -40, 0});
     s.tick();
     assert(s.districts().transit_capacity[0] == 60);
-    assert(s.last_construction().refund == 110);  // 40*11/4
+    assert(s.last_construction().refund == 550);  // 40*55/4
     assert(s.treasury() >= treasury1 + 110);
     std::printf("transit slice2 ok riders=100 crowding=1000\n");
   }
@@ -4109,20 +4168,20 @@ int main() {
     assert(placed.placement().reserved(0, 3, 4));
     assert(!placed.placement().occupied(0, 3, 4));
     assert(placed.queued_units() == 100);
-    assert(placed.treasury() == treasury0 - 400);
+    assert(placed.treasury() == treasury0 - 2000);
     // Same cell again: rejected, no spend, no queue growth.
     placed.enqueue(build);
     placed.tick();
     assert(placed.last_construction().queued == 0);
     assert(placed.queued_units() == 100);
-    assert(placed.treasury() == treasury0 - 400);
+    assert(placed.treasury() == treasury0 - 2000);
     // Invalid cell fails closed too.
     sim::Command bad{3, sim::CommandType::kBuildHomes,
                      100, 0, 64, 0};
     placed.enqueue(bad);
     placed.tick();
     assert(placed.queued_units() == 100);
-    assert(placed.treasury() == treasury0 - 400);
+    assert(placed.treasury() == treasury0 - 2000);
     // Two monthly advances finish homes (build_months 2).
     while (placed.tick_count() < 7200) placed.tick();
     assert(placed.homes() == 100);

@@ -230,3 +230,31 @@ no intermediate APK to Nam.
   construction costs several-fold vs money as a soft
   constraint by design) is queued with this evidence;
   it touches deficit/construction tests citywide.
+
+- Slice 6f (balance-decision probe, 2027-01-02, host
+  test): on the slice-6e month-12 budget (revenue
+  45884, upkeep 5800, net 40084), upkeep multipliers
+  give net x2 34284, x4 22684, x6 11084, x8 -516.
+  The founding town runs revenue ~46000 against
+  upkeep ~12300 (shell budget_net 33700), so it flips
+  negative near x4: no uniform upkeep multiplier
+  binds the seeded city while keeping the founding
+  town solvent. Construction is the working knob:
+  the exact seed bundle costs 22300 today (under one
+  month of surplus); x5 unit costs put it at ~2.8
+  months of surplus, x10 at ~5.6. Decision [GT]:
+  first tune step is construction unit costs x5
+  (with founding-treasury/objective-grant review in
+  the same slice, since grants up to 500000 would
+  refill the constraint), upkeep unchanged; re-probe
+  after. No tuning in this slice.
+  Scope of that tune slice (inventoried 2027-01-02):
+  unit-cost table in budget.hpp (salvage/cancel derive
+  from it), shell founding prebuilt charge 51800 ->
+  259000 (treasury ~240778 after roads, still covers
+  D2 founding 50000 + x5 seed 111500), exact-spend
+  tests in test_sim, objective grants reviewed against x5 costs
+  (grant 1 25000 < quarter of 111500 bundle, grant 2
+  125000 at pop 5000; unchanged), smoke treasury
+  expectations. Snapshot format unchanged
+  (costs are rules, not saved state).

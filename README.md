@@ -51,13 +51,18 @@ backdrop taper/thinning, warm founding plot, aggregate
 house projection wired into shell scene, dynamic
 clearing by live district ids, backdrop desaturation
 flag so the playable town dominates; expansion districts
-ADR 0026 slices 1-5c CI/emulator-verified (eligibility/
+ADR 0026 slices 1-6d CI/emulator-verified (eligibility/
 cost core, kFoundDistrict command, palette tool + HUD
 gate line, headless balance probe, emulator founding +
 D2 build proof with immediate tool-save persistence,
 empty-district seed hint queued-aware, seeded D2 gains
-480 residents in six months host-verified; attract
-camera centred on the founding pair),
+480 residents in six months host-verified, seed-bundle
+tool with queued-aware hint, growth-guidance HUD hint;
+attract camera centred on the founding pair; slices
+6e-6f treasury/balance probes host-verified: money is
+non-binding after founding, construction costs are
+the tune knob, upkeep raises would sink the founding
+town),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with

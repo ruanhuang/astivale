@@ -210,8 +210,11 @@ class MainActivity : GameActivity() {
                 (if (objective.isEmpty()) "" else "\n" + objective) +
                 (if (expansion.isEmpty()) "" else "\n" + expansion) +
                 (if (districtInfo.isEmpty()) "" else "\n" + districtInfo) +
+                // HUD compact: thermal + tap hint share
+                // one line (overlay covered the top
+                // third of the emulator frame).
                 "\nthermal=" + thermalStatus + severe +
-                "\ntap overlay: 12k/16k/20k" +
+                " tap overlay: 12k/16k/20k" +
                 if (paletteFeedback.isEmpty()) "" else "\n" + paletteFeedback
             handler.postDelayed(this, 1000)
         }

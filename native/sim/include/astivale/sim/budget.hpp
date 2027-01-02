@@ -141,12 +141,18 @@ inline BudgetMonth monthly_budget(
 // unit of homes/jobs/service capacity costs treasury money;
 // demolition (negative amount) is free and refunds nothing
 // (slice 1: no salvage). Unit costs [GT] scale with upkeep
-// class: homes 4, jobs 6, food 3, health 12, education 8,
-// leisure 5, safety 7, transport 9, green 2. A build the
+// class (x5 since 2027-01-02): homes 20, jobs 30, food
+// 15, health 60, education 40, leisure 25, safety 35,
+// transport 45, green 10, power 40, water 30, transit 55. A build the
 // treasury cannot fully fund builds only the affordable
 // whole units (partial build, exact spend, never into
 // deficit); the caller reports built vs requested so the
-// shortfall is visible, never silent. Founding treasury
+// shortfall is visible, never silent. Costs raised x5
+// 2027-01-02 (ADR 0026 slice 6f evidence: at x1 a whole
+// district seed cost under one month of surplus, so
+// money never bound after founding; upkeep raises were
+// rejected because they sink the founding town).
+// Founding treasury
 // [GT] is the starting grant a new city builds from.
 inline constexpr int64_t kFoundingTreasury = 500'000;
 struct ConstructionQuote {
@@ -159,8 +165,8 @@ struct ConstructionQuote {
 // 11 transit (ADR 0016; same
 // order as DistrictTable capacity fields / condition v[]).
 inline int64_t construction_unit_cost(int kind) {
-  static constexpr int64_t kUnitCost[12] = {4, 6, 3, 12, 8, 5,
-                                            7, 9, 2, 8, 6, 11};
+  static constexpr int64_t kUnitCost[12] = {20, 30, 15, 60, 40, 25,
+                                            35, 45, 10, 40, 30, 55};
   return kind < 0 || kind > 11 ? 0 : kUnitCost[kind];
 }
 inline ConstructionQuote construction_quote(int kind,

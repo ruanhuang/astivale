@@ -321,7 +321,8 @@ extern "C" void android_main(struct android_app* app) {
   // Founding city is PREBUILT restore state (ADR 0008 slice
   // 2): queued founding builds would leave the demo town
   // homeless for its first months. Treasury is the founding
-  // grant minus what the same builds cost (500000 - 51800),
+  // grant minus what the same builds cost (500000 - 259000
+  // at x5 unit costs, ADR 0026 slice 6f),
   // so budget evidence is unchanged.
   astivale::sim::CohortTable cohorts;
   cohorts.append_row(0);
@@ -364,7 +365,7 @@ extern "C" void android_main(struct android_app* app) {
   founding_roads.add_segment(founding_grid, 0, 32, 4, 32, 59);
   astivale::sim::Sim founding = astivale::sim::Sim::restore(
       42, 0, cohorts, districts,
-      astivale::sim::kFoundingTreasury - 51800 - 222, 100,
+      astivale::sim::kFoundingTreasury - 259000 - 222, 100,
       1000, astivale::sim::ConstructionQueue{}, zoning,
       founding_grid, {}, founding_roads);
   // ADR 0014 slice 2: persistent city in city.db (separate
