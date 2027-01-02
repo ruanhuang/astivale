@@ -588,3 +588,29 @@ no intermediate APK to Nam.
   from faster growth costs more than housing gains.
   Paced pop/16 + pop/6 stands as the reference
   policy; the ~931 ceiling is not a housing cap.
+
+- Slices 7p-7q (objective-6/7 scale + density,
+  2027-01-02, local): paced policy continued cycles
+  18-24 clears objective 6 (500000 + utility 650) at
+  cycle 21 (600997 / 927) and objective 7 (1000000 +
+  700) at cycle 24 (1081053 / 914), all in 3
+  districts -- district count never gates population
+  capacity. Utility eases 931 -> 914 as food dilutes
+  976 -> 951 (goods shortage 0); housing ~836 and
+  environment ~864 are flat ceilings (environment raw
+  cap 875 at jobs == homes). Density: 470070 homes
+  over 3 x 4096 placement cells = 38.25 homes/cell
+  (D2 309784 homes alone), so a placed cell reads as
+  a dense block and founding districts is a visible-
+  grid/geography choice, not capacity. All seven
+  objectives are reachable under the paced policy;
+  remaining scale questions are presentation density
+  tiers and food dilution pacing [GT].
+- Slice 7s (food twin, 2027-01-02, local): doubling
+  food capacity from cycle 17 backfires (food 931 vs
+  paced 951, utility 911 vs 914 at cycle 24) -- the
+  shared staffing pool dilutes across oversized
+  capacity. Food easing is staffing/pacing balance,
+  not capacity shortage. Slice 7r: attract distance
+  1350 -> 1200 m (framing width 1.54 -> 1.72 NDC,
+  lock green locally; screenshot decides in CI).

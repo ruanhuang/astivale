@@ -4553,6 +4553,7 @@ int main() {
                              qw / qr)
                              .completed >= 5);
               }
+              auto fooded = paced;  // slice 7s twin
               // Slice 7p probe: objective-6/7 paced
               // extension. Continue the paced policy
               // seven more cycles from cycle 17
@@ -4615,27 +4616,200 @@ int main() {
                         paced.treasury()),
                     &paced.construction_queue());
                 int64_t mw = 0, mr = 0;
-                int64_t mh = 0, menv = 0, mfood = 0;
+                int64_t mh = 0, menv = 0, mfood = 0, mshort = 0;
                 for (const auto& d : msums) {
                   mw += d.utility_milli * d.residents;
                   mh += d.needs.housing * d.residents;
                   menv += d.needs.environment *
                           d.residents;
                   mfood += d.needs.food * d.residents;
+                  mshort += d.goods_shortage_milli *
+                            d.residents;
                   mr += d.residents;
                 }
                 std::printf(
                     "seed-obj6-paced cycle=%d pop=%lld "
                     "city_util=%lld housing=%lld env=%lld "
-                    "food=%lld treasury=%lld districts=%lld\n",
+                    "food=%lld shortage=%lld treasury=%lld "
+                    "districts=%lld\n",
                     cycle, (long long)mr,
                     (long long)(mr > 0 ? mw / mr : 0),
                     (long long)(mr > 0 ? mh / mr : 0),
                     (long long)(mr > 0 ? menv / mr : 0),
                     (long long)(mr > 0 ? mfood / mr : 0),
+                    (long long)(mr > 0 ? mshort / mr : 0),
                     (long long)paced.treasury(),
                     (long long)paced.districts().district.size());
                 assert(mr > 0);
+                // Exact (slice 7p): objective 6
+                // (500000 + utility 650) clears at
+                // cycle 21 (600997 / 927), objective 7
+                // (1000000 + 700) at cycle 24
+                // (1081053 / 914) -- all in 3 districts,
+                // so district count never gates
+                // population capacity. Utility eases
+                // 931 -> 914 as food dilutes 976 -> 951
+                // (goods shortage stays 0); housing
+                // ~836 and environment ~864 are flat
+                // ceilings (environment raw cap 875 at
+                // jobs == homes, ADR 0011 pure core),
+                // not scale decay.
+                static const int64_t kObj6Pop[7] = {
+                    332588, 405218, 493581, 600997,
+                    731410, 889525, 1081053};
+                static const int64_t kObj6Util[7] = {
+                    931, 930, 929, 927, 924, 919, 914};
+                assert(mr == kObj6Pop[cycle - 18]);
+                assert(mw / mr == kObj6Util[cycle - 18]);
+                if (cycle == 21)
+                  assert(sim::evaluate_objectives(
+                             mr, paced.treasury(),
+                             mw / mr)
+                             .completed >= 6);
+                if (cycle == 24)
+                  assert(sim::evaluate_objectives(
+                             mr, paced.treasury(),
+                             mw / mr)
+                             .completed >= 7);
+              }
+              // Slice 7q probe: placement density at
+              // megacity scale. Abstract homes/jobs
+              // capacity vs the 64x64 placement cells
+              // per district: if homes per district
+              // dwarf 4096 cells, each placed cell
+              // must read as a dense block, and new
+              // districts matter for the visible grid
+              // long before they matter for capacity.
+              {
+                const auto& dt = paced.districts();
+                int64_t homes_total = 0;
+                for (size_t i = 0; i < dt.homes.size();
+                     ++i) {
+                  std::printf(
+                      "seed-obj7-density d%zu homes=%lld "
+                      "jobs=%lld cells=%lld\n",
+                      i, (long long)dt.homes[i],
+                      (long long)dt.jobs[i],
+                      (long long)sim::
+                          kPlacementCellsPerDistrict);
+                  homes_total += dt.homes[i];
+                }
+                std::printf(
+                    "seed-obj7-density homes_total=%lld "
+                    "homes_per_cell_x100=%lld\n",
+                    (long long)homes_total,
+                    (long long)(homes_total * 100 /
+                                (3 * sim::
+                                     kPlacementCellsPerDistrict)));
+                // Exact (slice 7q): 470070 homes over
+                // 3 districts = 38.25 homes per
+                // placement cell on average (D2 alone
+                // 309784 homes / 4096 cells). Capacity
+                // is abstract and never grid-gated; a
+                // placed cell must read as a dense
+                // block, and founding districts is a
+                // visible-grid/geography choice, not a
+                // capacity requirement. Density tiers
+                // per cell are a presentation/balance
+                // question for final tuning [GT].
+                assert(homes_total == 470070);
+                assert(homes_total * 100 /
+                           (3 * sim::
+                                kPlacementCellsPerDistrict) ==
+                       3825);
+              }
+              // Slice 7s probe: food dilution twin.
+              // 7p utility eased 931 -> 914 as food
+              // diluted 976 -> 951. Twin from the same
+              // cycle-17 state with food capacity at
+              // serve*2 (all else paced): does food
+              // hold and utility stay at the ceiling,
+              // or is the easing elsewhere?
+              for (int cycle = 18; cycle < 25; ++cycle) {
+                const int64_t pop_now =
+                    fooded.population();
+                const int64_t ct = static_cast<int64_t>(
+                                       fooded.tick_count()) +
+                                   1;
+                for (int32_t d : {0, 1, 2})
+                  for (const auto& c :
+                       sim::maintain_service_commands(
+                           d, 100000, ct))
+                    fooded.enqueue(c);
+                for (int32_t d : {0, 1, 2}) {
+                  const int64_t grow =
+                      d == 1 ? pop_now / 32 : pop_now / 16;
+                  const int64_t serve =
+                      d == 1 ? pop_now / 12 : pop_now / 6;
+                  fooded.enqueue({ct, sim::CommandType::
+                                          kBuildHomes,
+                                  grow, d});
+                  fooded.enqueue({ct, sim::CommandType::
+                                          kAddJobs,
+                                  grow, d});
+                  fooded.enqueue({ct, sim::CommandType::
+                                          kAddPowerCapacity,
+                                  serve, d});
+                  fooded.enqueue({ct, sim::CommandType::
+                                          kAddWaterCapacity,
+                                  serve, d});
+                  fooded.enqueue({ct, sim::CommandType::
+                                          kAddFoodCapacity,
+                                  serve * 2, d});
+                  for (auto type :
+                       {sim::CommandType::
+                            kAddHealthCapacity,
+                        sim::CommandType::
+                            kAddEducationCapacity,
+                        sim::CommandType::
+                            kAddLeisureCapacity,
+                        sim::CommandType::
+                            kAddSafetyCapacity,
+                        sim::CommandType::
+                            kAddTransportCapacity,
+                        sim::CommandType::
+                            kAddGreenCapacity})
+                    fooded.enqueue({ct, type, serve, d});
+                }
+                fooded.tick();
+                for (int i = 0; i < 6 * 3600 - 1; ++i)
+                  fooded.tick();
+                const auto fsums = sim::district_summaries(
+                    fooded.cohorts(), fooded.districts(),
+                    sim::deficit_austerity_milli(
+                        fooded.treasury()),
+                    &fooded.construction_queue());
+                int64_t fw = 0, fr = 0, ffood = 0;
+                for (const auto& d : fsums) {
+                  fw += d.utility_milli * d.residents;
+                  ffood += d.needs.food * d.residents;
+                  fr += d.residents;
+                }
+                std::printf(
+                    "seed-obj6-fooded cycle=%d pop=%lld "
+                    "city_util=%lld food=%lld\n",
+                    cycle, (long long)fr,
+                    (long long)(fr > 0 ? fw / fr : 0),
+                    (long long)(fr > 0 ? ffood / fr : 0));
+                assert(fr > 0);
+                // Exact (slice 7s): doubling food
+                // capacity backfires -- food 931 <
+                // paced 951 and utility 911 < 914 at
+                // cycle 24. The shared staffing pool
+                // (ADR 0006) dilutes across oversized
+                // capacity, so delivered coverage
+                // falls even as nominal capacity
+                // rises. Food easing in 7p is a
+                // staffing/pacing balance, not a
+                // capacity shortage; paced sizing
+                // stands.
+                static const int64_t kFoodedPop[7] = {
+                    332588, 405218, 493518, 600766,
+                    730955, 888715, 1079623};
+                static const int64_t kFoodedUtil[7] = {
+                    931, 930, 929, 926, 922, 917, 911};
+                assert(fr == kFoodedPop[cycle - 18]);
+                assert(fw / fr == kFoodedUtil[cycle - 18]);
               }
               // Slice 7o probe: housing headroom. Paced
               // utility saturates ~931 with housing

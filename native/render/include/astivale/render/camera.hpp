@@ -59,7 +59,14 @@ struct Camera {
   // still took a large share (CI 53266175772 screenshot);
   // one distance step closer, framing lock below still
   // keeps the pair in frame. Screenshot decides.
-  static constexpr float kAttractDistance = 1350.0f;
+  // 1200 m (2027-01-02, slice 7r): seed screenshot at
+  // 1350 m (CI 53282713671) still read dark backdrop
+  // dominating the edges with the town centred; one
+  // distance step closer, framing lock in test_scene
+  // still keeps the founding pair in frame (width
+  // 1.54 -> ~1.7 NDC). Screenshot decides; revert this
+  // one variable if the near corner/HUD collide.
+  static constexpr float kAttractDistance = 1200.0f;
   // Founding pair centre (2027-01-02 screenshot audit):
   // district 0 sits at the origin and district 1 one plot
   // east (spiral (1,0)), so targeting the origin pushed
