@@ -75,7 +75,7 @@ vec3 palette(uint seed) {
         // height/roof lightening below also skips backdrop
         // seeds or it washes this treatment back out.
         col = mix(col, vec3(lum) * vec3(0.88, 0.94, 1.06), 0.92);  // 8q: seed shot CI 53305099467 still flat carpet
-        col *= 0.62;
+        col *= 0.50;  // 8aj: backdrop still dominated top half at 0.62 (8ai verdict)
     } else {
         // Player buildings (slice 8j): saturation push so
         // owned facades pop against the desaturated

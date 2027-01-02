@@ -67,9 +67,17 @@ class MainActivity : GameActivity() {
     }
 
     private fun safeGetStats(): String {
-        loadError?.let { return "Astivale P3 v0.0.3 LOI TAI THU VIEN:\n$it" }
+        // Slice 8am: startup failure stays visible and
+        // bilingual (defensive final polish); the exact
+        // native error follows for diagnosis.
+        val vi = Locale.getDefault().language == "vi"
+        loadError?.let {
+            return (if (vi) "Astivale: lỗi tải thư viện:\n"
+                else "Astivale: library load error:\n") + it
+        }
         return try { nativeGetStats() } catch (t: Throwable) {
-            "Astivale P3 v0.0.3 LOI:\n$t"
+            (if (vi) "Astivale: lỗi:\n" else "Astivale: error:\n") +
+                t.toString()
         }
     }
 
@@ -144,6 +152,15 @@ class MainActivity : GameActivity() {
         if (e.tool == 24) return "$name @D$paletteDistrict"
         return "$name x${paletteAmount()} @D$paletteDistrict"
     }
+    // Slice 8al: palette feedback follows device locale
+    // like the palette/HUD labels (8ah); English keys in
+    // logcat stay unchanged for smoke evidence.
+    private fun isVi() = Locale.getDefault().language == "vi"
+    private fun okPrefix() = if (isVi()) "Đã áp dụng" else "OK"
+    private fun rejectedPrefix() =
+        if (isVi()) "Bị từ chối" else "REJECTED"
+    private fun blockedPrefix() =
+        if (isVi()) "Bị chặn" else "BLOCKED"
     private val statsTick = object : Runnable {
         override fun run() {
             // On-screen stats: the device gate evidence is Nam's
@@ -334,7 +351,8 @@ class MainActivity : GameActivity() {
             // screenshot (CI 53281102368).
             val density = resources.displayMetrics.density
             setPadding(16, (30 * density).toInt() + 6, 16, 8)
-            text = "Astivale P3: starting..."
+            text = if (Locale.getDefault().language == "vi")
+                "Astivale: đang khởi động..." else "Astivale: starting..."
             // Tap cycles 12k -> 16k -> 20k so the device gate can
             // reach the stretch count on a phone without adb.
             // recreate() rebuilds the window; the native atomic
@@ -471,7 +489,7 @@ class MainActivity : GameActivity() {
                     Log.e(TAG, "native new city failed", t)
                 }
                 paletteFeedback = if (accepted)
-                    "OK new city" else "REJECTED new city"
+                    "${okPrefix()} ${if (isVi()) "thành phố mới" else "new city"}" else "${rejectedPrefix()} ${if (isVi()) "thành phố mới" else "new city"}"
                 Log.i(TAG, "astivale palette new city " +
                     "accepted=$accepted")
             } else {
@@ -500,6 +518,9 @@ class MainActivity : GameActivity() {
             val b = bar.getChildAt(i) as? Button ?: continue
             @Suppress("UNCHECKED_CAST")
             b.text = (b.tag as? () -> String)?.invoke() ?: b.text
+            // Slice 8an: TalkBack reads the live label,
+            // incl. icon-like <, D<n>, x<step>, || buttons.
+            b.contentDescription = b.text
         }
     }
 
@@ -522,8 +543,8 @@ class MainActivity : GameActivity() {
         } catch (t: Throwable) {
             Log.e(TAG, "native palette tool failed", t)
         }
-        paletteFeedback = if (accepted) "OK ${paletteLabel()}"
-            else "REJECTED ${paletteLabel()}"
+        paletteFeedback = if (accepted) "${okPrefix()} ${paletteLabel()}"
+            else "${rejectedPrefix()} ${paletteLabel()}"
         Log.i(TAG, "astivale palette apply tool=${e.tool} " +
             "district=$target amount=$amount accepted=$accepted")
     }
@@ -535,8 +556,8 @@ class MainActivity : GameActivity() {
         } catch (t: Throwable) {
             Log.e(TAG, "native policy tool failed", t)
         }
-        paletteFeedback = if (accepted) "OK policy tool=$tool amount=$amount"
-            else "REJECTED policy tool=$tool amount=$amount"
+        paletteFeedback = if (accepted) "${okPrefix()} ${if (isVi()) "chính sách" else "policy"} tool=$tool amount=$amount"
+            else "${rejectedPrefix()} ${if (isVi()) "chính sách" else "policy"} tool=$tool amount=$amount"
         Log.i(TAG, "astivale palette policy tool=$tool " +
             "amount=$amount accepted=$accepted")
     }
@@ -647,8 +668,8 @@ class MainActivity : GameActivity() {
                         val ok = nativeRoadTool(21, roadDragDistrict,
                             roadDragX0, roadDragZ0, roadDragX1, roadDragZ1)
                         paletteFeedback = if (ok)
-                            "OK ${paletteLabel()} @$roadDragX0,$roadDragZ0-$roadDragX1,$roadDragZ1"
-                        else "REJECTED ${paletteLabel()}"
+                            "${okPrefix()} ${paletteLabel()} @$roadDragX0,$roadDragZ0-$roadDragX1,$roadDragZ1"
+                        else "${rejectedPrefix()} ${paletteLabel()}"
                         Log.i(TAG, "astivale road drag district=$roadDragDistrict $roadDragX0,$roadDragZ0-$roadDragX1,$roadDragZ1 accepted=$ok")
                         roadDragDistrict = -1
                         clearPreview()
@@ -675,8 +696,8 @@ class MainActivity : GameActivity() {
                                 val ok = nativeRoadTool(22, it[0],
                                     it[1], it[2], it[1], it[2])
                                 paletteFeedback = if (ok)
-                                    "OK ${paletteLabel()} @${it[1]},${it[2]}"
-                                else "REJECTED ${paletteLabel()}"
+                                    "${okPrefix()} ${paletteLabel()} @${it[1]},${it[2]}"
+                                else "${rejectedPrefix()} ${paletteLabel()}"
                                 Log.i(TAG, "astivale road demolish district=${it[0]} cell=${it[1]},${it[2]} accepted=$ok")
                             }
                         } else if (entry.tool in 1..14) {
@@ -705,7 +726,7 @@ class MainActivity : GameActivity() {
                                     !nativeCanPlace(
                                         entry.tool, d, cx, cz)) {
                                     paletteFeedback =
-                                        "BLOCKED ${paletteLabel()} @$cx,$cz"
+                                        "${blockedPrefix()} ${paletteLabel()} @$cx,$cz"
                                     Log.i(TAG, "astivale tap blocked tool=${entry.tool} district=$d cell=$cx,$cz")
                                 } else {
                                 val ok = nativePlayerTool(
@@ -716,8 +737,8 @@ class MainActivity : GameActivity() {
                                 // preview ghost visible.
                                 if (ok) nativeSetPreview(0, 0, 0, 0)
                                 paletteFeedback = if (ok)
-                                    "OK ${paletteLabel()} @$cx,$cz"
-                                else "REJECTED ${paletteLabel()} @$cx,$cz"
+                                    "${okPrefix()} ${paletteLabel()} @$cx,$cz"
+                                else "${rejectedPrefix()} ${paletteLabel()} @$cx,$cz"
                                 Log.i(TAG, "astivale tap place tool=${entry.tool} district=$d cell=$cx,$cz amount=$amount accepted=$ok")
                                 }
                             } else {

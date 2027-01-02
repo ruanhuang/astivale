@@ -39,6 +39,19 @@ void main() {
         ao *= mix(1.0, 1.06, smoothstep(0.9, 1.0, vLocal.y));
         lit *= ao;
     }
+    // Slice 8ak player-building roof outline: owned
+    // buildings (backdrop bit 31 and projection bit 30
+    // both clear) get a dark parapet edge on the roof
+    // face so they separate from projected houses and
+    // the tan plot at attract distance (8ai verdict:
+    // flat carpet). Presentation only.
+    bool owned = building && (vSeed & 0xc0000000u) == 0u;
+    if (owned && vNormal.y > 0.5 && vScaleY > 3.0) {
+        float ex = min(vLocal.x, 1.0 - vLocal.x);
+        float ez = min(vLocal.z, 1.0 - vLocal.z);
+        if (min(ex, ez) < 0.07)
+            lit = mix(lit, vec3(0.10, 0.11, 0.13), 0.75);
+    }
     // Aerial perspective: far rows fade toward sky colour so
     // depth layers separate instead of one flat texture.
     float fog = clamp((vDepth - 2200.0) / 4200.0, 0.0, 1.0) * 0.18;  // was washing the city grey-blue (run 53149619575)

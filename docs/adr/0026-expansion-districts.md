@@ -803,3 +803,22 @@ no intermediate APK to Nam.
   player-building outline, one variable. Expansion
   line joins 8ah localisation (VI labels, hint keys
   stable); exact-prefix test, EN default unchanged.
+- Slices 8aj-8al backdrop/outline/feedback VI (local
+  2027-01-02): 8aj backdrop dimming 0.62 -> 0.50 (one
+  variable, 8ai verdict backdrop dominated top half);
+  8ak dark parapet outline on owned-building roofs
+  only (bits 31+30 clear) so player buildings separate
+  from projected houses at attract distance; 8al
+  palette feedback (applied/rejected/blocked, policy,
+  new city, starting line) localises VI/EN like 8ah,
+  logcat keys unchanged. Presentation/shell only;
+  sim/hash unchanged. Shader + Kotlin compile verdict
+  pending CI/emulator; VI feedback host-unverified
+  (emulator locale English).
+- Slice 8am startup-error localisation (local
+  2027-01-02): library-load/native-call failure overlay
+  is bilingual VI/EN with the exact error preserved;
+  stale P3 label dropped. Shell only.
+- Slice 8an palette accessibility (local 2027-01-02):
+  every palette/policy button contentDescription
+  mirrors its live label for TalkBack. Shell only.
