@@ -98,19 +98,19 @@ int main(int argc, char** argv) {
   Sim city = Sim::restore(42, 3600 * 12, a, districts);
   auto full = encode_snapshot(snapshot_of(city, 42));
   Snapshot back;
-  if (full.empty() || full[4] != 19 ||
+  if (full.empty() || full[4] != 20 ||
       !decode_snapshot(full.data(), full.size(), &back) ||
       back.homes != 400000 || back.jobs != 448000 ||
       back.districts.size() != 64 ||
       back.districts.state_hash() != districts.state_hash() ||
       back.state_hash != city.state_hash() ||
       back.cohorts.state_hash() != a.state_hash()) {
-    std::printf("COHORT BENCH FAIL sim snapshot v19 roundtrip\n");
+    std::printf("COHORT BENCH FAIL sim snapshot v20 roundtrip\n");
     return 1;
   }
   std::printf(
       "cohort bench: cohorts=%zu pop %lld -> %lld, 12 monthly steps "
-      "in %.2f ms (host only), snapshot %zu bytes, sim snapshot v19 "
+      "in %.2f ms (host only), snapshot %zu bytes, sim snapshot v20 "
       "%zu bytes, hash=%016llx\n",
       a.size(), (long long)pop0, (long long)a.total_residents(), ms_a,
       snap.size(), full.size(), (unsigned long long)a.state_hash());

@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
         snap.property_tax_milli_per_home,
         std::move(snap.construction), std::move(snap.zoning),
         std::move(snap.placement), std::move(snap.registry),
-        std::move(snap.roads));
+        std::move(snap.roads), snap.objectives_paid);
     // Re-enqueue only commands still in the future at snapshot time.
     for (const auto& c : commands)
       if (c.tick > snap.tick) sim.enqueue(c);
@@ -98,6 +98,7 @@ int main(int argc, char** argv) {
               " prop_milli=%" PRId64 " queued=%" PRId64
               " abandoned=%" PRId64 "/%" PRId64
               " power=%" PRId64 " water=%" PRId64
+              " objectives_paid=%" PRId64
               " hash=%016" PRIx64 "\n",
               seed, sim.tick_count(), sim.population(), sim.homes(),
               sim.jobs(), sim.employed(), sim.treasury(),
@@ -105,7 +106,8 @@ int main(int argc, char** argv) {
               sim.property_tax_milli_per_home(),
               sim.queued_units(), sim.last_abandonment().units,
               sim.last_abandonment().refund, sim.power_capacity(),
-              sim.water_capacity(), sim.state_hash());
+              sim.water_capacity(), sim.objectives_paid(),
+              sim.state_hash());
   if (save_path) {
     auto bytes = astivale::save::encode_save(
         astivale::sim::snapshot_of(sim, seed), commands);

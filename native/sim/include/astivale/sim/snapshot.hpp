@@ -1,6 +1,6 @@
 #pragma once
-// Deterministic sim snapshot codec v19 (docs/SNAPSHOT_V2.md,
-// ADR 0023 slice 2b): "AVSS" | u16 version=19 | u16 reserved | u64 seed |
+// Deterministic sim snapshot codec v20 (docs/SNAPSHOT_V2.md,
+// ADR 0020 slice 5b): "AVSS" | u16 version=20 | u16 reserved | u64 seed |
 // u64 tick | i64 population | i64 homes | i64 jobs | 7 x i64
 // service capacity sums (food/health/education/leisure/safety/
 // transport/green) | i64 treasury | i64 income_tax_per_mille |
@@ -9,7 +9,8 @@
 // AVDT v7 district payload | AVCQ v2 construction-queue
 // payload (rows carry placement cell + auto_built) | AVZN
 // v1 zoning payload | AVPL v1 placement payload | AVPB v1
-// placed-building registry | AVRD v1 road cells
+// placed-building registry | AVRD v1 road cells |
+// AVOB v1 objectives-paid mark (24 B)
 // (136-byte header; header sums must equal district
 // totals; queued units are not in the sums). Population is
 // redundant (must equal the cohort total). state_hash covers
@@ -24,7 +25,9 @@
 // rows without the four newer capacities), v4 (no district
 // payload), v3/v2/v1 still decode with default bands and
 // re-hash under v17; corrupt old hashes fail closed.
-// v18 (AVPB, no AVRD; migrates empty roads after
+// v19 (AVRD, no AVOB; migrates objectives_paid = already
+// achieved at load, no retroactive grant, after verifying
+// the v19 hash), v18 (AVPB, no AVRD; migrates empty roads after
 // verifying the v18 hash), v17 (AVCQ v2, AVPL, no AVPB;
 // migrates empty registry
 // after verifying the v17 hash), v16 (AVCQ v1, no AVPL; migrates empty placement grid
@@ -61,6 +64,7 @@ struct Snapshot {
   PlacementGrid placement{0};
   std::vector<PlacedBuilding> registry;
   RoadGrid roads{0};
+  int64_t objectives_paid = 0;  // ADR 0020 slice 5b
 };
 
 inline bool services_equal(const DistrictServices& a,
@@ -100,6 +104,7 @@ inline Snapshot snapshot_of(const Sim& sim, uint64_t seed) {
   s.placement = sim.placement();
   s.registry = sim.placed_registry();
   s.roads = sim.roads();
+  s.objectives_paid = sim.objectives_paid();
   return s;
 }
 
@@ -125,9 +130,8 @@ inline uint64_t snapshot_hash_v18(const Snapshot& s) {
   return h;
 }
 
-// Hash of a snapshot's fields, recomputed exactly as
-// Sim::state_hash (v5: district table, not scalar sums).
-inline uint64_t snapshot_hash(const Snapshot& s) {
+// Snapshot-v19 hash: roads, pre-objectives-paid.
+inline uint64_t snapshot_hash_v19(const Snapshot& s) {
   uint64_t h = core::kHashSeed;
   h = core::hash_mix(h, s.seed);
   h = core::hash_mix(h, s.tick);
@@ -149,6 +153,80 @@ inline uint64_t snapshot_hash(const Snapshot& s) {
   h = core::hash_mix(
       h, static_cast<uint64_t>(s.roads.district_count()));
   return h;
+}
+
+// Hash of a snapshot's fields, recomputed exactly as
+// Sim::state_hash (v20: v19 hash + objectives-paid mark).
+inline uint64_t snapshot_hash(const Snapshot& s) {
+  return core::hash_mix(
+      snapshot_hash_v19(s),
+      static_cast<uint64_t>(s.objectives_paid));
+}
+
+// Migration baseline for pre-v20 saves (ADR 0020 slice 5b):
+// objectives already achieved at load count as paid, so no
+// retroactive grant. Same resident-weighted utility reading
+// as Sim monthly payment and the shell objective line.
+inline int64_t objectives_paid_baseline(const Snapshot& s) {
+  __int128 weighted = 0;
+  int64_t residents = 0;
+  for (const DistrictSummary& d : district_summaries(
+           s.cohorts, s.districts,
+           deficit_austerity_milli(s.treasury),
+           &s.construction)) {
+    weighted += static_cast<__int128>(d.utility_milli) *
+                d.residents;
+    residents += d.residents;
+  }
+  const int64_t utility =
+      residents > 0
+          ? static_cast<int64_t>(weighted / residents)
+          : 0;
+  return evaluate_objectives(s.population, s.treasury, utility)
+      .completed;
+}
+
+// AVOB v1 payload: magic | u8 version=1 | 3 reserved |
+// i64 objectives_paid | u64 check hash. Exact 24 bytes.
+inline constexpr size_t kObjectivesPayloadSize = 24;
+inline uint64_t objectives_payload_check(int64_t paid) {
+  uint64_t h = core::kHashSeed;
+  h = core::hash_mix(h, 0x41564f42ULL);  // "AVOB"
+  h = core::hash_mix(h, static_cast<uint64_t>(paid));
+  return h;
+}
+inline std::vector<uint8_t> encode_objectives_paid(
+    int64_t paid) {
+  if (paid < 0 || paid > kObjectiveCount) return {};
+  std::vector<uint8_t> out = {'A', 'V', 'O', 'B', 1, 0, 0, 0};
+  auto put64 = [&](uint64_t v) {
+    for (int i = 0; i < 8; ++i)
+      out.push_back(static_cast<uint8_t>(v >> (8 * i)));
+  };
+  put64(static_cast<uint64_t>(paid));
+  put64(objectives_payload_check(paid));
+  return out;
+}
+inline bool decode_objectives_paid(const uint8_t* data,
+                                   size_t size,
+                                   int64_t* out) {
+  if (!data || !out || size != kObjectivesPayloadSize)
+    return false;
+  if (data[0] != 'A' || data[1] != 'V' || data[2] != 'O' ||
+      data[3] != 'B' || data[4] != 1 || data[5] != 0 ||
+      data[6] != 0 || data[7] != 0)
+    return false;
+  auto get64 = [&](size_t off) {
+    uint64_t v = 0;
+    for (int i = 7; i >= 0; --i) v = (v << 8) | data[off + i];
+    return v;
+  };
+  const int64_t paid = static_cast<int64_t>(get64(8));
+  if (paid < 0 || paid > kObjectiveCount) return false;
+  if (get64(16) != objectives_payload_check(paid))
+    return false;
+  *out = paid;
+  return true;
 }
 
 // Snapshot-v17 hash: placement grid, pre-auto queue, no
@@ -815,6 +893,9 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   if (!registry_consistent(s.registry, s.placement))
     return {};
   if (!roads_consistent(s.roads, s.placement)) return {};
+  if (s.objectives_paid < 0 ||
+      s.objectives_paid > kObjectiveCount)
+    return {};
   if (s.cohorts.total_residents() != s.population) return {};
   const DistrictServices sums = s.districts.total_services();
   if (s.districts.total_homes() != s.homes ||
@@ -832,12 +913,14 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   std::vector<uint8_t> bpayload = encode_placed_registry(
       s.registry, s.placement.district_count());
   std::vector<uint8_t> rpayload = encode_roads(s.roads);
+  std::vector<uint8_t> opayload =
+      encode_objectives_paid(s.objectives_paid);
   if (payload.empty() || dpayload.empty() || qpayload.empty() ||
       zpayload.empty() || bpayload.empty() ||
-      rpayload.empty() ||
+      rpayload.empty() || opayload.empty() ||
       !decode_placement(ppayload.data(), ppayload.size()))
     return {};
-  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 19, 0, 0, 0};
+  std::vector<uint8_t> out = {'A', 'V', 'S', 'S', 20, 0, 0, 0};
   auto put64 = [&](uint64_t v) {
     for (int i = 0; i < 8; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i)));
   };
@@ -864,6 +947,7 @@ inline std::vector<uint8_t> encode_snapshot(const Snapshot& s) {
   out.insert(out.end(), ppayload.begin(), ppayload.end());
   out.insert(out.end(), bpayload.begin(), bpayload.end());
   out.insert(out.end(), rpayload.begin(), rpayload.end());
+  out.insert(out.end(), opayload.begin(), opayload.end());
   return out;
 }
 
@@ -883,7 +967,7 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   s.tick = get64(16);
   s.population = static_cast<int64_t>(get64(24));
   s.homes = static_cast<int64_t>(get64(32));
-  if (data[4] >= 10 && data[4] <= 19) {
+  if (data[4] >= 10 && data[4] <= 20) {
     if (size < 136) return false;
     s.jobs = static_cast<int64_t>(get64(40));
     s.services.food_capacity = static_cast<int64_t>(get64(48));
@@ -963,11 +1047,12 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
     s.districts.power_capacity[0] = s.homes;
     s.districts.water_capacity[0] = s.homes;
     s.zoning = zoning_migrated_from_built(s.districts);
+    s.objectives_paid = objectives_paid_baseline(s);
     s.state_hash = snapshot_hash(s);
     *out = std::move(s);
     return true;
   }
-  if (data[4] < 2 || data[4] > 19) return false;
+  if (data[4] < 2 || data[4] > 20) return false;
   const size_t header = data[4] >= 10 ? 136
       : (data[4] >= 8 ? 128
       : (data[4] >= 6 ? 112
@@ -1089,12 +1174,30 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
           if (!registry_consistent(s.registry, s.placement))
             return false;
           if (data[4] >= 19) {
+            // v20: AVRD length from district count, then
+            // AVOB exact rest; v19 ends at AVRD.
+            const size_t rlen =
+                data[4] >= 20
+                    ? kRoadPayloadHeader +
+                          static_cast<size_t>(
+                              s.placement.district_count()) *
+                              (kPlacementCellsPerDistrict /
+                               64) *
+                              8
+                    : brest - blen;
+            if (brest - blen < rlen) return false;
             auto roads = decode_roads(
-                bp + blen, brest - blen,
+                bp + blen, rlen,
                 s.placement.district_count());
             if (!roads) return false;
             s.roads = std::move(*roads);
             if (!roads_consistent(s.roads, s.placement))
+              return false;
+            if (data[4] >= 20 &&
+                !decode_objectives_paid(
+                    bp + blen + rlen,
+                    brest - blen - rlen,
+                    &s.objectives_paid))
               return false;
           } else if (brest != blen) {
             return false;
@@ -1130,57 +1233,62 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
   if (s.cohorts.total_residents() != s.population) return false;
   if (data[4] < 19)
     s.roads = RoadGrid(s.placement.district_count());
-  if (data[4] == 19) {
+  if (data[4] < 20 && data[4] >= 5)
+    s.objectives_paid = objectives_paid_baseline(s);
+  if (data[4] == 20) {
     if (snapshot_hash(s) != s.state_hash) return false;
+  } else if (data[4] == 19) {
+    if (snapshot_hash_v19(s) != s.state_hash) return false;
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 18) {
     if (snapshot_hash_v18(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 17) {
     if (snapshot_hash_v17(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 16) {
     if (snapshot_hash_v16(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 15) {
     if (snapshot_hash_v15(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 14) {
     if (snapshot_hash_v14(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 13) {
     if (snapshot_hash_v13(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 12) {
     if (snapshot_hash_v12(s) != s.state_hash) return false;
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 11) {
     if (snapshot_hash_v11(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 10) {
     if (snapshot_hash_v10(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 9) {
     if (snapshot_hash_v9(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 8) {
     if (snapshot_hash_v8(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 7) {
     if (snapshot_hash_v7(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 6) {
     if (snapshot_hash_v6(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else if (data[4] == 5) {
     if (snapshot_hash_v5(s) != s.state_hash) return false;
     s.zoning = zoning_migrated_from_built(s.districts);
-    s.state_hash = snapshot_hash(s);  // migrate to v19
+    s.state_hash = snapshot_hash(s);  // migrate to v20
   } else {
     // Pre-v5: verify the old scalar hash, synthesise the
     // founding district-0 row, re-hash under v11.
@@ -1198,6 +1306,7 @@ inline bool decode_snapshot(const uint8_t* data, size_t size,
     s.districts.power_capacity[0] = s.homes + s.jobs;
     s.districts.water_capacity[0] = s.homes + s.jobs;
     s.zoning = zoning_migrated_from_built(s.districts);
+    s.objectives_paid = objectives_paid_baseline(s);
     s.state_hash = snapshot_hash(s);
   }
   *out = std::move(s);
@@ -1237,7 +1346,8 @@ inline CityLoadResult load_or_found(
       snap.seed, snap.tick, snap.cohorts, snap.districts,
       snap.treasury, snap.income_tax_per_mille,
       snap.property_tax_milli_per_home, snap.construction,
-      snap.zoning, snap.placement, snap.registry, snap.roads);
+      snap.zoning, snap.placement, snap.registry, snap.roads,
+      snap.objectives_paid);
   if (restored.state_hash() != snap.state_hash) {
     out.outcome = CityLoadOutcome::kFallbackCorrupt;
     return out;

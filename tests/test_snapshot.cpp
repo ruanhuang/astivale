@@ -19,7 +19,7 @@ int main() {
   for (int i = 0; i < 10000; ++i) sim.tick();
   Snapshot snap = snapshot_of(sim, 42);
   auto bytes = encode_snapshot(snap);
-  assert(bytes.size() > 136 && bytes[4] == 19);  // v17 + payloads
+  assert(bytes.size() > 136 && bytes[4] == 20);  // v17 + payloads
   assert(snap.treasury == sim.treasury() &&
          snap.income_tax_per_mille == 100 &&
          snap.property_tax_milli_per_home == 1000);
@@ -139,7 +139,7 @@ int main() {
     assert(road.roads().total_cells() == 13);
     Snapshot rsnap2 = snapshot_of(road, 11);
     auto rbytes2 = encode_snapshot(rsnap2);
-    assert(!rbytes2.empty() && rbytes2[4] == 19);
+    assert(!rbytes2.empty() && rbytes2[4] == 20);
     Snapshot rback2;
     assert(decode_snapshot(rbytes2.data(), rbytes2.size(),
                            &rback2));
@@ -160,8 +160,9 @@ int main() {
         kRoadPayloadHeader +
         static_cast<size_t>(rsnap2.roads.district_count()) *
             (kPlacementCellsPerDistrict / 64) * 8;
-    std::vector<uint8_t> v18(rbytes2.begin(),
-                             rbytes2.end() - avrd_len);
+    std::vector<uint8_t> v18(
+        rbytes2.begin(),
+        rbytes2.end() - avrd_len - kObjectivesPayloadSize);
     const uint64_t h18 = snapshot_hash_v18(rsnap2);
     for (int i = 0; i < 8; ++i)
       v18[128 + i] = static_cast<uint8_t>(h18 >> (8 * i));
@@ -174,12 +175,71 @@ int main() {
     assert(mig18.state_hash == snapshot_hash(mig18));
     v18[128] ^= 0xFF;
     assert(!decode_snapshot(v18.data(), v18.size(), &mig18));
-    // Corrupt AVRD word fails closed.
+    // Corrupt AVOB word fails closed (last byte, v20).
     auto bad_rd = rbytes2;
     bad_rd[bad_rd.size() - 1] ^= 0xFF;
     Snapshot out_rd;
     assert(!decode_snapshot(bad_rd.data(), bad_rd.size(),
                             &out_rd));
+    // Objectives-paid (ADR 0020 slice 5b): v20 AVOB
+    // round-trips the mark; v19 bytes (strip AVOB, stamp
+    // v19 hash + version) migrate paid = already achieved
+    // (road city pop < 1k, so 0), corrupt v19 hash fails.
+    assert(rback2.objectives_paid == 0);
+    std::vector<uint8_t> v19(
+        rbytes2.begin(),
+        rbytes2.end() - kObjectivesPayloadSize);
+    const uint64_t h19 = snapshot_hash_v19(rsnap2);
+    for (int i = 0; i < 8; ++i)
+      v19[128 + i] = static_cast<uint8_t>(h19 >> (8 * i));
+    v19[4] = 19;
+    Snapshot mig19;
+    assert(decode_snapshot(v19.data(), v19.size(), &mig19));
+    assert(mig19.objectives_paid == 0);
+    assert(mig19.state_hash == snapshot_hash(mig19));
+    v19[128] ^= 0xFF;
+    assert(!decode_snapshot(v19.data(), v19.size(), &mig19));
+    // Paid mark survives encode/decode + restore exactly.
+    Snapshot paid_snap = rsnap2;
+    paid_snap.objectives_paid = 3;
+    paid_snap.state_hash = snapshot_hash(paid_snap);
+    auto paid_bytes = encode_snapshot(paid_snap);
+    assert(!paid_bytes.empty() && paid_bytes[4] == 20);
+    Snapshot paid_back;
+    assert(decode_snapshot(paid_bytes.data(),
+                           paid_bytes.size(), &paid_back));
+    assert(paid_back.objectives_paid == 3);
+    assert(paid_back.state_hash == paid_snap.state_hash);
+    // Mature v19 city (pop 1200, objective 1 already
+    // achieved) migrates paid=1: no retroactive grant.
+    Snapshot mature = rsnap2;
+    if (mature.cohorts.residents.empty())
+      mature.cohorts.append_row(0);
+    mature.cohorts.residents[0] = 1200;
+    mature.population = 1200;
+    mature.objectives_paid = 0;
+    mature.state_hash = snapshot_hash(mature);
+    auto mature_bytes = encode_snapshot(mature);
+    assert(!mature_bytes.empty());
+    std::vector<uint8_t> mature_v19(
+        mature_bytes.begin(),
+        mature_bytes.end() - kObjectivesPayloadSize);
+    const uint64_t mh19 = snapshot_hash_v19(mature);
+    for (int i = 0; i < 8; ++i)
+      mature_v19[128 + i] =
+          static_cast<uint8_t>(mh19 >> (8 * i));
+    mature_v19[4] = 19;
+    Snapshot mature_back;
+    assert(decode_snapshot(mature_v19.data(),
+                           mature_v19.size(),
+                           &mature_back));
+    assert(mature_back.objectives_paid == 1);
+    assert(mature_back.state_hash ==
+           snapshot_hash(mature_back));
+    // Out-of-range paid cannot encode.
+    paid_snap.objectives_paid = 99;
+    paid_snap.state_hash = snapshot_hash(paid_snap);
+    assert(encode_snapshot(paid_snap).empty());
     // Road under a reserved building cell cannot encode.
     Sim clash(11);
     clash.enqueue({1, CommandType::kBuildHomes, 10, 0, 4, 4});
@@ -202,7 +262,7 @@ int main() {
     assert(placed.placement().reserved(0, 5, 9));
     Snapshot psnap = snapshot_of(placed, 7);
     auto pbytes = encode_snapshot(psnap);
-    assert(!pbytes.empty() && pbytes[4] == 19);
+    assert(!pbytes.empty() && pbytes[4] == 20);
     Snapshot pback;
     assert(decode_snapshot(pbytes.data(), pbytes.size(), &pback));
     assert(pback.construction.rows.size() == 1 &&
@@ -233,7 +293,7 @@ int main() {
            placed.placed_registry()[0].cell_z == 9);
     Snapshot rsnap = snapshot_of(placed, 7);
     auto rbytes = encode_snapshot(rsnap);
-    assert(!rbytes.empty() && rbytes[4] == 19);
+    assert(!rbytes.empty() && rbytes[4] == 20);
     Snapshot rback;
     assert(decode_snapshot(rbytes.data(), rbytes.size(),
                            &rback));
@@ -506,7 +566,7 @@ int main() {
     assert(migv2.jobs == 0 && migv2.state_hash == mig.state_hash);
     auto v3 = encode_snapshot(migv2);
     Snapshot migv3;
-    assert(!v3.empty() && v3[4] == 19);
+    assert(!v3.empty() && v3[4] == 20);
     assert(decode_snapshot(v3.data(), v3.size(), &migv3));
     assert(migv3.state_hash == mig.state_hash);
     // v3 migration: hand-built v3 bytes (jobs, no services, v3
@@ -550,7 +610,7 @@ int main() {
            migv4.districts.education_capacity[0] == 150);
     auto v6 = encode_snapshot(migv4);
     Snapshot migv6;
-    assert(!v6.empty() && v6[4] == 19);
+    assert(!v6.empty() && v6[4] == 20);
     assert(decode_snapshot(v6.data(), v6.size(), &migv6));
     assert(migv6.state_hash == migv4.state_hash);
     // v5 migration: hand-built v5 bytes (80-byte header, AVDT

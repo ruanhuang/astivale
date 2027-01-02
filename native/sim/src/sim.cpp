@@ -1047,6 +1047,41 @@ void Sim::tick() {
       treasury_ = month.balance_after;
       last_budget_ = month;
     }
+    // Objective grant (ADR 0020 slice 5b): after the budget
+    // step, pay each newly completed objective above the
+    // persisted paid mark exactly once (anti-farm: the mark
+    // never retreats, regression/re-meet pays nothing).
+    // Utility is the resident-weighted district summary
+    // reading, same as the shell objective line.
+    {
+      __int128 weighted = 0;
+      int64_t residents = 0;
+      for (const DistrictSummary& s : district_summaries(
+               cohorts_, districts_,
+               deficit_austerity_milli(treasury_),
+               &construction_)) {
+        weighted += static_cast<__int128>(s.utility_milli) *
+                    s.residents;
+        residents += s.residents;
+      }
+      const int64_t utility =
+          residents > 0
+              ? static_cast<int64_t>(weighted / residents)
+              : 0;
+      const ObjectiveGrantDue due = objective_grant_due(
+          objectives_paid_,
+          evaluate_objectives(population(), treasury_, utility)
+              .completed);
+      objectives_paid_ = due.new_paid;
+      last_objective_grant_ = due.amount;
+      if (due.amount > 0) {
+        const __int128 bal =
+            static_cast<__int128>(treasury_) + due.amount;
+        treasury_ = bal > kMaxBalance
+                        ? kMaxBalance
+                        : static_cast<int64_t>(bal);
+      }
+    }
   }
 }
 
@@ -1073,6 +1108,9 @@ uint64_t Sim::state_hash() const {
   h = core::hash_mix(h, roads_.hash());
   h = core::hash_mix(
       h, static_cast<uint64_t>(roads_.district_count()));
+  // ADR 0020 slice 5b: objectives-paid mark (snapshot v20).
+  h = core::hash_mix(
+      h, static_cast<uint64_t>(objectives_paid_));
   return h;
 }
 

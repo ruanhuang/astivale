@@ -6,6 +6,7 @@
 #include "astivale/sim/budget.hpp"
 #include "astivale/sim/cohorts.hpp"
 #include "astivale/sim/construction.hpp"
+#include "astivale/sim/objectives.hpp"
 #include "astivale/sim/placement.hpp"
 #include "astivale/sim/roads.hpp"
 #include "astivale/sim/zoning.hpp"
@@ -106,7 +107,8 @@ class Sim {
                      ZoningTable zoning = {},
                      PlacementGrid placement = PlacementGrid(0),
                      std::vector<PlacedBuilding> registry = {},
-                     RoadGrid roads = RoadGrid(0)) {
+                     RoadGrid roads = RoadGrid(0),
+                     int64_t objectives_paid = 0) {
     Sim sim(seed);
     sim.tick_ = tick;
     sim.cohorts_ = std::move(cohorts);
@@ -164,6 +166,11 @@ class Sim {
             }
       if (!overlap) sim.roads_ = std::move(roads);
     }
+    sim.objectives_paid_ =
+        objectives_paid < 0 ? 0
+        : (objectives_paid > kObjectiveCount
+               ? kObjectiveCount
+               : objectives_paid);
     return sim;
   }
   // Scalar restore: pre-v5 snapshot migration path only
@@ -276,6 +283,13 @@ class Sim {
     return property_tax_milli_per_home_;
   }
   const BudgetMonth& last_budget() const { return last_budget_; }
+  // ADR 0020 slice 5b: objectives-paid high-water mark
+  // (persisted snapshot v20 AVOB, in state_hash) and the
+  // most recent month's grant (reporting only, not hashed).
+  int64_t objectives_paid() const { return objectives_paid_; }
+  int64_t last_objective_grant() const {
+    return last_objective_grant_;
+  }
   // Most recent construction outcome (reporting only, not
   // hashed): requested vs built so an unaffordable build's
   // shortfall is visible to UI/log, never silent.
@@ -355,6 +369,8 @@ class Sim {
   int64_t income_tax_per_mille_ = 100;
   int64_t property_tax_milli_per_home_ = 1000;
   BudgetMonth last_budget_;
+  int64_t objectives_paid_ = 0;
+  int64_t last_objective_grant_ = 0;
   ConstructionReport last_construction_;
   AbandonmentReport last_abandonment_;
   std::vector<Command> pending_;

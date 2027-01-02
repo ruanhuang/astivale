@@ -244,3 +244,15 @@ v19. Decode cross-checks road district count equals
 the placement grid's and no road cell sits under a
 building or reservation; inconsistent roads fail
 closed.
+
+## Addendum: snapshot v20
+
+v20 appends the AVOB v1 objectives-paid payload after
+AVRD (24 B: magic, version, i64 paid mark 0..7, check
+hash); the paid mark enters the determinism hash
+(v19 hash + paid). v19 and older migrate paid =
+objectives already achieved at load (resident-weighted
+utility, ADR 0020 slice 5b) after verifying their own
+hash, then re-hash under v20, so no retroactive grant
+is ever paid. Out-of-range or corrupt AVOB fails
+closed.

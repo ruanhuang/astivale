@@ -1,7 +1,9 @@
 # ADR 0020: City objectives (design)
 
 Status: slices 1-3 CI/emulator-verified 2027-01-02;
-slice 4 progress percent + compact HUD CI/emulator-
+slice 5a grant core CI-verified 2027-01-02 (commit
+fe6b813, run 53247819041); slice 5b local. Slice 4
+progress percent + compact HUD CI/emulator-
 verified 2027-01-02 (commit d2e7705, run 53243422599:
 objective 1 at 60% founding, 76/90% as pop grows,
 objective 2 at 20% past 1k; compact HUD in screenshot).
@@ -54,3 +56,15 @@ Final-only unchanged: no intermediate APK to Nam.
   paid mark (snapshot v20, migration baseline = already
   achieved, no retroactive grant) and pays in the Sim
   monthly step.
+- Slice 5b (local, 2027-01-02): paid mark persisted in
+  snapshot v20 AVOB payload (24 B, check hash, in
+  state_hash); pre-v20 saves migrate paid = already
+  achieved at load (resident-weighted utility reading,
+  no retroactive grant, corrupt old hash fails closed).
+  Sim pays monthly after the budget step via
+  objective_grant_due (twin test: exactly +25000 once,
+  second month 0); shell log gains objectives_paid/grant,
+  headless prints objectives_paid and restores the mark
+  (save-roundtrip hash identical). Headless seed42 100k:
+  pop 2771 treasury 5409185 objectives_paid=1 hash
+  1e882f2cbb569936 (grant included, re-baselined).

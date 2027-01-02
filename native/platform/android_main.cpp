@@ -400,7 +400,7 @@ extern "C" void android_main(struct android_app* app) {
   LOGI("astivale shell up: pop=%lld homes=%lld jobs=%lld "
        "employed=%lld income=%lld services=%lld/%lld/%lld "
        "treasury=%lld tax_pm=%lld prop_milli=%lld "
-       "budget_net=%lld fare=%lld queued=%lld zoned=%lld/%lld/%lld abandoned=%lld/%lld power=%lld water=%lld hash=%016llx",
+       "budget_net=%lld fare=%lld queued=%lld zoned=%lld/%lld/%lld abandoned=%lld/%lld power=%lld water=%lld objectives_paid=%lld grant=%lld hash=%016llx",
        static_cast<long long>(sim.population()),
        static_cast<long long>(sim.homes()),
        static_cast<long long>(sim.jobs()),
@@ -423,6 +423,8 @@ extern "C" void android_main(struct android_app* app) {
        static_cast<long long>(sim.last_abandonment().refund),
        static_cast<long long>(sim.power_capacity()),
        static_cast<long long>(sim.water_capacity()),
+       static_cast<long long>(sim.objectives_paid()),
+       static_cast<long long>(sim.last_objective_grant()),
        static_cast<unsigned long long>(sim.state_hash()));
   // Per-district evidence line for the emulator smoke logcat:
   // id:residents/employed/unemployed/utility_milli/worst_tier/dependency_per_mille/worst_staffing/worst_effective_tier/worst_condition/queued_units/pollution_milli/land_value_milli@grid_x,grid_y/congestion_milli/transit_crowding_milli/goods_shortage_milli.

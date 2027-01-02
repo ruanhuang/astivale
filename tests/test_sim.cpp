@@ -2572,6 +2572,48 @@ int main() {
       auto g6 = sim::objective_grant_due(99, 99);
       assert(g6.amount == 0 &&
              g6.new_paid == sim::kObjectiveCount);
+      // Grant wiring (slice 5b): twin cities past 1k pop,
+      // one with paid mark preset. After one month the
+      // unpaid twin is exactly the 25k grant richer and
+      // paid=1; a second month pays nothing again.
+      auto grant_city = [](int64_t paid) {
+        sim::CohortTable cohorts;
+        cohorts.append_row(0);
+        cohorts.residents[0] = 1200;
+        cohorts.employed[0] = 600;
+        sim::DistrictTable districts;
+        districts.append_row(0);
+        districts.homes[0] = 1000;
+        districts.jobs[0] = 600;
+        districts.food_capacity[0] = 2000;
+        districts.health_capacity[0] = 2000;
+        districts.education_capacity[0] = 2000;
+        districts.leisure_capacity[0] = 2000;
+        districts.safety_capacity[0] = 2000;
+        districts.transport_capacity[0] = 2000;
+        districts.green_capacity[0] = 2000;
+        districts.power_capacity[0] = 2000;
+        districts.water_capacity[0] = 2000;
+        return sim::Sim::restore(
+            42, 0, cohorts, districts, 100000, 100, 1000,
+            sim::ConstructionQueue{}, sim::ZoningTable{},
+            sim::PlacementGrid(0), {}, sim::RoadGrid(0),
+            paid);
+      };
+      auto unpaid = grant_city(0);
+      auto prepaid = grant_city(1);
+      for (int i = 0; i < 3600; ++i) {
+        unpaid.tick();
+        prepaid.tick();
+      }
+      assert(unpaid.population() >= 1000);
+      assert(unpaid.objectives_paid() == 1);
+      assert(unpaid.last_objective_grant() == 25000);
+      assert(prepaid.last_objective_grant() == 0);
+      assert(unpaid.treasury() - prepaid.treasury() == 25000);
+      for (int i = 0; i < 3600; ++i) unpaid.tick();
+      assert(unpaid.objectives_paid() == 1);
+      assert(unpaid.last_objective_grant() == 0);
     }
     // Placement grid (ADR 0021 slice 1): exact occupancy,
     // fail-closed hostile input, ground mapping consistent
