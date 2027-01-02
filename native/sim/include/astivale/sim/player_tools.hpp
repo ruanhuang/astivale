@@ -36,6 +36,8 @@ enum class PlayerTool : uint32_t {
   kSetIncomeTax = 18,     // amount: per mille [0, 1000]
   kSetPropertyTax = 19,   // amount: milli/home [0, 10000]
   kMaintainServices = 20, // amount: money budget > 0, all 7
+  kPaveRoad = 21,        // drag segment, make_road_command
+  kDemolishRoad = 22,    // single cell, make_road_command
 };
 
 // One tap may queue at most this many units [GT]; larger
@@ -134,6 +136,28 @@ inline std::optional<Command> make_player_command(
   return std::nullopt;  // unknown tool value
 }
 
+// ADR 0023 slice 3b core: road drag -> command. Pave
+// takes both endpoints (each 0..63); demolish takes one
+// cell (endpoints must match). Any other tool or hostile
+// coordinate fails closed; amount packing is the sim's.
+inline std::optional<Command> make_road_command(
+    PlayerTool tool, int32_t district, int32_t x0, int32_t z0,
+    int32_t x1, int32_t z1, uint64_t tick) {
+  if (district < 0) return std::nullopt;
+  auto in = [](int32_t v) { return v >= 0 && v < 64; };
+  if (!in(x0) || !in(z0) || !in(x1) || !in(z1))
+    return std::nullopt;
+  if (tool == PlayerTool::kPaveRoad)
+    return Command{tick, CommandType::kPaveRoad,
+                   pack_road_segment(x0, z0, x1, z1), district};
+  if (tool == PlayerTool::kDemolishRoad) {
+    if (x0 != x1 || z0 != z1) return std::nullopt;
+    return Command{tick, CommandType::kDemolishRoad,
+                   x0 + 64 * z0, district};
+  }
+  return std::nullopt;
+}
+
 // Full maintenance set: budget split evenly across the 7
 // services, remainder to the earliest services, exact sum.
 // Empty when invalid.
@@ -185,6 +209,17 @@ class PlayerCommandQueue {
     }
     auto cmd = make_player_command(tool, district, amount, 0,
                                    cell_x, cell_z);
+    if (!cmd) return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (pending_.size() >= kCapacity) return false;
+    pending_.push_back(*cmd);
+    return true;
+  }
+  bool push_road(PlayerTool tool, int32_t district,
+                 int32_t x0, int32_t z0, int32_t x1,
+                 int32_t z1) {
+    auto cmd = make_road_command(tool, district, x0, z0, x1,
+                                 z1, 0);
     if (!cmd) return false;
     std::lock_guard<std::mutex> lock(mutex_);
     if (pending_.size() >= kCapacity) return false;

@@ -3324,6 +3324,27 @@ int main() {
                                      0, 10, 1, 3, 3));
     assert(!sim::make_player_command(PlayerTool::kSetIncomeTax,
                                      0, 10, 1, 3, 3));
+    // ADR 0023 slice 3b: road drag mapping, fail closed.
+    auto pave = sim::make_road_command(
+        PlayerTool::kPaveRoad, 1, 2, 3, 5, 5, 9);
+    assert(pave && pave->type == sim::CommandType::kPaveRoad &&
+           pave->amount == sim::pack_road_segment(2, 3, 5, 5) &&
+           pave->district == 1 && pave->tick == 9);
+    auto unpave = sim::make_road_command(
+        PlayerTool::kDemolishRoad, 0, 4, 6, 4, 6, 9);
+    assert(unpave &&
+           unpave->type == sim::CommandType::kDemolishRoad &&
+           unpave->amount == 4 + 64 * 6);
+    assert(!sim::make_road_command(PlayerTool::kPaveRoad, 0,
+                                   0, 0, 64, 0, 1));
+    assert(!sim::make_road_command(PlayerTool::kPaveRoad, -1,
+                                   0, 0, 1, 1, 1));
+    assert(!sim::make_road_command(
+        PlayerTool::kDemolishRoad, 0, 1, 1, 2, 1, 1));
+    assert(!sim::make_road_command(PlayerTool::kBuildHomes,
+                                   0, 0, 0, 1, 1, 1));
+    assert(!sim::make_player_command(PlayerTool::kPaveRoad,
+                                     0, 10, 1));
     std::printf("player tools ok builds=12 maint=100/7\n");
   }
 
@@ -3377,6 +3398,16 @@ int main() {
     assert(placed_q.drain_into(placed_sim, 1) == 1);
     placed_sim.tick();
     assert(placed_sim.placement().reserved(0, 5, 7));
+    // Road drag rides the queue and paves on drain.
+    sim::PlayerCommandQueue road_q;
+    assert(road_q.push_road(sim::PlayerTool::kPaveRoad, 0, 1,
+                            1, 4, 1));
+    assert(!road_q.push_road(sim::PlayerTool::kPaveRoad, 0, 1,
+                             1, 99, 1));
+    sim::Sim road_sim(5);
+    assert(road_q.drain_into(road_sim, 1) == 1);
+    road_sim.tick();
+    assert(road_sim.roads().is_road(0, 2, 1));
     std::printf("player queue ok staged=8 cap=256 threads=200\n");
   }
 

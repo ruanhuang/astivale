@@ -141,6 +141,14 @@ sleep 2
 sleep 10
 "$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-sparse.png" || true
 "$ADB" logcat -d > "$OUT/logcat-fixed-sparse.txt" || true
+# Eighth launch: sparse 100 + cull-off pipeline
+# (debug_draw 8). Mode 7 streaked (53219301236).
+"$ADB" shell am force-stop "$PKG" || true
+sleep 2
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 8 | tee "$OUT/launch8.log"
+sleep 10
+"$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-nocull.png" || true
+"$ADB" logcat -d > "$OUT/logcat-fixed-nocull.txt" || true
 ls -l "$OUT"
 
 FAIL=0

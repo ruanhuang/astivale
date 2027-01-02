@@ -38,6 +38,8 @@ class MainActivity : GameActivity() {
     private external fun nativePickCell(ndcX: Float, ndcY: Float, aspect: Float): Long
     private external fun nativeCanPlace(tool: Int, district: Int, cellX: Int, cellZ: Int): Boolean
     private external fun nativeSetPreview(tool: Int, district: Int, cellX: Int, cellZ: Int)
+    private external fun nativeSetRoadPreview(district: Int, x0: Int, z0: Int, x1: Int, z1: Int)
+    private external fun nativeRoadTool(tool: Int, district: Int, x0: Int, z0: Int, x1: Int, z1: Int): Boolean
     private external fun nativeDistrictInfo(district: Int): String
     private external fun nativeObjectiveLine(): String
     private external fun nativeObjectiveToast(): Int
@@ -95,7 +97,9 @@ class MainActivity : GameActivity() {
         PaletteEntry(15, "Zone homes", "Quy hoạch nhà ở", 1000),
         PaletteEntry(16, "Zone jobs", "Quy hoạch việc làm", 500),
         PaletteEntry(17, "Zone civic", "Quy hoạch công ích", 2000),
-        PaletteEntry(20, "Maintain services", "Bảo trì dịch vụ", 700)
+        PaletteEntry(20, "Maintain services", "Bảo trì dịch vụ", 700),
+        PaletteEntry(21, "Road (drag)", "Đường (kéo)", 0),
+        PaletteEntry(22, "Demolish road", "Phá đường", 0)
     )
     private val amountSteps = longArrayOf(10, 50, 100, 500, 1000)
     private var paletteIndex = 0
@@ -365,6 +369,12 @@ class MainActivity : GameActivity() {
 
     private fun applyPalette() {
         val e = palette[paletteIndex]
+        if (e.tool == 21 || e.tool == 22) {
+            paletteFeedback = if (Locale.getDefault().language == "vi")
+                "Kéo/chạm trên bản đồ để dùng ${paletteLabel()}"
+            else "Drag/tap on the map to use ${paletteLabel()}"
+            return
+        }
         val amount = paletteAmount()
         var accepted = false
         if (loadError == null) try {
@@ -407,9 +417,22 @@ class MainActivity : GameActivity() {
     private var velX = 0f
     private var velY = 0f
     private var velLastMs = 0L
+    private var roadDragDistrict = -1
+    private var roadDragX0 = 0
+    private var roadDragZ0 = 0
+    private var roadDragX1 = 0
+    private var roadDragZ1 = 0
     private var lastTapMs = 0L
     private var lastTapX = 0f
     private var lastTapY = 0f
+
+    // Packed pick -> (district, cellX, cellZ) or null.
+    private fun pickCellAt(x: Float, y: Float, w: Float, h: Float): IntArray? {
+        val packed = nativePickCell(x / w * 2f - 1f, y / h * 2f - 1f, w / h)
+        if (packed < 0) return null
+        return intArrayOf((packed shr 12).toInt(),
+            ((packed shr 6) and 63).toInt(), (packed and 63).toInt())
+    }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val h = window.decorView.height.toFloat()
@@ -425,6 +448,15 @@ class MainActivity : GameActivity() {
                     touchDownMs = event.eventTime
                     pinchLastDist = 0f
                     velX = 0f; velY = 0f; velLastMs = event.eventTime
+                    roadDragDistrict = -1
+                    if (palette[paletteIndex].tool == 21) {
+                        pickCellAt(event.x, event.y, w, h)?.let {
+                            roadDragDistrict = it[0]
+                            roadDragX0 = it[1]; roadDragZ0 = it[2]
+                            roadDragX1 = it[1]; roadDragZ1 = it[2]
+                            nativeSetRoadPreview(it[0], it[1], it[2], it[1], it[2])
+                        }
+                    }
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     if (event.pointerCount == 2) {
@@ -434,7 +466,18 @@ class MainActivity : GameActivity() {
                     }
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (event.pointerCount == 1) {
+                    if (event.pointerCount == 1 &&
+                        roadDragDistrict >= 0) {
+                        pickCellAt(event.x, event.y, w, h)?.let {
+                            if (it[0] == roadDragDistrict) {
+                                roadDragX1 = it[1]; roadDragZ1 = it[2]
+                                nativeSetRoadPreview(
+                                    roadDragDistrict, roadDragX0,
+                                    roadDragZ0, roadDragX1, roadDragZ1)
+                            }
+                        }
+                        touchLastX = event.x; touchLastY = event.y
+                    } else if (event.pointerCount == 1) {
                         val dx = (event.x - touchLastX) / w
                         val dy = (event.y - touchLastY) / h
                         if (dx != 0f || dy != 0f)
@@ -460,6 +503,17 @@ class MainActivity : GameActivity() {
                     }
                 }
                 MotionEvent.ACTION_UP -> {
+                    if (roadDragDistrict >= 0) {
+                        val ok = nativeRoadTool(21, roadDragDistrict,
+                            roadDragX0, roadDragZ0, roadDragX1, roadDragZ1)
+                        paletteFeedback = if (ok)
+                            "OK ${paletteLabel()} @$roadDragX0,$roadDragZ0-$roadDragX1,$roadDragZ1"
+                        else "REJECTED ${paletteLabel()}"
+                        Log.i(TAG, "astivale road drag district=$roadDragDistrict $roadDragX0,$roadDragZ0-$roadDragX1,$roadDragZ1 accepted=$ok")
+                        roadDragDistrict = -1
+                        clearPreview()
+                        return true
+                    }
                     val moved = kotlin.math.hypot(
                         event.x - touchDownX, event.y - touchDownY)
                     if (event.eventTime - touchDownMs < 300 && moved < 24f) {
@@ -476,7 +530,16 @@ class MainActivity : GameActivity() {
                         val ndcX = event.x / w * 2f - 1f
                         val ndcY = event.y / h * 2f - 1f
                         val entry = palette[paletteIndex]
-                        if (entry.tool in 1..14) {
+                        if (entry.tool == 22) {
+                            pickCellAt(event.x, event.y, w, h)?.let {
+                                val ok = nativeRoadTool(22, it[0],
+                                    it[1], it[2], it[1], it[2])
+                                paletteFeedback = if (ok)
+                                    "OK ${paletteLabel()} @${it[1]},${it[2]}"
+                                else "REJECTED ${paletteLabel()}"
+                                Log.i(TAG, "astivale road demolish district=${it[0]} cell=${it[1]},${it[2]} accepted=$ok")
+                            }
+                        } else if (entry.tool in 1..14) {
                             // ADR 0021 slice 3b: tap places the
                             // selected build tool at the tapped
                             // cell; palette Apply stays

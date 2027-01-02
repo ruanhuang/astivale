@@ -93,6 +93,8 @@ struct PreviewState {
   int32_t district = 0;
   int32_t cell_x = 0;
   int32_t cell_z = 0;
+  int32_t cell_x1 = 0;  // road drag end (tool 21)
+  int32_t cell_z1 = 0;
   uint64_t seq = 0;
 };
 PreviewState g_preview;
@@ -294,10 +296,18 @@ extern "C" void android_main(struct android_app* app) {
   astivale::sim::ZoningTable zoning;
   zoning.rows.push_back({0, {1200, 400, 7000}});
   zoning.rows.push_back({1, {200, 60, 1400}});
+  // Founding main streets (ADR 0023): cross in district 0
+  // (111 cells x 2 = 222, charged to founding treasury) so
+  // asphalt + frontage claims are smoke-visible from launch.
+  astivale::sim::PlacementGrid founding_grid(2);
+  astivale::sim::RoadGrid founding_roads(2);
+  founding_roads.add_segment(founding_grid, 0, 4, 32, 59, 32);
+  founding_roads.add_segment(founding_grid, 0, 32, 4, 32, 59);
   astivale::sim::Sim founding = astivale::sim::Sim::restore(
       42, 0, cohorts, districts,
-      astivale::sim::kFoundingTreasury - 51800, 100, 1000,
-      astivale::sim::ConstructionQueue{}, zoning);
+      astivale::sim::kFoundingTreasury - 51800 - 222, 100,
+      1000, astivale::sim::ConstructionQueue{}, zoning,
+      founding_grid, {}, founding_roads);
   // ADR 0014 slice 2: persistent city in city.db (separate
   // from save_probe.db). Load-or-found on launch, advance one
   // month as before, write the next generation atomically.
@@ -502,7 +512,14 @@ extern "C" void android_main(struct android_app* app) {
                   road_inst.end());
     }
     size_t preview_count = 0;
-    if (preview.active) {
+    if (preview.active && preview.tool == 21) {
+      auto ghost = astivale::render::make_road_preview_scene(
+          sim.roads(), sim.placement(), preview.district,
+          preview.cell_x, preview.cell_z, preview.cell_x1,
+          preview.cell_z1);
+      preview_count = ghost.size();
+      inst.insert(inst.end(), ghost.begin(), ghost.end());
+    } else if (preview.active) {
       auto ghost = astivale::render::make_preview_scene(
           sim.placement(), preview.district, preview.cell_x,
           preview.cell_z,
@@ -718,7 +735,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_astivale_citybuilder_MainActivity_nativeSetDebugDraw(
     JNIEnv* /*env*/, jobject /*thiz*/, jint mode) {
   const int snapped =
-      mode >= 1 && mode <= 7 ? mode : 0;
+      mode >= 1 && mode <= 8 ? mode : 0;
   g_debug_draw_mode.store(snapped);
   LOGI("astivale debug draw mode=%d", snapped);
 }
@@ -851,6 +868,42 @@ Java_com_astivale_citybuilder_MainActivity_nativeSetPreview(
   }
   LOGI("astivale preview tool=%d district=%d cell=%d,%d",
        tool, district, cell_x, cell_z);
+}
+
+// ADR 0023 slice 3b shell: road drag preview (tool 21
+// segment ghost) + road tool commit via the player queue;
+// native validates fail-closed, Sim stays authority.
+extern "C" JNIEXPORT void JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeSetRoadPreview(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint district,
+    jint x0, jint z0, jint x1, jint z1) {
+  {
+    std::lock_guard<std::mutex> lock(g_preview_mu);
+    g_preview.active = district >= 0;
+    g_preview.tool = 21;
+    g_preview.district = district;
+    g_preview.cell_x = x0;
+    g_preview.cell_z = z0;
+    g_preview.cell_x1 = x1;
+    g_preview.cell_z1 = z1;
+    ++g_preview.seq;
+  }
+  LOGI("astivale road preview district=%d %d,%d-%d,%d",
+       district, x0, z0, x1, z1);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_astivale_citybuilder_MainActivity_nativeRoadTool(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint tool,
+    jint district, jint x0, jint z0, jint x1, jint z1) {
+  const bool ok = g_player_queue.push_road(
+      static_cast<astivale::sim::PlayerTool>(
+          static_cast<uint32_t>(tool)),
+      district, x0, z0, x1, z1);
+  LOGI("astivale road tool=%d district=%d %d,%d-%d,%d "
+       "accepted=%d",
+       tool, district, x0, z0, x1, z1, ok ? 1 : 0);
+  return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jstring JNICALL

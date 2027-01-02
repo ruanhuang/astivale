@@ -149,6 +149,7 @@ struct VulkanRenderer::Impl {
   VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
   VkPipelineLayout pipe_layout = VK_NULL_HANDLE;
   VkPipeline pipeline = VK_NULL_HANDLE;
+  VkPipeline pipeline_nocull = VK_NULL_HANDLE;  // debug 8
   VkDescriptorPool desc_pool = VK_NULL_HANDLE;
   VkDescriptorSet desc_sets[kFrames]{};
   VkBuffer uniform_buf[kFrames]{};
@@ -457,6 +458,12 @@ struct VulkanRenderer::Impl {
     pi.subpass = 0;
     VkResult r = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pi,
                                            nullptr, &pipeline);
+    if (r == VK_SUCCESS) {  // streak isolation variant
+      rs.cullMode = VK_CULL_MODE_NONE;
+      r = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1,
+                                    &pi, nullptr,
+                                    &pipeline_nocull);
+    }
     vkDestroyShaderModule(device, vert, nullptr);
     vkDestroyShaderModule(device, frag, nullptr);
     if (r != VK_SUCCESS) {
@@ -791,7 +798,8 @@ bool VulkanRenderer::draw_frame(float time_sec,
   } else if (debug_draw_mode_ == 4 ||
              debug_draw_mode_ == 5 ||
              debug_draw_mode_ == 6 ||
-             debug_draw_mode_ == 7) {
+             debug_draw_mode_ == 7 ||
+             debug_draw_mode_ == 8) {
     Camera fixed;  // reproducible attract framing
     fixed.yaw = 0.6f;
     fixed.pitch = Camera::kAttractPitch;
@@ -818,7 +826,11 @@ bool VulkanRenderer::draw_frame(float time_sec,
   rpbi.clearValueCount = 2;
   rpbi.pClearValues = clears;
   vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m.pipeline);
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    debug_draw_mode_ == 8 &&
+                            m.pipeline_nocull != VK_NULL_HANDLE
+                        ? m.pipeline_nocull
+                        : m.pipeline);
   VkViewport vp{0, 0, static_cast<float>(m.extent.width),
                 static_cast<float>(m.extent.height), 0, 1};
   VkRect2D sc{{0, 0}, m.extent};
@@ -840,17 +852,24 @@ bool VulkanRenderer::draw_frame(float time_sec,
   // Mode 6 still streaked (53216952492) => base city or
   // pipeline. Mode 7: only 100 mid-city instances, same
   // framing -- streaked => per-instance geometry/pipeline,
-  // clean boxes => density/aliasing presentation.
+  // clean boxes => density/aliasing presentation. Mode 7
+  // streaked (53219301236); mode 8 = mode 7 + cull-off
+  // pipeline: clean => winding/cull, streaked => vertex
+  // data/transform.
   if (debug_draw_mode_ != 2 && debug_draw_mode_ != 5 &&
-      debug_draw_mode_ != 6 && debug_draw_mode_ != 7)
+      debug_draw_mode_ != 6 && debug_draw_mode_ != 7 &&
+      debug_draw_mode_ != 8)
     vkCmdDrawIndexed(cmd, 36, 1, 0, 0, m.instance_count);
   if (debug_draw_mode_ != 1) {
     const uint32_t draw_count =
         debug_draw_mode_ == 6 ? m.instance_count / 2
-        : debug_draw_mode_ == 7 ? 100u
+        : (debug_draw_mode_ == 7 || debug_draw_mode_ == 8)
+              ? 100u
                                 : m.instance_count;
     const uint32_t first_instance =
-        debug_draw_mode_ == 7 ? m.instance_count / 2 : 0u;
+        (debug_draw_mode_ == 7 || debug_draw_mode_ == 8)
+            ? m.instance_count / 2
+            : 0u;
     vkCmdDrawIndexed(cmd, 36, draw_count, 0, 0,
                      first_instance);
   }
@@ -915,6 +934,8 @@ void VulkanRenderer::shutdown() {
   drop(m.instance_buf, m.instance_mem);
   if (m.desc_pool) vkDestroyDescriptorPool(m.device, m.desc_pool, nullptr);
   if (m.pipeline) vkDestroyPipeline(m.device, m.pipeline, nullptr);
+  if (m.pipeline_nocull)
+    vkDestroyPipeline(m.device, m.pipeline_nocull, nullptr);
   if (m.pipe_layout)
     vkDestroyPipelineLayout(m.device, m.pipe_layout, nullptr);
   if (m.set_layout)

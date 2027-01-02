@@ -49,8 +49,13 @@ with occupied/reserved building cells.
   tap-preview ghost with segment cells + road tool in
   palette.
 - Slice 3b core (local): road drag preview scene
-  (amber/red segment slabs, hostile fail-closed);
-  shell drag wiring + road palette tool still queued.
+  (amber/red segment slabs, hostile fail-closed).
+- Slice 3b shell (local): PlayerTool 21/22 +
+  make_road_command/push_road fail-closed mapping,
+  palette Road (drag) / Demolish road (tap), drag
+  preview via nativeSetRoadPreview, commit via
+  nativeRoadTool; Apply button guides to map gesture.
+  Unverified until CI/emulator (no scripted drag yet).
 - Slice 4 (rules, local): zoning claims use
   find_frontage_anchor -- never reserve over a road
   cell (plain allocator could), frontage anchors win,
