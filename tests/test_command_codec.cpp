@@ -122,6 +122,17 @@ int main() {
     assert(out[1].type == CommandType::kDemolishRoad &&
            out[1].amount == roads[1].amount);
   }
+  // ADR 0026 slice 2: found-district round-trips.
+  {
+    std::vector<Command> expand = {
+        {12, CommandType::kFoundDistrict, 0, 2}};
+    auto eb = encode_command_log(9, expand);
+    assert(decode_command_log(eb.data(), eb.size(),
+                              &seed, &out));
+    assert(out.size() == 1 &&
+           out[0].type == CommandType::kFoundDistrict &&
+           out[0].district == 2 && out[0].amount == 0);
+  }
   std::printf("COMMAND CODEC TESTS PASSED\n");
   return 0;
 }

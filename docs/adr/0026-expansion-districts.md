@@ -1,7 +1,8 @@
 # ADR 0026: Expansion districts (design)
 
-Status: slice 1 pure core written locally 2027-01-02,
-pending CI. Checked 2027-01-02: no district-creation
+Status: slice 1 pure core green in CI 53251692509
+(2027-01-02, incl. emulator smoke); slice 2 command
+written locally, pending CI. Checked 2027-01-02: no district-creation
 command exists yet -- DistrictTable rows are only the
 founding 0+1, while spiral geography (ADR 0013), dynamic
 scene clearing (ADR 0025) and per-district state
@@ -21,7 +22,7 @@ Design (slices, each with acceptance tests):
   into deficit (ADR 0007 construction rule), hard cap
   64 districts (bench/snapshot sizing). Hostile inputs
   clamp; debt treasury is never affordable.
-- Slice 2 (Sim command): CommandType kFoundDistrict = 29
+- Slice 2 (Sim command, local): CommandType kFoundDistrict = 29
   (next free id; amount unused 0, district field must
   equal the expected new id so a stale double-tap or
   replayed log fails closed instead of founding twice).

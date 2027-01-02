@@ -6,6 +6,7 @@
 #include "astivale/sim/budget.hpp"
 #include "astivale/sim/cohorts.hpp"
 #include "astivale/sim/construction.hpp"
+#include "astivale/sim/expansion.hpp"
 #include "astivale/sim/objectives.hpp"
 #include "astivale/sim/placement.hpp"
 #include "astivale/sim/roads.hpp"
@@ -69,6 +70,11 @@ enum class CommandType : uint32_t {
   kPaveRoad = 27,
   // Unpave one road cell: amount = x + 64*z; no refund.
   kDemolishRoad = 28,
+  // Found next expansion district (ADR 0026 slice 2):
+  // amount unused (must be 0), district field must equal
+  // the expected new id, so a stale double-tap or replayed
+  // log fails closed instead of founding twice.
+  kFoundDistrict = 29,
 };
 
 // ADR 0023 slice 2a endpoint packing (see kPaveRoad).
@@ -315,6 +321,18 @@ class Sim {
   const AbandonmentReport& last_abandonment() const {
     return last_abandonment_;
   }
+  // Most recent expansion outcome (ADR 0026 slice 2,
+  // reporting only, not hashed): founded id + exact cost,
+  // or refusal reason (1 id mismatch/amount, 2 population
+  // gate or cap, 3 unaffordable, 4 no founding district).
+  struct ExpansionReport {
+    int32_t district = -1;
+    int64_t cost = 0;
+    int64_t reason = 0;  // 0 = founded
+  };
+  const ExpansionReport& last_expansion() const {
+    return last_expansion_;
+  }
   uint64_t state_hash() const;
 
  private:
@@ -373,6 +391,7 @@ class Sim {
   int64_t last_objective_grant_ = 0;
   ConstructionReport last_construction_;
   AbandonmentReport last_abandonment_;
+  ExpansionReport last_expansion_;
   std::vector<Command> pending_;
 };
 

@@ -192,6 +192,47 @@ void Sim::tick() {
                               removed ? -1 : 0, 0, 0, 0};
         break;
       }
+      case CommandType::kFoundDistrict: {
+        // ADR 0026 slice 2: found exactly the next district
+        // id when the pure quote is eligible + affordable;
+        // every refusal mutates nothing but the report.
+        if (districts_.size() == 0) {
+          last_expansion_ = {c.district, 0, 4};
+          break;
+        }
+        int64_t max_id = -1;
+        for (int32_t d : districts_.district)
+          if (d > max_id) max_id = d;
+        const int64_t next_id = max_id + 1;
+        // Quote count: founding pair is the floor, so a
+        // migrated single-district city founding district 1
+        // pays the district-2 price/gate, never free land.
+        const int64_t count =
+            next_id < 2 ? 2 : next_id;
+        const ExpansionQuote q = expansion_quote(
+            count, population(), treasury_);
+        if (c.amount != 0 || c.district != next_id) {
+          last_expansion_ = {c.district, q.cost, 1};
+          break;
+        }
+        if (!q.eligible) {
+          last_expansion_ = {c.district, q.cost, 2};
+          break;
+        }
+        if (!q.affordable) {
+          last_expansion_ = {c.district, q.cost, 3};
+          break;
+        }
+        if (!ensure_placement(next_id)) {
+          last_expansion_ = {c.district, q.cost, 2};
+          break;
+        }
+        treasury_ -= q.cost;
+        districts_.append_row(
+            static_cast<int32_t>(next_id));
+        last_expansion_ = {c.district, q.cost, 0};
+        break;
+      }
       case CommandType::kAddResidents: {
         // Residents join the first cohort of the target district;
         // a new district appends one cohort (append order is

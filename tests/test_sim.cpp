@@ -2600,6 +2600,73 @@ int main() {
       auto e4 = sim::expansion_quote(-3, -100, -1);
       assert(e4.next_district == 2 && !e4.eligible &&
              !e4.affordable);
+      // Expansion command (ADR 0026 slice 2): founding
+      // pair 0+1, pop/treasury gates exact, stale id and
+      // nonzero amount fail closed, snapshot keeps row 2.
+      {
+        auto expand_city = [](int64_t pop, int64_t money) {
+          sim::CohortTable cohorts;
+          cohorts.append_row(0);
+          cohorts.residents[0] = pop;
+          cohorts.employed[0] = pop / 2;
+          sim::DistrictTable districts;
+          districts.append_row(0);
+          districts.append_row(1);
+          districts.homes[0] = 800;
+          districts.homes[1] = 200;
+          return sim::Sim::restore(
+              42, 0, cohorts, districts, money, 100, 1000,
+              sim::ConstructionQueue{}, sim::ZoningTable{},
+              sim::PlacementGrid(2), {}, sim::RoadGrid(2), 1);
+        };
+        auto young = expand_city(999, 500000);
+        young.enqueue({1, sim::CommandType::kFoundDistrict,
+                       0, 2});
+        young.tick();
+        assert(young.districts().size() == 2);
+        assert(young.treasury() == 500000);
+        assert(young.last_expansion().reason == 2);
+        auto broke = expand_city(1000, 49999);
+        broke.enqueue({1, sim::CommandType::kFoundDistrict,
+                       0, 2});
+        broke.tick();
+        assert(broke.districts().size() == 2);
+        assert(broke.last_expansion().reason == 3);
+        auto city = expand_city(1000, 50000);
+        city.enqueue({1, sim::CommandType::kFoundDistrict,
+                      1, 2});  // nonzero amount: refuse
+        city.tick();
+        assert(city.districts().size() == 2);
+        assert(city.last_expansion().reason == 1);
+        city.enqueue({2, sim::CommandType::kFoundDistrict,
+                      0, 2});
+        city.tick();
+        assert(city.districts().size() == 3);
+        assert(city.districts().district[2] == 2);
+        assert(city.treasury() == 0);  // exact 50k cost
+        assert(city.last_expansion().reason == 0);
+        assert(city.last_expansion().cost == 50000);
+        assert(city.placement().district_count() == 3);
+        assert(city.roads().district_count() == 3);
+        const auto cell = sim::spiral_cell(2);
+        assert(city.districts().grid_x[2] == cell.x &&
+               city.districts().grid_y[2] == cell.y);
+        // Stale double-tap: same id now mismatches next=3.
+        city.enqueue({3, sim::CommandType::kFoundDistrict,
+                      0, 2});
+        city.tick();
+        assert(city.districts().size() == 3);
+        assert(city.last_expansion().reason == 1);
+        // No snapshot change needed: AVDT row + placement
+        // count persist, hash identical after round-trip.
+        auto bytes = sim::encode_snapshot(
+            sim::snapshot_of(city, city.seed()));
+        sim::Snapshot back;
+        assert(sim::decode_snapshot(bytes.data(),
+                                    bytes.size(), &back));
+        assert(back.state_hash == city.state_hash());
+        assert(back.districts.size() == 3);
+      }
       // Grant wiring (slice 5b): twin cities past 1k pop,
       // one with paid mark preset. After one month the
       // unpaid twin is exactly the 25k grant richer and
