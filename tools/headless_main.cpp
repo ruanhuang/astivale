@@ -11,6 +11,7 @@
 #include <utility>
 #include "astivale/core/log.hpp"
 #include "astivale/save/container.hpp"
+#include "astivale/sim/expansion.hpp"
 #include "astivale/sim/sim.hpp"
 
 int main(int argc, char** argv) {
@@ -18,6 +19,7 @@ int main(int argc, char** argv) {
   uint64_t ticks = 100000;
   const char* save_path = nullptr;
   const char* load_path = nullptr;
+  bool expand = false;  // ADR 0026 slice 4 balance probe
   for (int i = 1; i < argc; ++i) {
     auto parse = [&](const char* name, uint64_t* out) {
       size_t n = std::strlen(name);
@@ -31,6 +33,7 @@ int main(int argc, char** argv) {
     if (parse("--seed", &seed) || parse("--ticks", &ticks)) continue;
     if (std::strncmp(argv[i], "--save=", 7) == 0) { save_path = argv[i] + 7; continue; }
     if (std::strncmp(argv[i], "--load=", 7) == 0) { load_path = argv[i] + 7; continue; }
+    if (std::strcmp(argv[i], "--expand") == 0) { expand = true; continue; }
     std::fprintf(stderr, "usage: %s [--seed=N] [--ticks=N]\n", argv[0]);
     return 2;
   }
@@ -83,7 +86,48 @@ int main(int argc, char** argv) {
     for (const auto& c : commands) sim.enqueue(c);
   }
   log.push(astivale::core::LogLevel::kInfo, 0, "headless", "scenario start");
-  for (uint64_t t = 0; t < ticks; ++t) sim.tick();
+  for (uint64_t t = 0; t < ticks; ++t) {
+    sim.tick();
+    // Slice 4: scripted mayor founds a district the tick
+    // it unlocks and is affordable, then seeds it like the
+    // founding suburb; trajectory lines are the evidence.
+    if (expand && sim.tick_count() % 3600 == 0) {
+      const int64_t count = static_cast<int64_t>(
+          sim.districts().district.size());
+      const auto q = astivale::sim::expansion_quote(
+          count, sim.population(), sim.treasury());
+      std::printf("expand tick=%" PRIu64 " districts=%" PRId64
+                  " pop=%" PRId64 " treasury=%" PRId64
+                  " next=D%" PRId64 " need=%" PRId64
+                  " cost=%" PRId64 " eligible=%d"
+                  " affordable=%d last_reason=%" PRId64 "\n",
+                  sim.tick_count(), count, sim.population(),
+                  sim.treasury(), q.next_district,
+                  q.population_needed, q.cost,
+                  q.eligible ? 1 : 0, q.affordable ? 1 : 0,
+                  sim.last_expansion().reason);
+      if (q.eligible && q.affordable) {
+        const uint64_t at = sim.tick_count() + 1;
+        // Headless starts with district 0 only, so the
+        // real next id is the row count (quote clamps its
+        // pricing count to the founding pair).
+        const int32_t d = static_cast<int32_t>(count);
+        using CT = astivale::sim::CommandType;
+        sim.enqueue({at, CT::kFoundDistrict, 0, d});
+        sim.enqueue({at, CT::kBuildHomes, 800, d});
+        sim.enqueue({at, CT::kAddJobs, 400, d});
+        sim.enqueue({at, CT::kAddFoodCapacity, 1200, d});
+        sim.enqueue({at, CT::kAddHealthCapacity, 1200, d});
+        sim.enqueue({at, CT::kAddEducationCapacity, 1200, d});
+        sim.enqueue({at, CT::kAddLeisureCapacity, 1200, d});
+        sim.enqueue({at, CT::kAddSafetyCapacity, 1200, d});
+        sim.enqueue({at, CT::kAddTransportCapacity, 1200, d});
+        sim.enqueue({at, CT::kAddGreenCapacity, 1200, d});
+        sim.enqueue({at, CT::kAddPowerCapacity, 1600, d});
+        sim.enqueue({at, CT::kAddWaterCapacity, 1600, d});
+      }
+    }
+  }
   log.push(astivale::core::LogLevel::kInfo, sim.tick_count(), "headless",
            "scenario done");
   for (size_t i = 0; i < log.size(); ++i) {

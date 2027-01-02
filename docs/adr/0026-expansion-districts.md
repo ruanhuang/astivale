@@ -48,10 +48,18 @@ Design (slices, each with acceptance tests):
   for smoke evidence; scene already clears backdrop
   around new district centres (ADR 0025), verify by
   screenshot after CI.
-- Slice 4 (balance evidence): headless long-run with
-  scripted expansion at each unlock; record pop/treasury
-  trajectory, retune [GT] thresholds/costs if land or
-  money stalls growth. No new mechanics.
+- Slice 4 (balance evidence, local 2027-01-02):
+  headless --expand scripted mayor (founds at unlock,
+  seeds 800 homes/400 jobs/services), 360k ticks seed
+  42, deterministic hash 40cfa6b9a6918486 on rerun.
+  Districts 1->18 by tick 72k, pop 92k / treasury 95.6M
+  at 360k; expansion never money-blocked (founding cost
+  trivial vs tax income, seeding build costs dominate),
+  pop gate paces ~1 district per 3600 ticks early.
+  Keep [GT] thresholds; revisit cost only with real
+  playtest economy. Note: build commands auto-create a
+  missing district row (founding path) -- palette/JNI
+  clamp targets, Sim founding still id-checked.
 
 Not in scope: choosing the expansion location on the map
 (spiral order is deterministic), district shapes/borders,
