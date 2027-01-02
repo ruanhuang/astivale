@@ -133,6 +133,23 @@ class MainActivity : GameActivity() {
     private var incomeTaxStep = 2
     private var propertyTaxStep = 2
     private var paletteFeedback = ""
+    // Slice 8av: in-game help overlay (bilingual), toggled
+    // by the ? button in the policy row; hidden by default
+    // so it never covers the city or smoke screenshots.
+    private var helpView: TextView? = null
+    private fun helpText(): String = if (isVi()) """Cách chơi Astivale
+• Kéo 1 ngón: di chuyển bản đồ. Chụm 2 ngón: phóng to/thu nhỏ, xoay và nghiêng góc nhìn. Chạm đúp: phóng to một bước.
+• Chạm vào quận để chọn quận đó. Hàng dưới cùng: chọn công cụ, quận, số lượng rồi bấm Áp dụng.
+• Xây nhà ở + việc làm trước, rồi dịch vụ (thực phẩm, y tế, giáo dục, điện, nước...) để dân hài lòng và chuyển đến.
+• Công cụ Đường: kéo trên bản đồ. Quận mới: mở khi đủ dân, sau đó dùng Gieo quận.
+• Nút tốc độ: 1x/2x/4x/tạm dừng. Thuế thu nhập và thuế nhà ở hàng trên.
+• Thành phố tự lưu mỗi tháng trong game. Chạm ? lần nữa để đóng.""" else """How to play Astivale
+• Drag with one finger to pan. Pinch with two fingers to zoom, rotate and tilt. Double-tap zooms in one step.
+• Tap a district to select it. Bottom row: pick a tool, district and amount, then tap Apply.
+• Build homes + jobs first, then services (food, health, education, power, water...) so residents stay content and move in.
+• Road tool: drag on the map. New district unlocks as population grows; then use Seed district.
+• Speed button: 1x/2x/4x/pause. Income and property tax are in the top row.
+• The city auto-saves every in-game month. Tap ? again to close."""
     // ADR 0024 slice 2: two-tap new-city confirm; first tap
     // arms for 5 s, second tap inside the window resets.
     private var newCityArmedAtMs = 0L
@@ -287,8 +304,12 @@ class MainActivity : GameActivity() {
         // extras (emulator smoke proof; touch palette is slice 3).
         // Native validates fail-closed; Kotlin never builds commands.
         if (loadError == null) try {
-            val speed = intent?.getIntExtra("speed", 1) ?: 1
-            nativeSetSpeed(speed)
+            val speed = savedInstanceState?.getInt("speed", -1)
+                ?.takeIf { it in intArrayOf(0, 1, 2, 4) }
+                ?: (intent?.getIntExtra("speed", 1) ?: 1)
+            speedChoice = if (speed in intArrayOf(0, 1, 2, 4))
+                speed else 1
+            nativeSetSpeed(speedChoice)
             nativeSetDebugDraw(
                 intent?.getIntExtra("debug_draw", 0) ?: 0)
             // Fresh launch only: recreate() must not re-apply
@@ -400,6 +421,22 @@ class MainActivity : GameActivity() {
                 Gravity.TOP or Gravity.START
             )
         )
+        val help = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0xD9000000.toInt())
+            textSize = 14f
+            val density = resources.displayMetrics.density
+            setPadding((16 * density).toInt(), (12 * density).toInt(),
+                (16 * density).toInt(), (12 * density).toInt())
+            text = helpText()
+            visibility = android.view.View.GONE
+            setOnClickListener { visibility = android.view.View.GONE }
+        }
+        helpView = help
+        addContentView(help, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER))
         paletteIndex = savedInstanceState?.getInt("palette", 0)
             ?.coerceIn(0, palette.size - 1) ?: 0
         // palette_district intent (smoke): preselect the
@@ -410,6 +447,10 @@ class MainActivity : GameActivity() {
                 .coerceIn(0, 63)
         paletteStep = savedInstanceState?.getInt("step", 2)
             ?.coerceIn(0, amountSteps.size - 1) ?: 2
+        incomeTaxStep = savedInstanceState?.getInt("inctax", 2)
+            ?.coerceIn(0, incomeTaxSteps.size - 1) ?: 2
+        propertyTaxStep = savedInstanceState?.getInt("proptax", 2)
+            ?.coerceIn(0, propertyTaxSteps.size - 1) ?: 2
         buildPaletteBar()
         handler.post(statsTick)
     }
@@ -551,6 +592,19 @@ class MainActivity : GameActivity() {
                     else "Tap New city again within 5 s to erase"
             }
         })
+        policy.addView(btn({ "?" }, {
+            if (isVi()) "Trợ giúp cách chơi" else "How to play help"
+        }) {
+            helpView?.let {
+                it.text = helpText()
+                it.visibility = if (it.visibility ==
+                    android.view.View.VISIBLE)
+                    android.view.View.GONE
+                else android.view.View.VISIBLE
+                Log.i(TAG, "astivale help visible=" +
+                    (it.visibility == android.view.View.VISIBLE))
+            }
+        })
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -654,7 +708,10 @@ class MainActivity : GameActivity() {
         val h = window.decorView.height.toFloat()
         val w = window.decorView.width.toFloat()
         if (loadError != null || w <= 0f || h <= 0f ||
-            event.y > h - 200f || (event.x < w * 0.45f && event.y < 260f))
+            event.y > h - 200f || (event.x < w * 0.45f && event.y < 260f) ||
+            // 8av: help overlay open -> taps reach it (dismiss)
+            // instead of panning/placing under it.
+            helpView?.visibility == android.view.View.VISIBLE)
             return super.dispatchTouchEvent(event)
         try {
             when (event.actionMasked) {
@@ -832,6 +889,9 @@ class MainActivity : GameActivity() {
         outState.putInt("palette", paletteIndex)
         outState.putInt("district", paletteDistrict)
         outState.putInt("step", paletteStep)
+        outState.putInt("speed", speedChoice)
+        outState.putInt("inctax", incomeTaxStep)
+        outState.putInt("proptax", propertyTaxStep)
     }
 
     override fun onDestroy() {

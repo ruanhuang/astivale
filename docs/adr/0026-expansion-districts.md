@@ -865,3 +865,29 @@ no intermediate APK to Nam.
   the next lever, already written locally. TalkBack
   descriptions host-unverified (no screen reader on
   emulator).
+- Slice 8av in-game help (local 2027-01-02): ? button in
+  the policy row toggles a bilingual how-to-play overlay
+  (gestures, build flow, roads/districts, speed/tax,
+  auto-save); hidden by default so smoke screenshots and
+  the city stay uncovered, taps dismiss it instead of
+  panning/placing underneath (dispatch guard). Shell
+  only; compile verdict pending CI.
+- Slice 8aw shell state persistence (local 2027-01-02):
+  speed choice and income/property tax steps now survive
+  recreate (rotation/instance-count tap) via saved
+  instance state, restored labels match the native speed
+  instead of resetting to 1x; saved speed wins over the
+  launch intent, values clamped fail-closed. Shell only.
+- Slice 8ax attract pitch (local 2027-01-02): pitch
+  0.80 -> 0.74 rad, one variable after the 1100 m seed
+  screenshot (CI 53320647711) filled the frame but still
+  read flat carpet; host framing x -0.90..0.99 width
+  1.89 stays in frame, above the 0.62 clean-shot floor.
+  Presentation only; screenshot verdict pending CI.
+- Slice 8ay screenshot verdict (CI 53320647711,
+  2027-01-02): 8as-8au compile/run on emulator (shell
+  pop=618, save ok, renderer ready, trees=27,
+  projected=299; haptic compile verified, feel
+  device-only); seed shot at 1100 m town fills frame,
+  HUD readable, still flat carpet -- pitch step 8ax is
+  the next lever, already written locally.

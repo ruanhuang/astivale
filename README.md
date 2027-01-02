@@ -94,7 +94,7 @@ ADR 0009 slices 1-2, docs/ZONING.md); instanced-city
 scene with avenue gaps, skewed floor-quantised heights,
 height tint and aerial fog; HUD compact counts +
 projection facade variety 8r-8t + plot border/checker 8u-8v + street trees/window bands/
-district checker 8y-8aa, camera pitch/base AO 8ac-8ad, launcher icon + VI/EN HUD 8ag-8ai CI/emulator-verified commit 2dbfd41 run 53315365621; backdrop dimming/player roof outline/feedback VI/startup-error VI/TalkBack labels 8aj-8an CI/emulator-verified commit 92fa869 run 53317159583; meaningful TalkBack descriptions/48dp touch targets/stats-HUD label 8ao-8ar CI/emulator-verified commit d1292d8 run 53318886372; attract distance 1100 m + haptic feedback 8as-8at local). First on-device run (v0.0.1, Galaxy
+district checker 8y-8aa, camera pitch/base AO 8ac-8ad, launcher icon + VI/EN HUD 8ag-8ai CI/emulator-verified commit 2dbfd41 run 53315365621; backdrop dimming/player roof outline/feedback VI/startup-error VI/TalkBack labels 8aj-8an CI/emulator-verified commit 92fa869 run 53317159583; meaningful TalkBack descriptions/48dp touch targets/stats-HUD label 8ao-8ar CI/emulator-verified commit d1292d8 run 53318886372; attract distance 1100 m + haptic feedback 8as-8at, in-game bilingual help + shell state persistence + pitch 0.74 8av-8ax local). First on-device run (v0.0.1, Galaxy
 A32 SM-A325F/DS, Android 13) crashed on launch; v0.0.2 hardens
 the Vulkan/shell failure paths and shows any remaining error on
 screen instead of dying. Delivery is final-only: no intermediate
