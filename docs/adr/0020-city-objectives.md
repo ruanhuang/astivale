@@ -28,3 +28,17 @@ Final-only unchanged: no intermediate APK to Nam.
   objective (minimum ratio over required conditions,
   treasury solvency binary, overflow-safe clamping) shown
   as a percent in the HUD objective line. Still no grant.
+- Slice 5 (design only, 2027-01-02): treasury grant on
+  objective completion. Grant must be one-time and
+  anti-farm, so it cannot stay derived: persist an
+  objectives-paid high-water id in the next snapshot
+  version (older saves migrate paid = baseline already
+  achieved at load, so no retroactive grant), pay only
+  when the tracker announces a genuinely new completion
+  above the paid mark, then advance the mark in the
+  same monthly step. Amounts [GT] scale with milestone
+  population (e.g. 25 per milestone resident, capped),
+  tuned against construction costs (founding treasury
+  500k) before wiring; HUD toast gains "+N" only after
+  the paid mark is saved. No code until the snapshot
+  slice is taken as its own unit with migration tests.

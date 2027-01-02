@@ -209,7 +209,17 @@ inline std::vector<Instance> make_city_scene(
         // grey carpet in CI 53241964729; alternate the tile
         // tint per 8-block superblock (avenue period) so
         // block structure reads at attract distance.
-        in.seed = ((gx / 8u + gz / 8u) % 2u == 0u) ? 7u : 10u;
+        // Avenue-edge tiles (flanking the 16 m gap after
+        // every 8th block) take dark seed 11 so avenue
+        // lines draw through the backdrop ground instead
+        // of the two tones merging into one carpet.
+        // One flank only (block 7 before the gap): both
+        // flanks would darken 44% of ground tiles and
+        // swamp the two tones; one flank is ~23%.
+        const bool avenue_edge =
+            gx % 8u == 7u || gz % 8u == 7u;
+        in.seed = avenue_edge ? 11u
+            : ((gx / 8u + gz / 8u) % 2u == 0u) ? 7u : 10u;
       } else if (in.scale[1] <= 120.0f) {
         // Cap too: taper can pull a widened tower footprint
         // (up to 21 m) down to low height, and 75% of that
@@ -304,9 +314,9 @@ inline std::vector<Instance> make_placement_scene(
                           : 3.2f;
         // Ghost sentinel (seed 7 is the ground tint).
         // Player buildings clear the backdrop bit and never
-        // collide with reserved ground seeds 7/8/9/10.
+        // collide with reserved ground seeds 7/8/9/10/11.
         uint32_t player_seed = h & ~kBackdropSeedBit;
-        if (player_seed <= 10u) player_seed += 16u;
+        if (player_seed <= 11u) player_seed += 16u;
         in.seed = res ? 0xffffffffu : player_seed;
         out.push_back(in);
       }

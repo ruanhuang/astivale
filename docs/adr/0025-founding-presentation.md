@@ -158,3 +158,22 @@ dominates the top-left; founding town tan grid distinct
 centre-frame; foreground still one flat grey carpet --
 the two-tone superblock ground above is the response,
 screenshot verdict after its push.
+
+Avenue-edge ground written locally 2027-01-02 (next
+push): flattened backdrop tiles on the block-7 flank of
+each avenue gap take dark seed 11 so avenue lines draw
+through the two-tone ground; one flank only (~23% of
+ground tiles, 1506 at 12k; both flanks would be 44% and
+swamp the tones 2650/2732). Player seeds now avoid
+7/8/9/10/11. Also fixed: shader roof-darkening excluded
+seed 10 (duplicate condition in height tint), which was
+dimming the lighter tone. Host test_scene + ASan/UBSan
+pass, boundaries 59/0. GLSL + screenshot wait for CI.
+
+Two-tone evidence (CI 53244785330, commit 4d0e450, all
+success incl. emulator; pop=608 projected=299 save ok):
+checker superblocks read in the far backdrop, but the
+foreground is still a dark streaky carpet -- partly the
+seed-10 roof-darkening bug fixed in the avenue-edge
+pile above, partly standing low roofs. Avenue-edge
+seed 11 is the next response; verdict after its push.
