@@ -116,3 +116,16 @@ no intermediate APK to Nam.
   HUD also shows the selected district's info line
   (palette district; palette_district intent preselects
   D2 in smoke, grep "hud district d=2").
+
+- Slice 5 (empty-district guidance, 2027-01-02): a founded
+  district with zero residents appends a seed hint to its
+  HUD district line naming what is still missing
+  (hint=build-homes+jobs+services, narrowing as the player
+  builds; hint=seeded-waiting-residents once all three
+  exist). Pure core district_seed_hint in expansion.hpp,
+  host-tested exact strings; smoke greps the D2 hint after
+  the homes-only build launch. Same push: backdrop shader
+  desaturation 0.62 -> 0.85 and darkening 0.78 -> 0.62,
+  with height/roof lightening skipping backdrop seeds so
+  the treatment is not washed back out (screenshot in CI
+  decides; final-only unchanged).
