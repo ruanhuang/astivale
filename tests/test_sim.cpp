@@ -2649,6 +2649,34 @@ int main() {
                  6322, 650, {0, 0, 0, 0, 0, 0, 0},
                  1000, 1000, 0)
                  .empty());
+      // Slice 7t: staffing hint. Worst staffing below
+      // 500 appends staff-services (7s: oversized
+      // capacity dilutes the shared pool, more capacity
+      // backfires); at/above 500 (incl. default) silent;
+      // composes after maintain/pace legs; silent when
+      // the base hint is silent.
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {500, 500, 500, 500, 500, 500, 500},
+                 1000, 1000, 1000, 0, 499) ==
+             " hint=build-services"
+             " hint=staff-services");
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {500, 500, 500, 500, 500, 500, 500},
+                 1000, 1000, 1000, 0, 500) ==
+             " hint=build-services");
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {380, 680, 710, 90, 95, 85, 80},
+                 1000, 1000, 568, 800, 120) ==
+             " hint=build-services:green+transport+leisure"
+             " hint=maintain-services hint=pace-growth"
+             " hint=staff-services");
+      assert(sim::utility_dilution_hint_named(
+                 6322, 650, {0, 0, 0, 0, 0, 0, 0},
+                 1000, 1000, 1000, 0, 0)
+                 .empty());
       // Tracker: baseline silent, growth announces once,
       // regression + re-meet never re-announces, hostile clamp.
       sim::ObjectiveTracker tr;
@@ -4661,6 +4689,22 @@ int main() {
                     931, 930, 929, 927, 924, 919, 914};
                 assert(mr == kObj6Pop[cycle - 18]);
                 assert(mw / mr == kObj6Util[cycle - 18]);
+                // Slice 7v treasury-sink audit: exact
+                // treasury per cycle. Even funding full
+                // construction + maintenance every cycle,
+                // surplus grows ~+214M/cycle at cycle 24
+                // (~198/resident/cycle): income+property
+                // tax outruns every sink at megacity
+                // scale, so treasury objective legs never
+                // bind late. A late-game sink (or tax
+                // rebalance) is a [GT] design unit, not
+                // tuned blind here.
+                static const int64_t kObj6Treasury[7] = {
+                    362972109, 442272297, 538953092,
+                    657306818, 800937337, 975934421,
+                    1189570325};
+                assert(paced.treasury() ==
+                       kObj6Treasury[cycle - 18]);
                 if (cycle == 21)
                   assert(sim::evaluate_objectives(
                              mr, paced.treasury(),

@@ -614,3 +614,24 @@ no intermediate APK to Nam.
   not capacity shortage. Slice 7r: attract distance
   1350 -> 1200 m (framing width 1.54 -> 1.72 NDC,
   lock green locally; screenshot decides in CI).
+- Slice 7t (staffing hint, 2027-01-02, local): worst
+  built-service staffing below 500 appends
+  hint=staff-services beside build/maintain/pace legs
+  (shell passes worst inhabited staffing); the 7s
+  lesson -- oversized capacity dilutes the shared pool
+  -- is now surfaced where utility is already diluted.
+  Exact threshold/composition/silence tests.
+- Slice 7u (density tiers, 2027-01-02, local):
+  aggregate projection floors tier by units/cell
+  (<1: 2-5 founding unchanged, 1-4: 4-9, 4-16: 8-17,
+  16-64: 16-31, >=64: 24-43), so the 7q megacity
+  density reads as towers instead of a village.
+  Exact tier-edge + megacity-range tests.
+- Slice 7v (treasury-sink audit, 2027-01-02, local):
+  exact treasury asserted per paced cycle 18-24
+  (363M -> 1.19B); surplus ~+214M/cycle at cycle 24
+  despite full construction+maintenance funding --
+  tax outruns every sink at megacity scale and late
+  treasury objective legs never bind. Late-game sink
+  or tax rebalance queued as [GT] design, not tuned
+  blind.

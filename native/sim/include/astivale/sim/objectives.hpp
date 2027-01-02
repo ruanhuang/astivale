@@ -207,7 +207,8 @@ inline std::string utility_dilution_hint_named(
     int64_t power_milli = 1000,
     int64_t water_milli = 1000,
     int64_t worst_condition_milli = 1000,
-    int64_t housing_milli = 0) {
+    int64_t housing_milli = 0,
+    int64_t worst_staffing_milli = 1000) {
   const std::string base =
       utility_dilution_hint(population, utility_milli);
   if (base.empty()) return base;
@@ -259,6 +260,17 @@ inline std::string utility_dilution_hint_named(
   // slows homes and builds services first.
   if (housing_milli >= 700 && named > 0)
     out += " hint=pace-growth";
+  // Slice 7t: staffing leg. The 7s twin showed doubling
+  // food capacity backfiring (utility 911 vs 914) because
+  // the shared employed pool dilutes across oversized
+  // capacity -- building more of a weak service can make
+  // it weaker. Worst built-service staffing below 500
+  // (delivery factor < 750) appends a staff hint: the fix
+  // is jobs/eligible workers or pacing capacity, not
+  // more capacity. Unbuilt services read 1000, so the
+  // raw minimum is the built worst.
+  if (worst_staffing_milli < 500)
+    out += " hint=staff-services";
   return out;
 }
 

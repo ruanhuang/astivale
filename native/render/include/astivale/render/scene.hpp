@@ -389,6 +389,26 @@ inline std::vector<Instance> make_road_scene(
 // Presentation only; no sim/save change, fail closed on
 // hostile district/counts.
 inline constexpr uint32_t kProjectionSeed = 0xfffffffc;
+// Slice 7u: density-tier projection height. The 7q probe
+// measured 38.25 homes/cell at megacity scale, yet the
+// projection drew founding-scale 2-5 floors at every
+// size, so a million-resident city would read as a
+// village. Floors tier by (homes+jobs) per placement
+// cell [GT]: <1 founding 2-5 (unchanged), 1-4: 4-9,
+// 4-16: 8-17, 16-64: 16-31, >=64: 24-43. Pure hash
+// spread inside the tier; hostile counts clamp low.
+inline int64_t projection_floors(uint32_t h, int64_t homes,
+                                 int64_t jobs) {
+  __int128 units = homes > 0 ? homes : 0;
+  units += jobs > 0 ? jobs : 0;
+  const int64_t cells = sim::kPlacementCellsPerSide *
+                        sim::kPlacementCellsPerSide;
+  if (units < cells) return 2 + h % 4;
+  if (units < 4 * cells) return 4 + h % 6;
+  if (units < 16 * cells) return 8 + h % 10;
+  if (units < 64 * cells) return 16 + h % 16;
+  return 24 + h % 20;
+}
 inline std::vector<Instance> make_aggregate_projection(
     const sim::PlacementGrid& grid, const sim::RoadGrid& roads,
     int64_t district, int64_t homes, int64_t jobs,
@@ -448,7 +468,8 @@ inline std::vector<Instance> make_aggregate_projection(
     in.pos[2] = oz + static_cast<float>(c.z) * 8.0f + 1.0f;
     in.scale[0] = 6.0f;
     in.scale[2] = 6.0f;
-    in.scale[1] = 3.2f * static_cast<float>(2 + h % 4);
+    in.scale[1] = 3.2f * static_cast<float>(
+        projection_floors(h, homes, jobs));
     in.seed = kProjectionSeed;
     out.push_back(in);
   }

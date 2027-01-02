@@ -632,6 +632,25 @@ int main() {
     if (!make_aggregate_projection(bg, rg, 0, 0, 0, 100).empty())
       return 127;
     std::printf("aggregate projection ok n=259 shrink/cap/hostile\n");
+    // Slice 7u: density tiers. Founding unchanged
+    // (2-5 floors); megacity density (~37 homes/cell,
+    // 7q) reads 16-31 floors; tier edges
+    // exact at 1/4/16/64 units per cell; hostile low.
+    astivale::sim::PlacementGrid dg(1);
+    astivale::sim::RoadGrid dr(1);
+    auto mega = make_aggregate_projection(dg, dr, 0,
+                                          150000, 0, 1000);
+    if (mega.empty()) return 128;
+    for (const auto& in : mega)
+      if (in.scale[1] < 51.19f || in.scale[1] > 99.21f)
+        return 129;
+    if (projection_floors(0, 4095, 0) != 2) return 130;
+    if (projection_floors(0, 4096, 0) != 4) return 131;
+    if (projection_floors(0, 16384, 0) != 8) return 132;
+    if (projection_floors(0, 65536, 0) != 16) return 133;
+    if (projection_floors(0, 262144, 0) != 24) return 134;
+    if (projection_floors(3, -5, -5) != 5) return 135;
+    std::printf("density tiers ok mega=16-31 floors\n");
   }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),
