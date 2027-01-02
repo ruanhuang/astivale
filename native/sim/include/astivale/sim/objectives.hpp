@@ -205,7 +205,8 @@ inline std::string utility_dilution_hint_named(
     int64_t population, int64_t utility_milli,
     const std::array<int64_t, 7>& needs,
     int64_t power_milli = 1000,
-    int64_t water_milli = 1000) {
+    int64_t water_milli = 1000,
+    int64_t worst_condition_milli = 1000) {
   const std::string base =
       utility_dilution_hint(population, utility_milli);
   if (base.empty()) return base;
@@ -237,6 +238,16 @@ inline std::string utility_dilution_hint_named(
     out += kNames[order[i]];
     ++named;
   }
+  // Slice 7g: maintenance leg. The 7f twin showed one
+  // full maintenance round holding utility 699 vs 588
+  // control -- condition decay, not capacity, was the
+  // decisive leg, yet no hint named it (condition
+  // factor floors at 500, so it never reads as a weak
+  // need). Worst built-service condition below 700
+  // (factor < 850, ~25 months of transport wear)
+  // appends a maintain hint beside build-services.
+  if (worst_condition_milli < 700)
+    out += " hint=maintain-services";
   return out;
 }
 

@@ -2597,6 +2597,31 @@ int main() {
                  {380, 680, 710, 90, 95, 85, 80},
                  60, 70) ==
              " hint=build-services:power+water+green");
+      // Slice 7g: maintenance hint. Worst condition
+      // below 700 appends maintain-services beside the
+      // build hint; at/above 700 (incl. default) silent;
+      // silent whenever the base hint is silent.
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {500, 500, 500, 500, 500, 500, 500},
+                 1000, 1000, 699) ==
+             " hint=build-services"
+             " hint=maintain-services");
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {500, 500, 500, 500, 500, 500, 500},
+                 1000, 1000, 700) ==
+             " hint=build-services");
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {380, 680, 710, 90, 95, 85, 80},
+                 1000, 1000, 568) ==
+             " hint=build-services:green+transport+leisure"
+             " hint=maintain-services");
+      assert(sim::utility_dilution_hint_named(
+                 6322, 650, {0, 0, 0, 0, 0, 0, 0},
+                 1000, 1000, 0)
+                 .empty());
       // Tracker: baseline silent, growth announces once,
       // regression + re-meet never re-announces, hostile clamp.
       sim::ObjectiveTracker tr;
@@ -3996,6 +4021,199 @@ int main() {
               assert(kr == 7008);
               assert(kw / kr == 699);
               assert(spent == 22082);
+              // Slice 7h probe: objective-3 full run.
+              // From the 7f kept state (pop 7008, util
+              // 699), repeat 6-month cycles of full
+              // maintenance + a growth round (homes/
+              // jobs/power/water/services +500 in D0/D2,
+              // +250 in D1). Does pop reach 10000 with
+              // utility >= 600 sustained?
+              auto scaled = kept;  // slice 7i twin
+              for (int cycle = 0; cycle < 6; ++cycle) {
+                const int64_t ct = static_cast<int64_t>(
+                                       kept.tick_count()) +
+                                   1;
+                for (int32_t d : {0, 1, 2})
+                  for (const auto& c :
+                       sim::maintain_service_commands(
+                           d, 100000, ct))
+                    kept.enqueue(c);
+                for (int32_t d : {0, 1, 2}) {
+                  const int64_t amt = d == 1 ? 250 : 500;
+                  kept.enqueue({ct, sim::CommandType::
+                                        kBuildHomes,
+                                amt, d});
+                  kept.enqueue({ct, sim::CommandType::
+                                        kAddJobs,
+                                amt, d});
+                  kept.enqueue({ct, sim::CommandType::
+                                        kAddPowerCapacity,
+                                amt, d});
+                  kept.enqueue({ct, sim::CommandType::
+                                        kAddWaterCapacity,
+                                amt, d});
+                  for (auto type :
+                       {sim::CommandType::
+                            kAddFoodCapacity,
+                        sim::CommandType::
+                            kAddHealthCapacity,
+                        sim::CommandType::
+                            kAddEducationCapacity,
+                        sim::CommandType::
+                            kAddLeisureCapacity,
+                        sim::CommandType::
+                            kAddSafetyCapacity,
+                        sim::CommandType::
+                            kAddTransportCapacity,
+                        sim::CommandType::
+                            kAddGreenCapacity})
+                    kept.enqueue({ct, type, amt, d});
+                }
+                kept.tick();
+                for (int i = 0; i < 6 * 3600 - 1; ++i)
+                  kept.tick();
+                const auto csums = sim::district_summaries(
+                    kept.cohorts(), kept.districts(),
+                    sim::deficit_austerity_milli(
+                        kept.treasury()),
+                    &kept.construction_queue());
+                int64_t cw = 0, cr = 0;
+                for (const auto& d : csums) {
+                  cw += d.utility_milli * d.residents;
+                  cr += d.residents;
+                }
+                std::printf(
+                    "seed-obj3 cycle=%d pop=%lld "
+                    "city_util=%lld treasury=%lld\n",
+                    cycle, (long long)cr,
+                    (long long)(cr > 0 ? cw / cr : 0),
+                    (long long)kept.treasury());
+                assert(cr > 0);
+                // Exact (slice 7h): objective 3 (pop
+                // 10000 + utility 600) first clears at
+                // cycle 2 (11517 / 639) and holds
+                // through cycle 4 (14401 / 601) under
+                // 6-month maintenance + growth rounds;
+                // cycle 5 decays to 588 -- rounds must
+                // scale with city size, not stay fixed.
+                static const int64_t kObj3Pop[6] = {
+                    8326, 9933, 11517, 13006, 14401,
+                    15715};
+                static const int64_t kObj3Util[6] = {
+                    701, 668, 639, 617, 601, 588};
+                assert(cr == kObj3Pop[cycle]);
+                assert(cw / cr == kObj3Util[cycle]);
+                if (cycle == 2)
+                  assert(sim::evaluate_objectives(
+                             cr, kept.treasury(),
+                             cw / cr)
+                             .completed >= 3);
+              }
+              // Slice 7i probe: size-scaled rounds.
+              // Same cycles, but round size scales with
+              // population (pop/12 in D0/D2, pop/24 in
+              // D1, recomputed each cycle) instead of
+              // fixed 500/250. Does utility hold >=600
+              // past cycle 5 where fixed rounds decay?
+              // Slice 7j: extend to 12 cycles toward
+              // objective 4 (50000 pop + utility 600,
+              // the vertical-slice city).
+              for (int cycle = 0; cycle < 12; ++cycle) {
+                const int64_t pop_now = scaled.population();
+                const int64_t ct = static_cast<int64_t>(
+                                       scaled.tick_count()) +
+                                   1;
+                for (int32_t d : {0, 1, 2})
+                  for (const auto& c :
+                       sim::maintain_service_commands(
+                           d, 100000, ct))
+                    scaled.enqueue(c);
+                for (int32_t d : {0, 1, 2}) {
+                  const int64_t amt =
+                      d == 1 ? pop_now / 24 : pop_now / 12;
+                  scaled.enqueue({ct, sim::CommandType::
+                                          kBuildHomes,
+                                  amt, d});
+                  scaled.enqueue({ct, sim::CommandType::
+                                          kAddJobs,
+                                  amt, d});
+                  scaled.enqueue({ct, sim::CommandType::
+                                          kAddPowerCapacity,
+                                  amt, d});
+                  scaled.enqueue({ct, sim::CommandType::
+                                          kAddWaterCapacity,
+                                  amt, d});
+                  for (auto type :
+                       {sim::CommandType::
+                            kAddFoodCapacity,
+                        sim::CommandType::
+                            kAddHealthCapacity,
+                        sim::CommandType::
+                            kAddEducationCapacity,
+                        sim::CommandType::
+                            kAddLeisureCapacity,
+                        sim::CommandType::
+                            kAddSafetyCapacity,
+                        sim::CommandType::
+                            kAddTransportCapacity,
+                        sim::CommandType::
+                            kAddGreenCapacity})
+                    scaled.enqueue({ct, type, amt, d});
+                }
+                scaled.tick();
+                for (int i = 0; i < 6 * 3600 - 1; ++i)
+                  scaled.tick();
+                const auto ssums = sim::district_summaries(
+                    scaled.cohorts(), scaled.districts(),
+                    sim::deficit_austerity_milli(
+                        scaled.treasury()),
+                    &scaled.construction_queue());
+                int64_t sw = 0, sr = 0;
+                for (const auto& d : ssums) {
+                  sw += d.utility_milli * d.residents;
+                  sr += d.residents;
+                }
+                std::printf(
+                    "seed-obj3-scaled cycle=%d pop=%lld "
+                    "city_util=%lld treasury=%lld\n",
+                    cycle, (long long)sr,
+                    (long long)(sr > 0 ? sw / sr : 0),
+                    (long long)scaled.treasury());
+                assert(sr > 0);
+                // Exact (slice 7i): scaled rounds hold
+                // utility >=600 through cycle 4 at pop
+                // 21460 (fixed rounds: 14401/601) and
+                // clear objective 3 a cycle earlier in
+                // pop terms (10810/672 at cycle 1);
+                // cycle 5 still decays to 597 at 26801
+                // -- pop/12 scaling is close but slight
+                // under-provisioning compounds.
+                static const int64_t kScaledPop[6] = {
+                    8552, 10810, 13638, 17134, 21460,
+                    26801};
+                static const int64_t kScaledUtil[6] = {
+                    703, 672, 645, 624, 609, 597};
+                if (cycle < 6) {
+                  assert(sr == kScaledPop[cycle]);
+                  assert(sw / sr == kScaledUtil[cycle]);
+                } else {
+                  // Exact (slice 7j): objective-4 pop
+                  // leg (50000) clears at cycle 8
+                  // (51819) but utility 576 < 600 and
+                  // keeps decaying to 565 at pop 99638
+                  // -- pop/12 rounds under-provision
+                  // services/utilities at scale; the
+                  // vertical-slice gate needs a larger
+                  // round fraction or per-need sizing.
+                  static const int64_t kObj4Pop[6] = {
+                      33418, 41627, 51819, 64466,
+                      80143, 99638};
+                  static const int64_t kObj4Util[6] = {
+                      588, 581, 576, 571, 568, 565};
+                  assert(sr == kObj4Pop[cycle - 6]);
+                  assert(sw / sr == kObj4Util[cycle - 6]);
+                }
+              }
             } else {
               assert(rsum == 6697);
               assert(wsum / rsum == 588);

@@ -219,6 +219,10 @@ void publish_district_info(const astivale::sim::Sim& sim) {
   // 344 in the 7b probe) is masked by the citywide
   // mean (~540) yet is exactly where the player acts.
   int64_t power_worst = 1000, water_worst = 1000;
+  // Slice 7g: worst built-service condition among
+  // inhabited districts (unbuilt services stay 1000,
+  // so the raw minimum is the built worst).
+  int64_t condition_worst = 1000;
   for (const auto& d : astivale::sim::district_summaries(
            sim.cohorts(), sim.districts(),
            astivale::sim::deficit_austerity_milli(sim.treasury()),
@@ -237,6 +241,8 @@ void publish_district_info(const astivale::sim::Sim& sim) {
         power_worst = d.power_milli;
       if (d.water_milli < water_worst)
         water_worst = d.water_milli;
+      if (d.condition.worst() < condition_worst)
+        condition_worst = d.condition.worst();
     }
   }
   const int64_t utility = residents > 0 ? weighted / residents : 0;
@@ -273,7 +279,7 @@ void publish_district_info(const astivale::sim::Sim& sim) {
                     need_weighted[5] / residents,
                     need_weighted[6] / residents}
               : std::array<int64_t, 7>{},
-          power_worst, water_worst);
+          power_worst, water_worst, condition_worst);
   // Slice 3: announce each newly completed objective once
   // (log evidence + toast queue for Kotlin). Log the
   // objective line itself only when it changes.

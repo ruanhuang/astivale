@@ -528,3 +528,32 @@ no intermediate APK to Nam.
   utility is reachable with sized capacity plus
   periodic maintenance. Next: maintenance hint/auto
   policy surface + objective-3 full run (10k pop).
+
+- Slices 7g-7h (maintenance surface + objective-3
+  full run, 2027-01-02, local): 7g dilution hint
+  appends hint=maintain-services when worst built
+  condition < 700 (factor < 850; condition never
+  reads as a weak need because its factor floors at
+  500), shell passes worst inhabited condition.
+  7h probe: from the 7f kept state, 6-month cycles
+  of full maintenance + growth round (+500 homes/
+  jobs/power/water/all services D0/D2, +250 D1)
+  clear objective 3 at cycle 2 (pop 11517, utility
+  639) and hold >=600 through cycle 4 (14401/601);
+  cycle 5 decays to 588 at pop 15715 -- fixed-size
+  rounds dilute as the city grows, rounds must
+  scale with size. Next: size-scaled round policy /
+  HUD backdrop variable.
+  7i scaled-round twin (round = pop/12 D0/D2,
+  pop/24 D1, recomputed each cycle): utility holds
+  >=600 through cycle 4 at pop 21460/609 (fixed:
+  14401/601), objective 3 pop leg clears at cycle 1
+  (10810/672); cycle 5 decays to 597 at 26801 --
+  pop/12 is close but under-provisioning compounds.
+  Next: HUD backdrop variable / round-size hint.
+  7j objective-4 extension (12 scaled cycles): pop
+  leg 50000 clears at cycle 8 (51819) but utility
+  576 < 600, decaying to 565 at pop 99638 --
+  pop/12 under-provisions at scale. Next: larger
+  round fraction (pop/8?) or per-need sizing probe;
+  HUD backdrop variable.
