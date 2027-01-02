@@ -167,7 +167,7 @@ grep -qE "astivale placement scene instances=[1-9]" "$OUT/logcat.txt" \
 # (founding homes/jobs project hundreds of muted houses).
 grep -qE "projected=[1-9][0-9][0-9]" "$OUT/logcat.txt" \
   || { echo "FAIL aggregate projection never reached scene"; FAIL=1; }
-grep -q "astivale objective 1:" "$OUT/logcat.txt" \
+grep -q "astivale objective 1 (" "$OUT/logcat.txt" \
   || { echo "FAIL objective line never logged"; FAIL=1; }
 grep -qE "astivale district info district=0 len=[1-9]" "$OUT/logcat.txt" \
   || { echo "FAIL district info empty at cam intent"; FAIL=1; }

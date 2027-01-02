@@ -22,3 +22,7 @@ Slices:
   polled via JNI; smoke asserts the objective line log.
   Treasury grant still deferred: no balance evidence yet.
 Final-only unchanged: no intermediate APK to Nam.
+- Slice 4: bottleneck progress permille toward the next
+  objective (minimum ratio over required conditions,
+  treasury solvency binary, overflow-safe clamping) shown
+  as a percent in the HUD objective line. Still no grant.

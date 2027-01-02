@@ -2510,12 +2510,23 @@ int main() {
       auto o0 = sim::evaluate_objectives(608, 479476, 943);
       assert(o0.completed == 0 && o0.next_id == 1);
       assert(o0.next_population_gap == 392);
+      assert(o0.next_progress_permille == 608);
       auto o1 = sim::evaluate_objectives(6000, -5, 943);
       assert(o1.completed == 1 && o1.next_id == 2);
       assert(o1.next_treasury_gap == 5);
+      // Solvency is the bottleneck: binary 0 while in debt.
+      assert(o1.next_progress_permille == 0);
       auto oall = sim::evaluate_objectives(2000000, 10, 900);
       assert(oall.completed == sim::kObjectiveCount);
       assert(oall.next_id == 0);
+      assert(oall.next_progress_permille == 1000);
+      // Utility bottleneck: pop met, utility 300/600 -> 500.
+      auto ou = sim::evaluate_objectives(20000, 0, 300);
+      assert(ou.next_id == 3 && ou.next_progress_permille == 500);
+      // Hostile huge population cannot overflow the ratio.
+      auto obig = sim::evaluate_objectives(
+          9000000000000000000LL, -1, 0);
+      assert(obig.next_progress_permille == 0);
       auto oh = sim::evaluate_objectives(-10, -10, -10);
       assert(oh.completed == 0 && oh.next_population_gap == 1000);
       // Tracker: baseline silent, growth announces once,

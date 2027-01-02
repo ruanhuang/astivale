@@ -136,3 +136,10 @@ playable town keeps full palette colour and dominates
 the attract frame. Host tests lock the flag on standing
 backdrop and its absence on player buildings; GLSL and
 screenshot verdict wait for CI/emulator.
+
+Desaturation evidence (CI 53241964729, commit 86e7aee, all
+success incl. emulator): backdrop reads muted grey-blue,
+founding town tan grid distinct centre-frame; foreground
+still a flat grey carpet texture and the debug HUD covers
+the top-left. Next local pile: objective progress percent
+(ADR 0020 slice 4) + compact HUD (12sp, lighter scrim).

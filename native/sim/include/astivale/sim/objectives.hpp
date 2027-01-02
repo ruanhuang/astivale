@@ -35,6 +35,11 @@ struct ObjectiveProgress {
   int64_t next_population_gap = 0;
   int64_t next_treasury_gap = 0;
   int64_t next_utility_gap = 0;
+  // Slice 4: bottleneck progress toward the next objective,
+  // permille 0..1000 (1000 when all complete). Minimum over
+  // required conditions, so the HUD percent never overstates
+  // readiness; treasury solvency (>= 0) is binary.
+  int64_t next_progress_permille = 1000;
 };
 
 // Hostile inputs (negative population/utility) clamp to 0;
@@ -65,6 +70,24 @@ inline ObjectiveProgress evaluate_objectives(
       out.next_utility_gap =
           o.utility_milli_at_least > utility_milli
               ? o.utility_milli_at_least - utility_milli : 0;
+      int64_t progress = 1000;
+      if (o.population_at_least > 0) {
+        const int64_t have = population < o.population_at_least
+            ? population : o.population_at_least;
+        const int64_t r = have * 1000 / o.population_at_least;
+        if (r < progress) progress = r;
+      }
+      if (o.treasury_at_least > -9000000000LL &&
+          treasury < o.treasury_at_least)
+        progress = 0;
+      if (o.utility_milli_at_least > 0) {
+        const int64_t have =
+            utility_milli < o.utility_milli_at_least
+                ? utility_milli : o.utility_milli_at_least;
+        const int64_t r = have * 1000 / o.utility_milli_at_least;
+        if (r < progress) progress = r;
+      }
+      out.next_progress_permille = progress;
     }
   }
   return out;

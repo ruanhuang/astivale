@@ -192,9 +192,11 @@ void publish_district_info(const astivale::sim::Sim& sim) {
                   static_cast<long long>(prog.completed));
   else
     std::snprintf(obuf, sizeof(obuf),
-                  "objective %d: +%lld pop +%lld treasury "
-                  "+%lld utility",
+                  "objective %d (%lld%%): +%lld pop "
+                  "+%lld treasury +%lld utility",
                   prog.next_id,
+                  static_cast<long long>(
+                      prog.next_progress_permille / 10),
                   static_cast<long long>(prog.next_population_gap),
                   static_cast<long long>(prog.next_treasury_gap),
                   static_cast<long long>(prog.next_utility_gap));
