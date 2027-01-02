@@ -129,7 +129,18 @@ grep -q "^Error" "$OUT/launch-expand.log" && { echo "FAIL am start (expansion) e
 sleep 12
 "$ADB" exec-out screencap -p > "$OUT/screenshot-expansion.png" || true
 "$ADB" logcat -d > "$OUT/logcat-expansion.txt" || true
-# Sixth launch: ADR 0024 slice 2 reset proof. new_city=1
+# Sixth launch: build in the newly founded district 2
+# (ADR 0026 playability): placed homes tool must accept
+# and apply in D2, proving palette->queue->Sim works
+# beyond the founding pair, not just the guard.
+"$ADB" shell am force-stop "$PKG" || true
+sleep 2
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei tool 1 --ei district 2 --ei amount 10 --ei cell_x 5 --ei cell_z 7 | tee "$OUT/launch-d2build.log"
+grep -q "^Error" "$OUT/launch-d2build.log" && { echo "FAIL am start (d2 build) error"; exit 1; }
+sleep 12
+"$ADB" exec-out screencap -p > "$OUT/screenshot-d2build.png" || true
+"$ADB" logcat -d > "$OUT/logcat-d2build.txt" || true
+# Seventh launch: ADR 0024 slice 2 reset proof. new_city=1
 # must clear the store in the live loop and re-found as
 # generation 1 (city=reset), not load generation 5.
 "$ADB" shell am force-stop "$PKG" || true
@@ -205,6 +216,14 @@ grep -q "astivale expansion: next D3 need pop 2000" "$OUT/logcat-expansion.txt" 
   || { echo "FAIL expansion line did not advance to D3"; FAIL=1; }
 [ -s "$OUT/screenshot-expansion.png" ] \
   || { echo "FAIL expansion screenshot empty"; FAIL=1; }
+grep -q "astivale tool accepted tool=1 district=2 amount=10 cell=5,7" "$OUT/logcat-d2build.txt" \
+  || { echo "FAIL build in district 2 not accepted"; FAIL=1; }
+grep -qE "astivale tool applied count=[1-9]" "$OUT/logcat-d2build.txt" \
+  || { echo "FAIL build in district 2 never applied"; FAIL=1; }
+grep -qE "astivale district queued d=2 queued=[1-9]" "$OUT/logcat-d2build.txt" \
+  || { echo "FAIL no construction queued in district 2"; FAIL=1; }
+[ -s "$OUT/screenshot-d2build.png" ] \
+  || { echo "FAIL d2 build screenshot empty"; FAIL=1; }
 grep -q "astivale city=reset generation=1 saved=1" "$OUT/logcat-reset.txt" \
   || { echo "FAIL new_city reset did not re-found generation 1"; FAIL=1; }
 [ -s "$OUT/screenshot-reset.png" ] \

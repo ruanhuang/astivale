@@ -96,3 +96,10 @@ no intermediate APK to Nam.
   flag; the sim thread stages kFoundDistrict with the
   live max_id+1 before draining, Sim re-checks quote.
   Second tap while pending rejected; reset clears it.
+
+- Slice 4d (build in new district, local 2027-01-02):
+  smoke gains a launch after founding that builds 10
+  placed homes in district 2; shell logs per-district
+  queued/homes after tool drain so the gate proves
+  construction queued in D2, not just queue acceptance.
+  Unverified until CI emulator run.

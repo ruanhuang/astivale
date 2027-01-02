@@ -710,28 +710,50 @@ extern "C" void android_main(struct android_app* app) {
           LOGI("astivale tool applied count=%zu tick=%lld",
                applied,
                static_cast<long long>(sim.tick_count() + 1));
-          // ADR 0026 slice 4b: founding outcome is smoke/HUD
-          // evidence; a refused founding logs its reason
-          // instead of failing silently.
-          if (sim.districts().district.size() !=
-              districts_before) {
-            LOGI("astivale district founded count=%zu "
-                 "treasury=%lld",
-                 sim.districts().district.size(),
-                 static_cast<long long>(sim.treasury()));
-            publish_district_info(sim);
-          } else if (sim.last_expansion().district !=
-                         expansion_before.district ||
-                     sim.last_expansion().reason !=
-                         expansion_before.reason) {
-            LOGI("astivale district founding refused "
-                 "district=%d reason=%lld",
-                 sim.last_expansion().district,
-                 static_cast<long long>(
-                     sim.last_expansion().reason));
-          }
         }
         for (int64_t i = 0; i < ticks; ++i) sim.tick();
+        // Commands drained above execute inside tick();
+        // outcome logs must run after the tick loop
+        // (CI 53258272196: founded check before tick
+        // never fired though founding succeeded).
+        if (applied > 0) {
+        // Build-in-new-district evidence: per-district
+        // queued/homes right after applying, so smoke
+        // can prove a build landed in D2 (queue-level
+        // acceptance alone would not).
+        for (const auto& d :
+             astivale::sim::district_summaries(
+                 sim.cohorts(), sim.districts(),
+                 astivale::sim::deficit_austerity_milli(
+                     sim.treasury()),
+                 &sim.construction_queue())) {
+          LOGI("astivale district queued d=%d queued=%lld "
+               "homes=%lld",
+               d.district,
+               static_cast<long long>(d.queued_units),
+               static_cast<long long>(d.homes));
+        }
+        // ADR 0026 slice 4b: founding outcome is smoke/HUD
+        // evidence; a refused founding logs its reason
+        // instead of failing silently.
+        if (sim.districts().district.size() !=
+            districts_before) {
+          LOGI("astivale district founded count=%zu "
+               "treasury=%lld",
+               sim.districts().district.size(),
+               static_cast<long long>(sim.treasury()));
+          publish_district_info(sim);
+        } else if (sim.last_expansion().district !=
+                       expansion_before.district ||
+                   sim.last_expansion().reason !=
+                       expansion_before.reason) {
+          LOGI("astivale district founding refused "
+               "district=%d reason=%lld",
+               sim.last_expansion().district,
+               static_cast<long long>(
+                   sim.last_expansion().reason));
+        }
+        }
         ticks_since_save += ticks;
         ticks_since_log += ticks;
         g_live_tick.store(
