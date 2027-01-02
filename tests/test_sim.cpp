@@ -2622,7 +2622,11 @@ int main() {
              " hint=build-services");
       assert(sim::district_seed_hint(0, 10, 5, 3) ==
              " hint=seeded-waiting-residents");
-      assert(sim::district_seed_hint(1, 0, 0, 0).empty());
+      assert(sim::district_seed_hint(1, 0, 0, 0) ==
+             " hint=build-homes+jobs+services");
+      assert(sim::district_seed_hint(
+                 sim::kSeedMaxResidents + 1, 0, 0, 0)
+                 .empty());
       assert(sim::district_seed_hint(-5, -1, -2, -3) ==
              " hint=build-homes+jobs+services");
       // Queued pieces read building-, never re-asked
@@ -2653,7 +2657,11 @@ int main() {
         assert(sim::district_seed_bundle(0, 10, 5, 3).empty());
         assert(sim::district_seed_bundle(0, 0, 0, 0, 10, 5, 3)
                    .empty());
-        assert(sim::district_seed_bundle(1, 0, 0, 0).empty());
+        assert(!sim::district_seed_bundle(1, 0, 0, 0)
+                    .empty());
+        assert(sim::district_seed_bundle(
+                   sim::kSeedMaxResidents + 1, 0, 0, 0)
+                   .empty());
         const auto hostile =
             sim::district_seed_bundle(-5, -1, -2, -3, -1, -2, -3);
         assert(hostile.homes == 500 && hostile.jobs == 300 &&

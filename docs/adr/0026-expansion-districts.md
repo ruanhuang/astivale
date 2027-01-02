@@ -176,3 +176,8 @@ no intermediate APK to Nam.
   "district seeded d=N pieces=M"; smoke seeds D2 after
   the D2-build launch and greps pieces=6 + the
   building- hint.
+  First emulator run (53267796864) seeded 0 pieces:
+  D2's first completed homes had pulled in 1 resident,
+  and the residents>0 gate read it as inhabited. Seed
+  hint/bundle now treat a district as inhabited only
+  above kSeedMaxResidents=100 [GT].

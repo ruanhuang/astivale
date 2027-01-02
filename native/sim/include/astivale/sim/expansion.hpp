@@ -88,8 +88,13 @@ inline std::string expansion_line(int64_t district_count,
 // only in the queue reads "building-...", never re-asked
 // as "build-...", so the hint narrows the moment the
 // player orders it. Pure function of the summary numbers;
-// negative inputs read as zero, an inhabited district
-// gets no hint.
+// negative inputs read as zero. A district counts as
+// inhabited for seeding only above kSeedMaxResidents:
+// the first homes completing can pull in a resident or
+// two before the player seeds (emulator CI 53267796864:
+// D2 pop=1 blocked the seed tap entirely), and one
+// resident must not strand an otherwise empty district.
+inline constexpr int64_t kSeedMaxResidents = 100;
 inline std::string district_seed_hint(int64_t residents,
                                       int64_t homes,
                                       int64_t jobs,
@@ -97,7 +102,7 @@ inline std::string district_seed_hint(int64_t residents,
                                       int64_t queued_homes = 0,
                                       int64_t queued_jobs = 0,
                                       int64_t queued_services = 0) {
-  if (residents > 0) return "";
+  if (residents > kSeedMaxResidents) return "";
   std::string missing, building;
   auto add = [](std::string& list, const char* what) {
     if (!list.empty()) list += "+";
@@ -156,7 +161,7 @@ inline SeedBundle district_seed_bundle(
     int64_t service_capacity, int64_t queued_homes = 0,
     int64_t queued_jobs = 0, int64_t queued_services = 0) {
   SeedBundle b;
-  if (residents > 0) return b;
+  if (residents > kSeedMaxResidents) return b;
   if (homes <= 0 && queued_homes <= 0) b.homes = 500;
   if (jobs <= 0 && queued_jobs <= 0) b.jobs = 300;
   if (service_capacity <= 0 && queued_services <= 0) {

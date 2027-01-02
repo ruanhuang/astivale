@@ -340,7 +340,7 @@ class PlayerCommandQueue {
                 queued_kind[4] + queued_kind[5] +
                 queued_kind[6] + queued_kind[7] +
                 queued_kind[8]);
-        if (d.residents <= 0) {
+        if (d.residents <= kSeedMaxResidents) {
           // Refine per piece: the bundle's service gate is
           // aggregate, so a district with food built but
           // no power would otherwise skip power/water.

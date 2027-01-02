@@ -54,7 +54,12 @@ struct Camera {
   // y -0.32..0.94 (1300 m crops the near corner, y 1.10),
   // so 1500 m is the closest distance keeping the whole
   // district in frame. Screenshot decides.
-  static constexpr float kAttractDistance = 1500.0f;
+  // 1350 m (2027-01-02): at 1500 m the centred founding
+  // pair spanned 70% of frame width and the backdrop
+  // still took a large share (CI 53266175772 screenshot);
+  // one distance step closer, framing lock below still
+  // keeps the pair in frame. Screenshot decides.
+  static constexpr float kAttractDistance = 1350.0f;
   // Founding pair centre (2027-01-02 screenshot audit):
   // district 0 sits at the origin and district 1 one plot
   // east (spiral (1,0)), so targeting the origin pushed
