@@ -70,6 +70,11 @@ with occupied/reserved building cells.
   network touches the district edge, scaled by
   coverage (saturates 128 cells) and largest-component
   share; lone edge stub earns ~0 [GT].
+- Slice 4d (local): road_reading() bundles cells/
+  components/access/edge for the district info line
+  (access=/edge= appended), so HUD numbers are the
+  exact values zoning demand and migration apply;
+  hostile district reads as no roads.
 
 Not in scope: routing/vehicles on roads (P2 bench stays
 separate), bridges, one-way, road tiers.

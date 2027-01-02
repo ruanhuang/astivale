@@ -133,16 +133,19 @@ void publish_district_info(const astivale::sim::Sim& sim) {
     g_placement_snapshot = sim.placement();
   }
   std::vector<std::string> lines;
-  char buf[192];
+  char buf[256];
   for (const auto& d : astivale::sim::district_summaries(
            sim.cohorts(), sim.districts(),
            astivale::sim::deficit_austerity_milli(sim.treasury()),
            &sim.construction_queue())) {
+    const auto road =
+        astivale::sim::road_reading(sim.roads(), d.district);
     std::snprintf(
         buf, sizeof(buf),
         "D%d pop=%lld homes=%lld jobs=%lld employed=%lld "
         "unemployed=%lld utility=%lld worst_service_tier=%lld "
-        "queued=%lld cells=%lld/%lld roads=%lld/%lld",
+        "queued=%lld cells=%lld/%lld roads=%lld/%lld "
+        "access=%lld edge=%lld",
         d.district, static_cast<long long>(d.residents),
         static_cast<long long>(d.homes),
         static_cast<long long>(d.jobs),
@@ -155,9 +158,10 @@ void publish_district_info(const astivale::sim::Sim& sim) {
             sim.placement().occupied_count(d.district)),
         static_cast<long long>(
             sim.placement().reserved_count(d.district)),
-        static_cast<long long>(sim.roads().road_count(d.district)),
-        static_cast<long long>(
-            sim.roads().component_count(d.district)));
+        static_cast<long long>(road.cells),
+        static_cast<long long>(road.components),
+        static_cast<long long>(road.access_milli),
+        static_cast<long long>(road.edge_bonus_milli));
     if (d.district >= 0 &&
         static_cast<size_t>(d.district) >= lines.size())
       lines.resize(static_cast<size_t>(d.district) + 1);

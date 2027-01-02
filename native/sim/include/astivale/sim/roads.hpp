@@ -359,6 +359,33 @@ inline int64_t edge_connection_bonus_milli(
   return coverage * connected * 40 / 1000000;
 }
 
+// Player-facing road reading for one district (HUD/log):
+// the same numbers the rules use, in one place so the
+// shell never recomputes access/edge differently from
+// zoning demand and migration. Hostile district reads
+// as no roads (access floor, no edge bonus).
+struct RoadReading {
+  int64_t cells = 0;
+  int64_t components = 0;
+  int64_t access_milli = 700;
+  int64_t edge_bonus_milli = 0;
+};
+inline RoadReading road_reading(const RoadGrid& roads,
+                                int64_t district) {
+  RoadReading r;
+  if (district < 0 || district >= roads.district_count())
+    return r;
+  r.cells = roads.road_count(district);
+  r.components = roads.component_count(district);
+  const int64_t largest =
+      roads.largest_component_cells(district);
+  r.access_milli =
+      road_access_factor_milli(r.cells, largest);
+  r.edge_bonus_milli = edge_connection_bonus_milli(
+      roads.touches_edge(district), r.cells, largest);
+  return r;
+}
+
 // ADR 0023 slice 4: zoning claim anchor that respects
 // roads. Same seeded-scatter selection as
 // find_free_anchor (smallest splitmix64 hash), but an

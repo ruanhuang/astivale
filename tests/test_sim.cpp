@@ -3758,6 +3758,47 @@ int main() {
                 (long long)interior_pop, (long long)edge_pop);
   }
 
+  // ADR 0023 slice 4d: road_reading HUD numbers match
+  // the rules (same access/edge the sim applies).
+  {
+    sim::PlacementGrid bg(2);
+    sim::RoadGrid rg(2);
+    auto empty = sim::road_reading(rg, 1);
+    assert(empty.cells == 0 && empty.components == 0 &&
+           empty.access_milli == 700 &&
+           empty.edge_bonus_milli == 0);
+    const auto pave1 = rg.add_segment(bg, 0, 0, 32, 63, 32);
+    assert(pave1);
+    const auto pave2 = rg.add_segment(bg, 0, 32, 0, 32, 63);
+    assert(pave2);
+    auto cross = sim::road_reading(rg, 0);
+    assert(cross.cells == 127 && cross.components == 1);
+    assert(cross.access_milli == 1145);
+    assert(cross.edge_bonus_milli == 39);
+    // Interior network: access without edge bonus.
+    sim::PlacementGrid bg2(1);
+    sim::RoadGrid rg2(1);
+    const auto pave3 = rg2.add_segment(bg2, 0, 10, 32, 53, 32);
+    assert(pave3);
+    const auto pave4 = rg2.add_segment(bg2, 0, 32, 10, 32, 53);
+    assert(pave4);
+    auto inner = sim::road_reading(rg2, 0);
+    assert(inner.cells == 87 && inner.components == 1);
+    assert(inner.access_milli == 1004);
+    assert(inner.edge_bonus_milli == 0);
+    // Hostile district reads as no roads.
+    for (int64_t d : {-1, 2, 999}) {
+      auto bad = sim::road_reading(rg, d);
+      assert(bad.cells == 0 && bad.access_milli == 700 &&
+             bad.edge_bonus_milli == 0);
+    }
+    std::printf("road reading ok cross access=%lld "
+                "edge=%lld inner access=%lld\n",
+                (long long)cross.access_milli,
+                (long long)cross.edge_bonus_milli,
+                (long long)inner.access_milli);
+  }
+
   // ADR 0022 slice 2: zoning development claims cells.
   // Cap 8 claims/district/month, one unit per claimed
   // cell, round-robin across kinds; the rest stays
