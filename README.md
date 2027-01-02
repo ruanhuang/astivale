@@ -57,7 +57,8 @@ gate line, headless balance probe, emulator founding +
 D2 build proof with immediate tool-save persistence,
 empty-district seed hint queued-aware, seeded D2 gains
 480 residents in six months host-verified, seed-bundle
-tool with queued-aware hint, growth-guidance HUD hint;
+tool with queued-aware hint (slice 6r: all seven
+services, 169000 at x5 costs), growth-guidance HUD hint;
 attract camera centred on the founding pair; slices
 6e-6l treasury/balance/shell-start/objectives probes
 CI-verified: money is non-binding from the founding

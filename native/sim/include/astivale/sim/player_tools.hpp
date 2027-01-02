@@ -185,6 +185,10 @@ inline std::vector<Command> seed_bundle_commands(
       {bundle.food, CommandType::kAddFoodCapacity},
       {bundle.health, CommandType::kAddHealthCapacity},
       {bundle.education, CommandType::kAddEducationCapacity},
+      {bundle.leisure, CommandType::kAddLeisureCapacity},
+      {bundle.safety, CommandType::kAddSafetyCapacity},
+      {bundle.transport, CommandType::kAddTransportCapacity},
+      {bundle.green, CommandType::kAddGreenCapacity},
       {bundle.power, CommandType::kAddPowerCapacity},
       {bundle.water, CommandType::kAddWaterCapacity},
   };
@@ -357,6 +361,15 @@ class PlayerCommandQueue {
           bundle.education =
               piece(d.services.education_capacity,
                     queued_kind[4], 500);
+          bundle.leisure = piece(
+              d.services.leisure_capacity, queued_kind[5], 500);
+          bundle.safety = piece(
+              d.services.safety_capacity, queued_kind[6], 500);
+          bundle.transport = piece(
+              d.services.transport_capacity, queued_kind[7],
+              500);
+          bundle.green = piece(d.services.green_capacity,
+                               queued_kind[8], 500);
           bundle.power =
               piece(d.power_capacity, queued_kind[9], 500);
           bundle.water =

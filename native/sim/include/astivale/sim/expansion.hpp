@@ -147,7 +147,12 @@ inline std::string district_seed_hint(int64_t residents,
 // hint still asks for, at the amounts slice 5c proved
 // fill a district (500 homes / 300 jobs / 500 each of
 // food, health, education, power, water -> 480
-// residents in six months). A piece already built or
+// residents in six months). Slice 6r adds 500 each of
+// leisure/safety/transport/green: slice 6p proved a
+// seeded district without them caps utility at 448
+// (< 600 objective floor) however much of the built
+// services it adds, so the one-tap seed must build
+// all seven services. A piece already built or
 // queued is skipped (never double-ordered); an
 // inhabited district gets an all-zero bundle. Amounts
 // are [GT] until playtest. The shell maps each nonzero
@@ -159,12 +164,17 @@ struct SeedBundle {
   int64_t food = 0;
   int64_t health = 0;
   int64_t education = 0;
+  int64_t leisure = 0;
+  int64_t safety = 0;
+  int64_t transport = 0;
+  int64_t green = 0;
   int64_t power = 0;
   int64_t water = 0;
   bool empty() const {
     return homes == 0 && jobs == 0 && food == 0 &&
-           health == 0 && education == 0 && power == 0 &&
-           water == 0;
+           health == 0 && education == 0 && leisure == 0 &&
+           safety == 0 && transport == 0 && green == 0 &&
+           power == 0 && water == 0;
   }
 };
 
@@ -177,8 +187,9 @@ inline SeedBundle district_seed_bundle(
   if (homes <= 0 && queued_homes <= 0) b.homes = 500;
   if (jobs <= 0 && queued_jobs <= 0) b.jobs = 300;
   if (service_capacity <= 0 && queued_services <= 0) {
-    b.food = b.health = b.education = b.power = b.water =
-        500;
+    b.food = b.health = b.education = b.leisure =
+        b.safety = b.transport = b.green = b.power =
+            b.water = 500;
   }
   return b;
 }

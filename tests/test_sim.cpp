@@ -2690,7 +2690,9 @@ int main() {
         const auto full = sim::district_seed_bundle(0, 0, 0, 0);
         assert(full.homes == 500 && full.jobs == 300 &&
                full.food == 500 && full.health == 500 &&
-               full.education == 500 && full.power == 500 &&
+               full.education == 500 && full.leisure == 500 &&
+               full.safety == 500 && full.transport == 500 &&
+               full.green == 500 && full.power == 500 &&
                full.water == 500 && !full.empty());
         const auto partial =
             sim::district_seed_bundle(0, 10, 0, 0, 0, 5, 0);
@@ -2729,7 +2731,8 @@ int main() {
         assert(sim::seed_bundle_commands(bundle, -1, 99)
                    .empty());
         // Empty D2 with food already built: seed orders
-        // the other six pieces (power/water included).
+        // the other ten pieces (slice 6r: all seven
+        // services plus homes/jobs/power/water).
         sim::CohortTable cohorts;
         cohorts.append_row(0);
         cohorts.residents[0] = 1000;
@@ -2753,14 +2756,14 @@ int main() {
         assert(!q.push_tool(sim::PlayerTool::kSeedDistrict,
                             2, 0));
         assert(q.size() == 1);
-        assert(q.drain_into(city, 1) == 6);
+        assert(q.drain_into(city, 1) == 10);
         const auto outcome = q.take_seed_outcome();
         assert(outcome && outcome->district == 2 &&
-               outcome->pieces == 6);
+               outcome->pieces == 10);
         assert(!q.take_seed_outcome());
         city.tick();
         assert(city.queued_units() ==
-               500 + 300 + 500 * 4);
+               500 + 300 + 500 * 8);
         // Inhabited district: zero pieces, no commands.
         assert(q.push_tool(sim::PlayerTool::kSeedDistrict,
                            0, 0));
@@ -2996,13 +2999,18 @@ int main() {
           assert(revenue - 4 * b.upkeep > b.net / 2);
           assert(revenue - 8 * b.upkeep < 0);
           // Construction knob: exact seed-bundle cost
-          // from unit costs (kinds 0,1,2,3,4,9,10).
+          // from unit costs (kinds 0,1,2..10; slice 6r
+          // added leisure/safety/transport/green).
           const int64_t bundle_cost =
               500 * sim::construction_unit_cost(0) +
               300 * sim::construction_unit_cost(1) +
               500 * (sim::construction_unit_cost(2) +
                      sim::construction_unit_cost(3) +
                      sim::construction_unit_cost(4) +
+                     sim::construction_unit_cost(5) +
+                     sim::construction_unit_cost(6) +
+                     sim::construction_unit_cost(7) +
+                     sim::construction_unit_cost(8) +
                      sim::construction_unit_cost(9) +
                      sim::construction_unit_cost(10));
           std::printf(
@@ -3015,13 +3023,14 @@ int main() {
               static_cast<long long>(10 * bundle_cost /
                                      b.net));
           // At x1 costs a whole district seed cost
-          // under one month of surplus (22300 < 40084);
-          // the x5 tune (applied 2027-01-02) puts the
-          // bundle at 111500, between two and three
-          // months of surplus -- money now binds on
+          // under one month of surplus; the x5 tune
+          // (2027-01-02) plus slice 6r's four services
+          // puts the bundle at 169000, between four and
+          // five months of surplus -- money binds on
           // expansion builds, upkeep unchanged.
-          assert(bundle_cost > 2 * b.net);
-          assert(bundle_cost < 3 * b.net);
+          assert(bundle_cost == 169000);
+          assert(bundle_cost > 4 * b.net);
+          assert(bundle_cost < 5 * b.net);
           // Objective-grant review vs x5 (same slice):
           // grant 1 (25000 at pop 1000) covers under a
           // quarter of one seed bundle, so it cannot
@@ -3232,7 +3241,7 @@ int main() {
         assert(idle.treasury() > 1000000);
         // Active leg from the same start: at the gate,
         // founding D2 (50000) plus the full seed bundle
-        // (111500 at x5) must be affordable from the
+        // (169000 after slice 6r) must be affordable from the
         // month-4 treasury with buffer to spare, and
         // every bundle piece must queue (no partial
         // build silently short-changing the seed).
@@ -3240,7 +3249,7 @@ int main() {
         for (int i = 0; i < 4 * 3600; ++i) active.tick();
         assert(active.population() >= 1000);
         const int64_t gate_treasury = active.treasury();
-        assert(gate_treasury >= 50000 + 111500);
+        assert(gate_treasury >= 50000 + 169000);
         const int64_t t0 =
             static_cast<int64_t>(active.tick_count()) + 1;
         active.enqueue({t0, sim::CommandType::kFoundDistrict,
@@ -3264,6 +3273,18 @@ int main() {
             {t1, sim::CommandType::kAddEducationCapacity,
              500, 2});
         active.enqueue({t1,
+                        sim::CommandType::kAddLeisureCapacity,
+                        500, 2});
+        active.enqueue({t1,
+                        sim::CommandType::kAddSafetyCapacity,
+                        500, 2});
+        active.enqueue(
+            {t1, sim::CommandType::kAddTransportCapacity,
+             500, 2});
+        active.enqueue({t1,
+                        sim::CommandType::kAddGreenCapacity,
+                        500, 2});
+        active.enqueue({t1,
                         sim::CommandType::kAddPowerCapacity,
                         500, 2});
         active.enqueue({t1,
@@ -3277,8 +3298,86 @@ int main() {
             static_cast<long long>(active.treasury()),
             static_cast<long long>(active.queued_units()));
         assert(active.treasury() ==
-               gate_treasury - 50000 - 111500);
-        assert(active.treasury() > 200000);
+               gate_treasury - 50000 - 169000);
+        assert(active.treasury() > 150000);
+        // Slice 6s probe: twelve months after the full
+        // (6r) seed, D2's four formerly-missing services
+        // must be delivered (needs > 0) and utility
+        // must clear the old 448 cap from slice 6p.
+        for (int i = 0; i < 12 * 3600; ++i) active.tick();
+        {
+          const auto sums = sim::district_summaries(
+              active.cohorts(), active.districts(),
+              sim::deficit_austerity_milli(
+                  active.treasury()),
+              &active.construction_queue());
+          for (const auto& d : sums)
+            std::printf(
+                "seed-full d%lld res=%lld util=%lld "
+                "needs le=%lld sa=%lld tr=%lld en=%lld\n",
+                (long long)d.district,
+                (long long)d.residents,
+                (long long)d.utility_milli,
+                (long long)d.needs.leisure,
+                (long long)d.needs.safety,
+                (long long)d.needs.transport,
+                (long long)d.needs.environment);
+          assert(sums.size() == 3);
+          assert(sums[2].residents > 0);
+          assert(sums[2].needs.leisure > 0 &&
+                 sums[2].needs.safety > 0 &&
+                 sums[2].needs.transport > 0 &&
+                 sums[2].needs.environment > 0);
+          // Exact host value 523: above the 6p cap
+          // but still below the 600 objective floor,
+          // so full seeding is necessary, not
+          // sufficient -- service density/staffing
+          // must still grow with population.
+          assert(sums[2].utility_milli == 523);
+        }
+        // Slice 6t probe: one more seed-sized service
+        // round in D2 (all seven +500, no homes/jobs),
+        // twelve more months: does utility reach the
+        // 600 floor, and at what treasury cost?
+        {
+          const int64_t before = active.treasury();
+          const int64_t t = static_cast<int64_t>(
+                                active.tick_count()) +
+                            1;
+          for (auto type :
+               {sim::CommandType::kAddFoodCapacity,
+                sim::CommandType::kAddHealthCapacity,
+                sim::CommandType::kAddEducationCapacity,
+                sim::CommandType::kAddLeisureCapacity,
+                sim::CommandType::kAddSafetyCapacity,
+                sim::CommandType::kAddTransportCapacity,
+                sim::CommandType::kAddGreenCapacity})
+            active.enqueue({t, type, 500, 2});
+          active.tick();
+          std::printf(
+              "seed-full round cost=%lld treasury=%lld\n",
+              (long long)(before - active.treasury()),
+              (long long)active.treasury());
+          for (int i = 0; i < 12 * 3600 - 1; ++i)
+            active.tick();
+          const auto sums = sim::district_summaries(
+              active.cohorts(), active.districts(),
+              sim::deficit_austerity_milli(
+                  active.treasury()),
+              &active.construction_queue());
+          for (const auto& d : sums)
+            std::printf(
+                "seed-full2 d%lld res=%lld util=%lld\n",
+                (long long)d.district,
+                (long long)d.residents,
+                (long long)d.utility_milli);
+          assert(sums[2].residents == 936);
+          // Exact: the extra round lifts D2 past the
+          // 600 floor (669) while the founding pair
+          // dilutes to ~500 -- utility is a per-
+          // district treadmill, not a one-time fix.
+          assert(sums[2].utility_milli == 669);
+        }
         // Early-build probe (slice 6i): HUD says
         // hint=grow-build-homes+jobs from month 1, but
         // idle already gates at month 4 via zoning.

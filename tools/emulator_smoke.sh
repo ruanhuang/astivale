@@ -248,8 +248,8 @@ grep -q "hint=build-jobs+services building-homes" "$OUT/logcat-d2build.txt" \
   || { echo "FAIL empty-district seed hint missing"; FAIL=1; }
 grep -q "astivale tool accepted tool=24 district=2 amount=0" "$OUT/logcat-seed.txt" \
   || { echo "FAIL seed tool not accepted"; FAIL=1; }
-grep -q "astivale district seeded d=2 pieces=6" "$OUT/logcat-seed.txt" \
-  || { echo "FAIL district 2 not seeded with six pieces"; FAIL=1; }
+grep -q "astivale district seeded d=2 pieces=10" "$OUT/logcat-seed.txt" \
+  || { echo "FAIL district 2 not seeded with ten pieces"; FAIL=1; }
 grep -q "hint=building-jobs+services" "$OUT/logcat-seed.txt" \
   || { echo "FAIL seed hint did not switch to building"; FAIL=1; }
 [ -s "$OUT/screenshot-seed.png" ] \

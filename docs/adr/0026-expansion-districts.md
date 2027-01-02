@@ -394,3 +394,36 @@ no intermediate APK to Nam.
   tests; shell wiring CI/emulator-verified next push.
   Seed-bundle composition (add the four?) stays a
   balance decision for a later probe.
+- Slice 6r (seed bundle builds all seven services,
+  2027-01-02): decision from 6p/6q -- the bundle now
+  adds 500 each of leisure/safety/transport/green, so
+  a one-tap seed no longer strands a district below
+  the 600 utility floor by construction. Bundle cost
+  111500 -> 169000 (four services 57500 at x5 costs),
+  4-5 months of month-12 surplus; shell-start active
+  leg still affords D2 founding + full bundle at the
+  month-4 gate (395540 -> 176540 after both, exact
+  host test). Seed expansion is per-piece queued-aware
+  for the new services; emulator smoke expects
+  pieces=10 after the scripted 10-home build. The 6q
+  named hint stays for districts seeded before 6r or
+  diluted later. Amounts [GT] until playtest.
+- Slice 6s (full-seed utility probe, 2027-01-02, host
+  test): twelve months after founding D2 at the
+  month-4 gate and queueing the full 6r bundle, D2
+  holds 728 residents, all four formerly-missing
+  needs delivered (leisure 648, safety 659,
+  transport 640, environment 547), utility 523 --
+  above the 6p 448 cap but below the 600 objective
+  floor (founding pair 556/570 at the same month).
+  Full seeding is necessary, not sufficient: service
+  density/staffing must still grow with population.
+  No threshold tune [GT].
+- Slice 6t (service-round probe, 2027-01-02, host
+  test): one more +500 all-seven-services round in
+  D2 (cost 115000, treasury 963360 after) and twelve
+  months: D2 728 -> 936 residents, utility 523 ->
+  669, past the 600 floor; founding pair dilutes to
+  495/506 in the same year. Utility is a per-district
+  treadmill: the 6q named hint plus repeat service
+  rounds are the intended loop. No tune [GT].
