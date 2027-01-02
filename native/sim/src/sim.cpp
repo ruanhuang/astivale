@@ -1099,7 +1099,7 @@ void Sim::tick() {
         treasury_, total_income_raw(), districts_,
         BudgetPolicy{income_tax_per_mille_,
                      property_tax_milli_per_home_},
-        &land_values, transit_riders);
+        &land_values, transit_riders, population());
     if (month.applied) {
       treasury_ = month.balance_after;
       last_budget_ = month;

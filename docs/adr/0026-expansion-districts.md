@@ -635,3 +635,19 @@ no intermediate APK to Nam.
   treasury objective legs never bind. Late-game sink
   or tax rebalance queued as [GT] design, not tuned
   blind.
+- Slice 7w (sink sizing audit, 2027-01-02, local):
+  megacity budget decomposition exact -- revenue
+  70.9M/month (tax 70.4M, property 0.56M) vs upkeep
+  19.1M (3.72x), pre-sink net +51.9M/month
+  (~48/resident). Upkeep multiplier sink rejected
+  (sinks founding town); per-resident admin above a
+  population threshold chosen.
+- Slice 7x (admin overhead sink, 2027-01-02, local):
+  36/resident/month [GT] above 50000 residents wired
+  into monthly budget (BudgetMonth.admin_overhead,
+  no new saved state). Rate picked by trajectory:
+  48 drove treasury down after cycle 15, 24 left
+  +75M/cycle, 36 leaves net +14.7M/month at 1.08M
+  pop and treasury 148M -> 190M cycles 18-24 under
+  full build+maintenance. Founding/headless paths
+  below threshold unchanged.

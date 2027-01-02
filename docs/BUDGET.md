@@ -57,6 +57,17 @@ Monthly step, after wage income assignment:
   the treasury at month entry. No new saved state (derived
   from treasury). A deficit twin city grows slower than a
   solvent one (host test).
+- Admin overhead scale sink (slice 7x, 2027-01-02): 36 per
+  resident/month [GT] above 50000 residents, zero at/below
+  (founding town untouched; upkeep raises sink it). Sized
+  from the megacity audit: at 1081053 residents revenue
+  70.9M/month (income tax 70.4M, property levy 0.56M) vs
+  upkeep 19.1M, pre-sink net +51.9M/month; 48/resident
+  drove treasury down under full construction, 24 left
+  +75M/cycle surplus, 36 leaves net +14.7M/month and
+  treasury 148M -> 190M over paced cycles 18-24.
+  `BudgetMonth.admin_overhead` reported separately; no new
+  saved state (derived from population).
 - Not yet: business/consumption taxes, loan principal/
   credit limits, construction queue/time.
 

@@ -1090,6 +1090,30 @@ int main() {
     assert(sat.applied && sat.upkeep == sim::kMaxBalance &&
            sat.balance_after <= sim::kMaxBalance &&
            sat.balance_after >= -sim::kMaxBalance);
+    // Slice 7x admin overhead: zero at/below 50000
+    // residents (founding town untouched), 48 per
+    // resident above; hostile population saturates.
+    assert(sim::admin_overhead_for(0) == 0);
+    assert(sim::admin_overhead_for(-100) == 0);
+    assert(sim::admin_overhead_for(50000) == 0);
+    assert(sim::admin_overhead_for(50001) ==
+           sim::kAdminPerResident);
+    assert(sim::admin_overhead_for(150000) ==
+           100000 * sim::kAdminPerResident);
+    assert(sim::admin_overhead_for(INT64_MAX) ==
+           sim::kMaxBalance);
+    auto admin = sim::monthly_budget(10000, income_raw, d,
+                                     {}, nullptr, 0, 150000);
+    assert(admin.admin_overhead ==
+               100000 * sim::kAdminPerResident &&
+           admin.net ==
+               38500 - 100000 * sim::kAdminPerResident &&
+           admin.balance_after ==
+               48500 - 100000 * sim::kAdminPerResident &&
+           admin.deficit);
+    auto small = sim::monthly_budget(10000, income_raw, d,
+                                     {}, nullptr, 0, 50000);
+    assert(small.admin_overhead == 0 && small.net == 38500);
     // Broken table fails closed.
     sim::DistrictTable broken;
     broken.district.push_back(0);
@@ -4699,10 +4723,18 @@ int main() {
                 // bind late. A late-game sink (or tax
                 // rebalance) is a [GT] design unit, not
                 // tuned blind here.
+                // Re-baselined slice 7x (admin overhead
+                // 36/resident above 50000): treasury
+                // 148M -> 190M, growing only ~+6M/cycle
+                // at cycle 24 under full build +
+                // maintenance -- the sink binds late
+                // without deficit (48/resident drove
+                // treasury down after cycle 15; 24 left
+                // +75M/cycle surplus).
                 static const int64_t kObj6Treasury[7] = {
-                    362972109, 442272297, 538953092,
-                    657306818, 800937337, 975934421,
-                    1189570325};
+                    148293021, 156520209, 164268872,
+                    171967346, 178560877, 184519745,
+                    190344785};
                 assert(paced.treasury() ==
                        kObj6Treasury[cycle - 18]);
                 if (cycle == 21)
@@ -4761,6 +4793,53 @@ int main() {
                            (3 * sim::
                                 kPlacementCellsPerDistrict) ==
                        3825);
+              }
+              // Slice 7w probe: treasury sink sizing.
+              // 7v showed surplus ~+214M/cycle at cycle
+              // 24; decompose the last budget month at
+              // megacity scale to size candidate sinks
+              // [GT]: (a) upkeep multiplier that zeroes
+              // net, (b) per-resident admin cost that
+              // zeroes net, (c) revenue mix. A sink that
+              // only bites at scale (admin tier above a
+              // population threshold) must leave the
+              // founding town untouched -- checked by
+              // construction: threshold >> founding pop.
+              {
+                const auto& b = paced.last_budget();
+                const int64_t pop = paced.population();
+                const int64_t revenue = b.tax_revenue +
+                    b.property_tax + b.fare_revenue;
+                std::printf(
+                    "seed-obj7-sink pop=%lld tax=%lld "
+                    "prop=%lld fares=%lld upkeep=%lld admin=%lld "
+                    "net=%lld net_per_res_x100=%lld "
+                    "upkeep_mult_x100=%lld\n",
+                    (long long)pop,
+                    (long long)b.tax_revenue,
+                    (long long)b.property_tax,
+                    (long long)b.fare_revenue,
+                    (long long)b.upkeep,
+                    (long long)b.admin_overhead,
+                    (long long)b.net,
+                    (long long)(pop > 0 ? b.net * 100 / pop
+                                         : 0),
+                    (long long)(b.upkeep > 0
+                                    ? revenue * 100 /
+                                          b.upkeep
+                                    : 0));
+                // Exact (slices 7w+7x): revenue 70.9M
+                // (tax 70.4M dominates, property levy
+                // only 0.56M) vs upkeep 19.1M (3.72x);
+                // pre-sink net +51.9M/month. Admin
+                // overhead 37.1M leaves net +14.7M/month
+                // at megacity scale.
+                assert(b.applied && pop == 1081053);
+                assert(b.tax_revenue == 70354650 &&
+                       b.property_tax == 561741 &&
+                       b.upkeep == 19050329 &&
+                       b.admin_overhead == 37117908 &&
+                       b.net == 14748154);
               }
               // Slice 7s probe: food dilution twin.
               // 7p utility eased 931 -> 914 as food

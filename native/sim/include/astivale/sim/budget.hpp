@@ -27,6 +27,7 @@ struct BudgetMonth {
   int64_t upkeep = 0;
   int64_t debt_interest = 0;  // on negative balance, slice 5
   int64_t fare_revenue = 0;   // transit fares, ADR 0016 s4
+  int64_t admin_overhead = 0;  // scale sink, slice 7x
   int64_t net = 0;
   int64_t balance_after = 0;
   bool deficit = false;
@@ -39,11 +40,34 @@ inline constexpr int64_t kMaxBalance = int64_t{4'000'000'000'000LL};
 // upkeep 2 per capacity unit, so well-used transit roughly
 // pays its running cost; empty capacity still costs.
 inline constexpr int64_t kTransitFarePerRider = 3;
+// Admin overhead (slice 7x, scale sink [GT]): running a
+// large city costs per resident above a threshold --
+// 36/resident/month above 50000 residents, zero at or
+// below, so the founding town and small cities pay
+// nothing (upkeep raises were rejected for sinking
+// them, ADR 0007). Sized from the 7w megacity audit:
+// at 1081053 residents monthly net was +51.9M
+// (~48/resident) on revenue 70.9M vs upkeep 19.1M, so
+// 48/resident drove treasury down after cycle 15
+// under full construction and 24 left +75M/cycle
+// surplus; 36 leaves net +14.7M/month and treasury
+// growing ~+6M/cycle at cycle 24 -- binding late,
+// never deficit on the paced path.
+inline constexpr int64_t kAdminThresholdResidents = 50'000;
+inline constexpr int64_t kAdminPerResident = 36;
+inline int64_t admin_overhead_for(int64_t population) {
+  if (population <= kAdminThresholdResidents) return 0;
+  __int128 v = static_cast<__int128>(
+                   population - kAdminThresholdResidents) *
+               kAdminPerResident;
+  return v > kMaxBalance ? kMaxBalance
+                         : static_cast<int64_t>(v);
+}
 inline BudgetMonth monthly_budget(
     int64_t balance, int64_t total_income_raw,
     const DistrictTable& districts, BudgetPolicy policy = {},
     const std::vector<int64_t>* land_values_milli = nullptr,
-    int64_t transit_riders = 0) {
+    int64_t transit_riders = 0, int64_t population = 0) {
   BudgetMonth out;
   if (!districts.invariants_hold()) return out;
   const int64_t tax_pm = policy.income_tax_per_mille < 0
@@ -127,11 +151,13 @@ inline BudgetMonth monthly_budget(
                 kTransitFarePerRider
           : 0;
   out.fare_revenue = clamp_money(fares);
+  const __int128 admin = admin_overhead_for(population);
+  out.admin_overhead = clamp_money(admin);
   out.net = clamp_money(tax + property_tax + fares - upkeep -
-                        interest);
+                        interest - admin);
   out.balance_after = clamp_money(
       static_cast<__int128>(clamp_money(balance)) + tax +
-      property_tax + fares - upkeep - interest);
+      property_tax + fares - upkeep - interest - admin);
   out.deficit = out.balance_after < 0;
   out.applied = true;
   return out;
