@@ -3,6 +3,7 @@
 // Presentation-only data (floats allowed here, never in sim). Same
 // seed + count always yields the same instances on any device, so
 // device soak runs are comparable.
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -132,7 +133,11 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
     if (ccx > -288.0f && ccx < 288.0f && ccz > -288.0f &&
         ccz < 288.0f) {
       in.scale[1] = 0.2f;  // footprint kept: centre stable
-      in.seed = 7u;  // ground tint
+      // Distinct warm plot tint (seed 8) vs dark backdrop
+      // ground (seed 7): the playable district must read as
+      // one town site against the backdrop, not blend into
+      // thinned-backdrop ground tiles (ADR 0025).
+      in.seed = 8u;
     } else {
       // Backdrop taper (2027-01-02): downtown-boosted towers
       // sat immediately outside the clearing (ring 400-800 m
@@ -273,6 +278,87 @@ inline std::vector<Instance> make_road_scene(
         in.seed = kRoadSeed;
         out.push_back(in);
       }
+  }
+  return out;
+}
+
+
+// ADR 0025 option B slice 1: aggregate projection core.
+// The founding district is aggregate state (homes/jobs)
+// with a near-empty placement grid; the tapered/thinned
+// backdrop screenshot (CI 53233910049) reads as an empty
+// dark plot, so derive deterministic low houses from the
+// aggregate counts on cells that are neither occupied,
+// reserved nor road. Road-adjacent cells first (frontage
+// reads as streets), then hash order. Count is
+// (homes+jobs)/4 capped 320, minus real occupied+reserved
+// cells, so projection shrinks as real placement grows.
+// Muted sentinel seed 0xfffffffc: projected, not owned.
+// Presentation only; no sim/save change, fail closed on
+// hostile district/counts.
+inline constexpr uint32_t kProjectionSeed = 0xfffffffc;
+inline std::vector<Instance> make_aggregate_projection(
+    const sim::PlacementGrid& grid, const sim::RoadGrid& roads,
+    int64_t district, int64_t homes, int64_t jobs,
+    uint32_t max_instances) {
+  std::vector<Instance> out;
+  if (max_instances == 0 || district < 0 ||
+      district >= grid.district_count() ||
+      district >= roads.district_count() || homes < 0 ||
+      jobs < 0)
+    return out;
+  int64_t want = (homes + jobs) / 4;
+  if (want > 320) want = 320;
+  want -= grid.occupied_count(district) +
+          grid.reserved_count(district);
+  if (want <= 0) return out;
+  if (want > static_cast<int64_t>(max_instances))
+    want = static_cast<int64_t>(max_instances);
+  struct Cand { uint32_t score; int64_t x, z; };
+  std::vector<Cand> cands;
+  for (int64_t z = 0; z < sim::kPlacementCellsPerSide; ++z)
+    for (int64_t x = 0; x < sim::kPlacementCellsPerSide; ++x) {
+      if (grid.occupied(district, x, z) ||
+          grid.reserved(district, x, z) ||
+          roads.is_road(district, x, z))
+        continue;
+      const bool frontage =
+          roads.is_road(district, x - 1, z) ||
+          roads.is_road(district, x + 1, z) ||
+          roads.is_road(district, x, z - 1) ||
+          roads.is_road(district, x, z + 1);
+      const uint32_t h = hash32(static_cast<uint32_t>(
+          district * 4096 + z * 64 + x) * 2654435761u ^
+          0x51ab3u);
+      cands.push_back({(frontage ? 0u : 0x80000000u) |
+                           (h >> 1),
+                       x, z});
+    }
+  std::sort(cands.begin(), cands.end(),
+            [](const Cand& a, const Cand& b) {
+              return a.score < b.score;
+            });
+  if (static_cast<int64_t>(cands.size()) > want)
+    cands.resize(static_cast<size_t>(want));
+  std::sort(cands.begin(), cands.end(),
+            [](const Cand& a, const Cand& b) {
+              return a.z != b.z ? a.z < b.z : a.x < b.x;
+            });
+  const sim::GridCell cell = sim::spiral_cell(district);
+  const float ox = static_cast<float>(cell.x) * 512.0f - 256.0f;
+  const float oz = static_cast<float>(cell.y) * 512.0f - 256.0f;
+  for (const Cand& c : cands) {
+    const uint32_t h = hash32(static_cast<uint32_t>(
+        district * 4096 + c.z * 64 + c.x) * 2654435761u);
+    Instance in{};
+    in.pos[0] = ox + static_cast<float>(c.x) * 8.0f + 1.0f;
+    in.pos[1] = 0.0f;
+    in.pos[2] = oz + static_cast<float>(c.z) * 8.0f + 1.0f;
+    in.scale[0] = 6.0f;
+    in.scale[2] = 6.0f;
+    in.scale[1] = 3.2f * static_cast<float>(2 + h % 4);
+    in.seed = kProjectionSeed;
+    out.push_back(in);
   }
   return out;
 }

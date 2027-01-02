@@ -14,8 +14,8 @@ int main() {
   if (scene_checksum(make_city_scene(20000, 43)) == scene_checksum(a))
     return 3;
   for (const Instance& in : a) {
-    if (in.seed == 7u) {
-      // Playable-clearing ground tile (founding district).
+    if (in.seed == 7u || in.seed == 8u) {
+      // Ground tile: backdrop (7) or founding plot (8).
       if (in.scale[1] != 0.2f) return 4;
       continue;
     }
@@ -56,7 +56,7 @@ int main() {
     if (std::fabs(in.pos[0]) > 2000.0f ||
         std::fabs(in.pos[2]) > 2000.0f)
       return 43;
-    if (in.seed == 7u && in.scale[1] != 0.2f) return 44;
+    if ((in.seed == 7u || in.seed == 8u) && in.scale[1] != 0.2f) return 44;
     // Ground seed only as a flat tile (clearing or thinned
     // backdrop); never a standing building.
   }
@@ -105,6 +105,11 @@ int main() {
       const bool inside = ccx > -288.0f && ccx < 288.0f &&
                           ccz > -288.0f && ccz < 288.0f;
       if (inside && in.scale[1] > 1.0f) return 17;
+      // Founding plot tint inside, backdrop ground outside:
+      // the district boundary must be visible (ADR 0025).
+      if (inside && in.seed != 8u) return 112;
+      if (!inside && in.scale[1] <= 1.0f && in.seed != 7u)
+        return 113;
       if (inside) ++cleared;
     }
     if (cleared < 100) return 18;
@@ -245,7 +250,7 @@ int main() {
       in.fling(std::nan(""), 0.0f);
       if (in.moving()) return 46;
       in.fling(1.0f, 0.0f);
-      if (in.step(ic, std::nan("")) || in.moving()) return 47;
+      if (in.step(ic, std::nan("")) || in.moving()) return 111;
       in.fling(100.0f, 0.0f);
       if (in.vx > 3.0f) return 48;
     }
@@ -474,6 +479,43 @@ int main() {
             .size() != 1)
       return 109;
     std::printf("road preview ok amber/red/hostile\n");
+  }
+// ADR 0025 option B slice 1: aggregate projection.
+  {
+    astivale::sim::PlacementGrid bg(1);
+    astivale::sim::RoadGrid rg(1);
+    if (!rg.add_segment(bg, 0, 2, 32, 61, 32)) return 114;
+    if (!bg.place(0, 10, 10)) return 115;
+    // Founding scale: (800+240)/4 - 1 occupied = 259.
+    auto proj = make_aggregate_projection(bg, rg, 0, 800, 240, 1000);
+    if (proj.size() != 259) return 116;
+    auto again = make_aggregate_projection(bg, rg, 0, 800, 240, 1000);
+    if (scene_checksum(proj) != scene_checksum(again)) return 117;
+    for (const auto& in : proj) {
+      if (in.seed != kProjectionSeed) return 118;
+      if (in.scale[1] < 6.4f || in.scale[1] > 16.0f) return 119;
+      const int64_t cx = static_cast<int64_t>((in.pos[0] + 255.0f) / 8.0f);
+      const int64_t cz = static_cast<int64_t>((in.pos[2] + 255.0f) / 8.0f);
+      if (bg.occupied(0, cx, cz) || bg.reserved(0, cx, cz) ||
+          rg.is_road(0, cx, cz))
+        return 120;
+    }
+    // Shrinks as real placement grows; cap + budget + hostile.
+    for (int64_t x = 0; x < 59; ++x)
+      if (!bg.place(0, x, 0)) return 121;
+    if (make_aggregate_projection(bg, rg, 0, 800, 240, 1000).size() != 200)
+      return 122;
+    if (make_aggregate_projection(bg, rg, 0, 100000, 100000, 1000).size() != 260)
+      return 123;  // 320 cap - 60 occupied
+    if (make_aggregate_projection(bg, rg, 0, 800, 240, 10).size() != 10)
+      return 124;
+    if (!make_aggregate_projection(bg, rg, 1, 800, 240, 100).empty())
+      return 125;
+    if (!make_aggregate_projection(bg, rg, 0, -1, 240, 100).empty())
+      return 126;
+    if (!make_aggregate_projection(bg, rg, 0, 0, 0, 100).empty())
+      return 127;
+    std::printf("aggregate projection ok n=259 shrink/cap/hostile\n");
   }
   std::printf("scene ok checksum=%016llx bytes=%zu\n",
               static_cast<unsigned long long>(scene_checksum(a)),

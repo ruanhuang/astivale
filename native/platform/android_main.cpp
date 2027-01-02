@@ -502,8 +502,23 @@ extern "C" void android_main(struct android_app* app) {
     }
     // Roads share the placement instance budget; their
     // hash joins the change check so paving republishes.
+    // ADR 0025 B slice 2: aggregate homes/jobs join too, so
+    // monthly growth republishes the projection even when
+    // the placement/road grids are unchanged. DistrictTable
+    // rows are the same homes/jobs DistrictSummary reports,
+    // read directly to keep the per-frame check O(districts).
+    uint64_t agg = 1469598103934665603ull;
+    const auto& dtab = sim.districts();
+    for (size_t i = 0; i < dtab.size(); ++i) {
+      agg ^= static_cast<uint64_t>(dtab.district[i]) + 0x9e3779b9ull;
+      agg *= 1099511628211ull;
+      agg ^= static_cast<uint64_t>(dtab.homes[i]);
+      agg *= 1099511628211ull;
+      agg ^= static_cast<uint64_t>(dtab.jobs[i]);
+      agg *= 1099511628211ull;
+    }
     const uint64_t h = sim.placement().hash() ^
-                       (sim.roads().hash() * 1099511628211ull);
+                       (sim.roads().hash() * 1099511628211ull) ^ agg;
     if (h == placement_hash_seen &&
         preview.seq == preview_seq_seen)
       return;
@@ -519,6 +534,17 @@ extern "C" void android_main(struct android_app* app) {
       road_count = road_inst.size();
       inst.insert(inst.end(), road_inst.begin(),
                   road_inst.end());
+    }
+    // Projected aggregate houses fill the remaining budget
+    // after real placement + roads (real cells always win).
+    size_t projected_count = 0;
+    for (size_t i = 0; i < dtab.size() && inst.size() < 1024; ++i) {
+      auto proj = astivale::render::make_aggregate_projection(
+          sim.placement(), sim.roads(), dtab.district[i],
+          dtab.homes[i], dtab.jobs[i],
+          static_cast<uint32_t>(1024 - inst.size()));
+      projected_count += proj.size();
+      inst.insert(inst.end(), proj.begin(), proj.end());
     }
     size_t preview_count = 0;
     if (preview.active && preview.tool == 21) {
@@ -537,8 +563,9 @@ extern "C" void android_main(struct android_app* app) {
       inst.insert(inst.end(), ghost.begin(), ghost.end());
     }
     LOGI("astivale placement scene instances=%zu "
-         "preview=%zu roads=%zu occupied=%lld reserved=%lld",
-         inst.size(), preview_count, road_count,
+         "preview=%zu roads=%zu projected=%zu occupied=%lld "
+         "reserved=%lld",
+         inst.size(), preview_count, road_count, projected_count,
          static_cast<long long>(
              sim.placement().total_occupied()),
          static_cast<long long>(

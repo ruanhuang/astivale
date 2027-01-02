@@ -8,7 +8,7 @@ fixed-point, command log per tick) and platform-independent.
 
 Status: Phase 0 prototypes mostly written; Phase 1 foundations
 started (log ring, headless runner, command-log/snapshot/save
-codecs with corruption tests (snapshot v16: cohorts with age/income bands + per-district
+codecs with corruption tests (snapshot v19: cohorts with age/income bands + per-district
 homes/jobs/service capacity inside Sim, population and citywide
 totals derived, v1-v7 saves migrate; district commands,
 command log v2), save store on pinned SQLite 3.55.0
@@ -17,18 +17,18 @@ identical flow checksum, per-district utility (needs s_k,
 resident-weighted per-income-band weights ADR 0005 slice 2b)
 external migration + wage income in the monthly step,
 docs/MIGRATION.md; district geography (spiral cells,
-snapshot v16, ADR 0013 slices 1-3 distance-ordered
+snapshot v19, ADR 0013 slices 1-3 distance-ordered
 commuting + centrality land value), shell city
 persistence (city.db load-or-found + generation write +
 bounded generations, ADR 0014 slices 1-3), traffic
 congestion (commuter matrix, per-district congestion vs
 transport capacity, commute penalty in utility/migration,
 ADR 0015 slices 1-3), transit capacity state (mode split, crowding,
-command 26, snapshot v16, road congestion after split +
+command 26, snapshot v19, road congestion after split +
 crowding penalty in utility/migration + fare revenue,
 ADR 0016 slices 1-4), goods supply (per-district stock,
 production at workplace district, consumption at home,
-snapshot v16, shortage drags food need/utility, surplus trade
+snapshot v19, shortage drags food need/utility, surplus trade
 nearest-first, ADR 0017 slices 1-4), player tool -> command
 bridge with fail-closed validation + bounded staging queue
 + game clock + live sim loop with monthly saves (ADR 0018
@@ -43,8 +43,11 @@ verified commit 066aeac run 53191031768, objective line
 in screenshot; slice 3 completion tracker/toast + cam-intent
 defer + unit-box winding lock CI/emulator-verified commit
 9ed510a run 53192813180, district info len=101 in logcat;
-ADR 0021 cell-placement core + AVPL codec written locally,
-pending CI),
+ADR 0021 cell placement + ADR 0022 zoning auto-builder +
+ADR 0023 road cells + ADR 0024 new-city reset, all
+CI/emulator-verified 2027-01-02; founding-district
+presentation ADR 0025 in progress: playable clearing,
+backdrop taper/thinning, warm founding plot),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with
@@ -52,11 +55,11 @@ participation, immigrant distribution, aging and age-band
 demography (births into band 0, mortality concentrated in
 band 5, health/education coverage modulates birth/death
 rates per district, docs/DEMOGRAPHY.md; ADR 0005 slices 1-5,
-snapshot v16 with treasury + income/property-tax policy,
+snapshot v19 with treasury + income/property-tax policy,
 construction costs with founding treasury, ADR 0007;
 service condition + maintenance, ADR 0006;
 construction queue wired into Sim with milli-progress
-pacing, snapshot v16 AVCQ persistence and cancel command,
+pacing, snapshot v19 AVCQ persistence and cancel command,
 ADR 0008 slices 1-3; land-use zoning commands/ceilings/development,
 ADR 0009 slices 1-2, docs/ZONING.md); instanced-city
 scene with avenue gaps, skewed floor-quantised heights,

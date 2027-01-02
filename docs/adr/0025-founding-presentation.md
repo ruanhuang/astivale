@@ -1,8 +1,8 @@
 # ADR 0025: Founding-district presentation (design)
 
-Status: design written locally 2027-01-02; no code yet.
-Decide after the playable-clearing screenshot (scene.hpp
-clearing + attract 1500 m) lands in CI.
+Status: option B chosen 2027-01-02 after taper+thinning
+screenshot; slice 1 core + slice 2 shell wiring written
+locally, emulator screenshot decides density/height.
 
 Problem: the founding city is aggregate state (district 0
 homes=800, jobs=240) with an empty placement grid
@@ -66,3 +66,32 @@ taper: ~55% of low (<=120 m) backdrop buildings flatten to
 ground tiles deterministically, towers survive; host
 standing outside clearing 5407/11424 (47%). Next screenshot
 decides option B vs C.
+
+Taper+thinning evidence (CI 53233910049, commit 528dca0,
+all success incl. emulator): clearing now reads as a
+distinct empty dark plot with faint road cross and amber
+reserved ghosts; backdrop thinned but foreground still
+confetti carpet. Decision: option B (district reads
+empty, not as a town site). Slice 1 written locally:
+make_aggregate_projection core (road-frontage first,
+(homes+jobs)/4 cap 320 minus occupied+reserved, muted
+seed 0xfffffffc, 2-5 floors, hostile fail-closed) +
+warm founding-plot ground tint seed 8 vs dark backdrop
+ground seed 7 + tests (founding 259 houses, shrink,
+cap). Slice 2 next: wire into shell scene assembly per
+district from DistrictSummary homes/jobs, log projected
+count, emulator screenshot decides density/height.
+
+Slice 2 written locally 2027-01-02: publish_placement
+appends make_aggregate_projection per DistrictTable row
+(same homes/jobs DistrictSummary reports, read directly
+for the per-frame change check) after real placement +
+roads inside the shared 1024 budget; homes/jobs join the
+change hash so monthly growth republishes; log gains
+projected= and smoke asserts projected>=100. Founding
+expectation: d0 (800+240)/4-26 reserved = 234, d1
+(200+60)/4 = 65, total projected=299, instances
+26+111+299 = 436 before scripted tools. District 1 has
+no clearing, so its projected houses sit in the backdrop
+ring -- screenshot decides whether to keep, clear, or
+restrict projection to cleared districts.

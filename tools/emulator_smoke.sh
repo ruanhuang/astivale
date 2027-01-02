@@ -163,6 +163,10 @@ grep -q "roads=122" "$OUT/logcat.txt" \
   || { echo "FAIL scripted road segment never reached scene"; FAIL=1; }
 grep -qE "astivale placement scene instances=[1-9]" "$OUT/logcat.txt" \
   || { echo "FAIL placed cell never reached renderer scene"; FAIL=1; }
+# ADR 0025 B: aggregate projection must reach the scene
+# (founding homes/jobs project hundreds of muted houses).
+grep -qE "projected=[1-9][0-9][0-9]" "$OUT/logcat.txt" \
+  || { echo "FAIL aggregate projection never reached scene"; FAIL=1; }
 grep -q "astivale objective 1:" "$OUT/logcat.txt" \
   || { echo "FAIL objective line never logged"; FAIL=1; }
 grep -qE "astivale district info district=0 len=[1-9]" "$OUT/logcat.txt" \

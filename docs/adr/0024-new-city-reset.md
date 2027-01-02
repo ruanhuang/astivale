@@ -1,9 +1,9 @@
 # ADR 0024: New-city reset (design)
 
-Status: slice 1 in CI (clear_all + test, commit 07281a3);
-slice 2 written locally 2027-01-02 (live-loop reset +
-intent proof + two-tap palette button + smoke launch 5),
-unverified until its CI/emulator run; slice 3 not yet.
+Status: slices 1-3 CI-verified 2027-01-02 (commit
+8df2652, run 53232321605 all success incl. emulator:
+city=reset generation=1 saved=1, pop back to founding
+608, HUD objective reset). ADR closed.
 
 Problem: the shell loads-or-founds one city forever (ADR
 0014). A player who bankrupts or mis-zones a city has no
