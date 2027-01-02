@@ -129,3 +129,11 @@ no intermediate APK to Nam.
   with height/roof lightening skipping backdrop seeds so
   the treatment is not washed back out (screenshot in CI
   decides; final-only unchanged).
+
+- Slice 5b (queued-aware hint, 2027-01-02): pieces only in
+  the construction queue read "building-..." instead of
+  being re-asked as "build-...", so ordering homes in an
+  empty district immediately narrows the hint to
+  build-jobs+services building-homes. Shell passes the
+  per-district queued breakdown (kind 0/1/2..8); host
+  exact-string tests; smoke greps the narrowed hint.

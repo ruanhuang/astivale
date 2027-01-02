@@ -2625,6 +2625,18 @@ int main() {
       assert(sim::district_seed_hint(1, 0, 0, 0).empty());
       assert(sim::district_seed_hint(-5, -1, -2, -3) ==
              " hint=build-homes+jobs+services");
+      // Queued pieces read building-, never re-asked
+      // (slice 5b); mixed missing+building both named.
+      assert(sim::district_seed_hint(0, 0, 0, 0, 10, 0, 0) ==
+             " hint=build-jobs+services building-homes");
+      assert(sim::district_seed_hint(0, 0, 0, 0, 10, 5, 3) ==
+             " hint=building-homes+jobs+services");
+      assert(sim::district_seed_hint(0, 10, 0, 0, 0, 5, 0) ==
+             " hint=build-services building-jobs");
+      assert(sim::district_seed_hint(0, 10, 5, 3, 10, 5, 3) ==
+             " hint=seeded-waiting-residents");
+      assert(sim::district_seed_hint(0, 0, 0, 0, -1, -2, -3) ==
+             " hint=build-homes+jobs+services");
       // Expansion command (ADR 0026 slice 2): founding
       // pair 0+1, pop/treasury gates exact, stale id and
       // nonzero amount fail closed, snapshot keeps row 2.

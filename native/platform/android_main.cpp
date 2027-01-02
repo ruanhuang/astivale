@@ -182,10 +182,24 @@ void publish_district_info(const astivale::sim::Sim& sim) {
         d.services.education_capacity +
         d.services.leisure_capacity + d.services.safety_capacity +
         d.services.transport_capacity + d.services.green_capacity;
+    // Queued breakdown for the seed hint (ADR 0026 slice
+    // 5b): kind 0 homes, 1 jobs, 2..8 services.
+    int64_t queued_homes = 0, queued_jobs = 0,
+            queued_services = 0;
+    for (const auto& row : sim.construction_queue().rows) {
+      if (row.district != d.district) continue;
+      const int64_t left = row.units_total - row.units_done;
+      if (left <= 0) continue;
+      if (row.kind == 0) queued_homes += left;
+      else if (row.kind == 1) queued_jobs += left;
+      else if (row.kind >= 2 && row.kind <= 8)
+        queued_services += left;
+    }
     const std::string line =
         std::string(buf) +
-        astivale::sim::district_seed_hint(d.residents, d.homes,
-                                          d.jobs, service_capacity);
+        astivale::sim::district_seed_hint(
+            d.residents, d.homes, d.jobs, service_capacity,
+            queued_homes, queued_jobs, queued_services);
     if (d.district >= 0 &&
         static_cast<size_t>(d.district) >= lines.size())
       lines.resize(static_cast<size_t>(d.district) + 1);

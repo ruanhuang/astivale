@@ -228,7 +228,7 @@ grep -qE "astivale district queued d=2 queued=[1-9]" "$OUT/logcat-d2build.txt" \
   || { echo "FAIL d2 build screenshot empty"; FAIL=1; }
 grep -q "astivale hud district d=2 info=D2 " "$OUT/logcat-d2build.txt" \
   || { echo "FAIL HUD selected-district info not D2"; FAIL=1; }
-grep -q "hint=build-homes+jobs+services" "$OUT/logcat-d2build.txt" \
+grep -q "hint=build-jobs+services building-homes" "$OUT/logcat-d2build.txt" \
   || { echo "FAIL empty-district seed hint missing"; FAIL=1; }
 grep -qE "astivale tool save generation=[0-9]+ districts=3" "$OUT/logcat-expansion.txt" \
   || { echo "FAIL founded district not persisted"; FAIL=1; }

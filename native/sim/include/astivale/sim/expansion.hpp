@@ -83,24 +83,44 @@ inline std::string expansion_line(int64_t district_count,
 // freshly founded district has no residents and silently
 // stays dead until the player seeds it; the district info
 // line appends what is still missing (homes, jobs, any
-// service capacity) while residents == 0. Pure function of
-// the summary numbers; negative inputs read as zero, an
-// inhabited or fully seeded district gets no hint.
+// service capacity) while residents == 0. Queued
+// construction counts as on its way (slice 5b): a piece
+// only in the queue reads "building-...", never re-asked
+// as "build-...", so the hint narrows the moment the
+// player orders it. Pure function of the summary numbers;
+// negative inputs read as zero, an inhabited district
+// gets no hint.
 inline std::string district_seed_hint(int64_t residents,
                                       int64_t homes,
                                       int64_t jobs,
-                                      int64_t service_capacity) {
+                                      int64_t service_capacity,
+                                      int64_t queued_homes = 0,
+                                      int64_t queued_jobs = 0,
+                                      int64_t queued_services = 0) {
   if (residents > 0) return "";
-  std::string missing;
-  auto add = [&missing](const char* what) {
-    if (!missing.empty()) missing += "+";
-    missing += what;
+  std::string missing, building;
+  auto add = [](std::string& list, const char* what) {
+    if (!list.empty()) list += "+";
+    list += what;
   };
-  if (homes <= 0) add("homes");
-  if (jobs <= 0) add("jobs");
-  if (service_capacity <= 0) add("services");
-  if (missing.empty()) return " hint=seeded-waiting-residents";
-  return " hint=build-" + missing;
+  auto piece = [&](int64_t built, int64_t queued,
+                   const char* what) {
+    if (built > 0) return;
+    if (queued > 0) add(building, what);
+    else add(missing, what);
+  };
+  piece(homes, queued_homes, "homes");
+  piece(jobs, queued_jobs, "jobs");
+  piece(service_capacity, queued_services, "services");
+  if (missing.empty() && building.empty())
+    return " hint=seeded-waiting-residents";
+  std::string hint = " hint=";
+  if (!missing.empty()) hint += "build-" + missing;
+  if (!building.empty()) {
+    if (!missing.empty()) hint += " ";
+    hint += "building-" + building;
+  }
+  return hint;
 }
 
 }  // namespace astivale::sim

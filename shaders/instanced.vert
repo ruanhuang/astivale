@@ -22,14 +22,14 @@ vec3 palette(uint seed) {
     // a fixed palette reads as a city and keeps the modern
     // identity. Seed 7 is reserved for the ground slab.
     if (seed == 7u) return vec3(0.22, 0.26, 0.24);  // dark backdrop ground
-    if (seed == 8u) return vec3(0.58, 0.54, 0.42);  // warm founding plot
-    if (seed == 9u) return vec3(0.50, 0.54, 0.46);  // district-1 plot (cooler)
+    if (seed == 8u) return vec3(0.80, 0.72, 0.50);  // warm founding plot (bright vs dark backdrop, CI 53262396824 town still merged)
+    if (seed == 9u) return vec3(0.68, 0.74, 0.58);  // district-1 plot (cooler, bright)
     if (seed == 10u) return vec3(0.31, 0.35, 0.30);  // alt superblock ground
     if (seed == 11u) return vec3(0.16, 0.17, 0.18);  // avenue-edge ground
     if (seed == 0xffffffffu) return vec3(1.0, 0.72, 0.25);  // placement ghost
     if (seed == 0xfffffffeu) return vec3(0.85, 0.2, 0.16);  // blocked preview
     if (seed == 0xfffffffd) return vec3(0.13, 0.13, 0.15);  // asphalt road
-    if (seed == 0xfffffffc) return vec3(0.62, 0.58, 0.52);  // projected house (muted)
+    if (seed == 0xfffffffc) return vec3(0.88, 0.74, 0.54);  // projected house (warm, pops vs backdrop)
     // Backdrop flag (bit 31, sentinels above matched
     // first): decorative city desaturates toward grey-blue
     // and darkens so the playable town dominates the frame
