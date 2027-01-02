@@ -149,3 +149,17 @@ no intermediate APK to Nam.
   frame (NDC x -0.68..0.72 host projection) instead of
   the town sitting right and district 1 cropping at the
   edge (CI 53263146160 screenshot).
+
+- Slice 6a (seed bundle core + house roofs, 2027-01-02):
+  district_seed_bundle (pure, expansion.hpp) returns only
+  the pieces the seed hint still asks for, at the slice
+  5c proven amounts (500 homes / 300 jobs / 500 food,
+  health, education, power, water); built or queued
+  pieces are skipped and an inhabited district gets an
+  all-zero bundle, so one tap can never double-order.
+  Host exact-amount tests. Shell/palette wiring is slice
+  6b. Same push, visual variable: projected houses
+  (seed 0xfffffffc) now take the dark-roof treatment --
+  their warm facade matches the tan founding plot, so at
+  centred framing (CI 53264650192) they merged into the
+  ground plane; screenshot decides.

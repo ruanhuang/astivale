@@ -77,7 +77,11 @@ void main() {
     // Roofs darker than facades so blocks read from above;
     // tall roofs lighten toward sky so downtown separates
     // from the low roof plane instead of merging with it.
-    if (inNormal.y > 0.5 && (instSeed & 0x80000000u) == 0u && instSeed != 7u && instSeed != 8u && instSeed != 9u && instSeed != 10u && instSeed != 11u && instSeed != 0xfffffffd && instSeed != 0xfffffffc) {
+    // Projected houses (0xfffffffc) DO get the dark roof:
+    // their warm facade matches the tan founding plot, so
+    // without a dark top they merge into the ground plane
+    // at centred framing (CI 53264650192 screenshot).
+    if (inNormal.y > 0.5 && (instSeed & 0x80000000u) == 0u && instSeed != 7u && instSeed != 8u && instSeed != 9u && instSeed != 10u && instSeed != 11u && instSeed != 0xfffffffd) {
         float ht = clamp(instScale.y / 220.0, 0.0, 1.0);
         vColor = mix(vColor, vec3(0.30, 0.31, 0.34), 0.45);
         vColor = mix(vColor, vec3(0.72, 0.78, 0.86), ht * 0.55);

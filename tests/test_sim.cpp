@@ -2637,6 +2637,28 @@ int main() {
              " hint=seeded-waiting-residents");
       assert(sim::district_seed_hint(0, 0, 0, 0, -1, -2, -3) ==
              " hint=build-homes+jobs+services");
+      // Seed bundle (slice 6a): only missing pieces, at
+      // the slice-5c proven amounts; built/queued pieces
+      // skipped, inhabited district all-zero.
+      {
+        const auto full = sim::district_seed_bundle(0, 0, 0, 0);
+        assert(full.homes == 500 && full.jobs == 300 &&
+               full.food == 500 && full.health == 500 &&
+               full.education == 500 && full.power == 500 &&
+               full.water == 500 && !full.empty());
+        const auto partial =
+            sim::district_seed_bundle(0, 10, 0, 0, 0, 5, 0);
+        assert(partial.homes == 0 && partial.jobs == 0 &&
+               partial.food == 500 && partial.water == 500);
+        assert(sim::district_seed_bundle(0, 10, 5, 3).empty());
+        assert(sim::district_seed_bundle(0, 0, 0, 0, 10, 5, 3)
+                   .empty());
+        assert(sim::district_seed_bundle(1, 0, 0, 0).empty());
+        const auto hostile =
+            sim::district_seed_bundle(-5, -1, -2, -3, -1, -2, -3);
+        assert(hostile.homes == 500 && hostile.jobs == 300 &&
+               hostile.food == 500);
+      }
       // Expansion command (ADR 0026 slice 2): founding
       // pair 0+1, pop/treasury gates exact, stale id and
       // nonzero amount fail closed, snapshot keeps row 2.
