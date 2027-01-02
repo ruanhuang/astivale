@@ -46,3 +46,23 @@ framing, not projection: attract pitch 0.85 rad / 1800 m
 written locally, screenshot decides again. B stays
 unimplemented until a readable shot shows the founding
 district itself looks empty.
+
+Backdrop taper written locally 2027-01-02 (after attract
+0.85/1800 push 8df2652, before its screenshot): height cap
+19.2 m + 0.4 m per metre beyond the 288 m clearing edge,
+floor-quantised. Host stats: 12k max 611 -> 195 m (r=735),
+band averages 400-600 m: 79.7 m, 600-800 m: 71.4 m;
+20k max 249.6 m. Skyline test threshold lowered 450 -> 180 m
+to match the taper (placement buildings cap ~58 m, so the
+backdrop still towers over the district). Screenshot of the
+tapered scene decides whether option B is still needed.
+
+Attract 0.85/1800 evidence (CI 53232321605, commit 8df2652):
+reset proven (city=reset generation=1, pop back to 608),
+but the attract/reset screenshots still read as a roof
+carpet with the clearing as a dark patch -- density, not
+just height. Backdrop thinning written locally with the
+taper: ~55% of low (<=120 m) backdrop buildings flatten to
+ground tiles deterministically, towers survive; host
+standing outside clearing 5407/11424 (47%). Next screenshot
+decides option B vs C.

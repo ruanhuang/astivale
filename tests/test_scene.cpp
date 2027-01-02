@@ -56,15 +56,9 @@ int main() {
     if (std::fabs(in.pos[0]) > 2000.0f ||
         std::fabs(in.pos[2]) > 2000.0f)
       return 43;
-    if (in.seed == 7u) {
-      // Ground seed only as a flat clearing tile inside
-      // the founding-district clearing (+-288 m centre).
-      const float ccx = in.pos[0] + in.scale[0] * 0.5f;
-      const float ccz = in.pos[2] + in.scale[2] * 0.5f;
-      if (in.scale[1] != 0.2f || ccx <= -288.0f ||
-          ccx >= 288.0f || ccz <= -288.0f || ccz >= 288.0f)
-        return 44;
-    }
+    if (in.seed == 7u && in.scale[1] != 0.2f) return 44;
+    // Ground seed only as a flat tile (clearing or thinned
+    // backdrop); never a standing building.
   }
   // Skyline profile: downtown towers exist and the centre is
   // much taller than the edge (presentation exaggeration).
@@ -81,7 +75,7 @@ int main() {
       }
       if (r2 > 1500.0f * 1500.0f) { edge_sum += in.scale[1]; ++edge_n; }
     }
-    if (max_h < 450.0f) return 13;  // downtown towers read at orbit distance
+    if (max_h < 180.0f) return 13;  // tapered skyline still reads at orbit distance
     if (centre_n == 0 || edge_n == 0) return 14;
     if (centre_sum / centre_n < 2.5f * (edge_sum / edge_n))
       return 15;
@@ -115,6 +109,33 @@ int main() {
     }
     if (cleared < 100) return 18;
     std::printf("scene clearing tiles=%d\n", cleared);
+    // Backdrop taper: nothing tall beside the clearing;
+    // height allowance grows with distance from its edge.
+    for (const Instance& in : v) {
+      const float ccx = in.pos[0] + in.scale[0] * 0.5f;
+      const float ccz = in.pos[2] + in.scale[2] * 0.5f;
+      const float r = std::sqrt(ccx * ccx + ccz * ccz);
+      if (r <= 512.0f && in.scale[1] > 112.0f) return 19;
+      if (r <= 800.0f && in.scale[1] > 224.0f) return 19;
+    }
+    // Backdrop thinning: outside the clearing only a
+    // minority of instances stand, so ground/streets read
+    // between blocks instead of one roof carpet.
+    int outside = 0, standing = 0;
+    for (const Instance& in : v) {
+      const float ccx = in.pos[0] + in.scale[0] * 0.5f;
+      const float ccz = in.pos[2] + in.scale[2] * 0.5f;
+      if (ccx > -288.0f && ccx < 288.0f && ccz > -288.0f &&
+          ccz < 288.0f)
+        continue;
+      ++outside;
+      if (in.scale[1] > 1.0f) ++standing;
+    }
+    if (outside == 0 || standing * 100 < outside * 30 ||
+        standing * 100 > outside * 60)
+      return 45;
+    std::printf("scene backdrop standing=%d/%d\n", standing,
+                outside);
   }
 
   // ADR 0019 slice 1 camera core.

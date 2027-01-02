@@ -133,6 +133,33 @@ inline std::vector<Instance> make_city_scene(uint32_t count, uint32_t seed) {
         ccz < 288.0f) {
       in.scale[1] = 0.2f;  // footprint kept: centre stable
       in.seed = 7u;  // ground tint
+    } else {
+      // Backdrop taper (2027-01-02): downtown-boosted towers
+      // sat immediately outside the clearing (ring 400-800 m
+      // averaged ~155 m, max 611 m), so foreground roofs
+      // filled the attract frame and buried the founding
+      // district. Cap height by distance from the clearing
+      // edge: low suburbs beside the district, skyline only
+      // further out. Cap stays floor-quantised.
+      const float r = std::sqrt(ccx * ccx + ccz * ccz);
+      const float cap_m = 19.2f + (r > 288.0f ? (r - 288.0f) * 0.4f : 0.0f);
+      float cap_floors = std::floor(cap_m / 3.2f);
+      if (cap_floors < 4.0f) cap_floors = 4.0f;
+      if (in.scale[1] > cap_floors * 3.2f)
+        in.scale[1] = cap_floors * 3.2f;
+      // Backdrop thinning (2027-01-02, attract 0.85/1800
+      // screenshot 53232321605 still a roof carpet): 14-19 m
+      // footprints on a 22 m pitch cover most of the ground,
+      // so from above the backdrop is one solid slab however
+      // heights taper. Deterministically flatten ~55% of low
+      // backdrop buildings to ground tiles so streets/ground
+      // separate the blocks; towers (>120 m) always survive
+      // so the skyline stays.
+      if (in.scale[1] <= 120.0f &&
+          hash32(h ^ 0x9e3779b9u) % 100u >= 45u) {
+        in.scale[1] = 0.2f;
+        in.seed = 7u;  // ground tint
+      }
     }
     out.push_back(in);
   }
