@@ -2541,6 +2541,27 @@ int main() {
       assert(sim::utility_dilution_hint(2470, 426) ==
              " hint=build-services");
       assert(sim::utility_dilution_hint(-5, -5).empty());
+      // Named hint (slice 6q): weakest first, max 3,
+      // silent when base hint is silent, none weak ->
+      // bare hint.
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {380, 680, 710, 90, 95, 85, 80}) ==
+             " hint=build-services:green+transport+leisure");
+      assert(sim::utility_dilution_hint_named(
+                 500, 382, {0, 0, 0, 0, 0, 0, 0})
+                 .empty());
+      assert(sim::utility_dilution_hint_named(
+                 6322, 650, {0, 0, 0, 0, 0, 0, 0})
+                 .empty());
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {500, 500, 500, 500, 500, 500, 500}) ==
+             " hint=build-services");
+      assert(sim::utility_dilution_hint_named(
+                 6322, 382,
+                 {399, 500, 500, 500, 500, 500, 500}) ==
+             " hint=build-services:food");
       // Tracker: baseline silent, growth announces once,
       // regression + re-meet never re-announces, hostile clamp.
       sim::ObjectiveTracker tr;
@@ -3614,6 +3635,113 @@ int main() {
         assert(dens_util600 == -1);
         assert(dens.population() > 6000);
         assert(dens.objectives_paid() == 2);
+        // Utility decomposition probe (slice 6p): at
+        // dens month 48, which needs drag utility to
+        // ~382, and would scaling service capacity
+        // alone (same housing/employed/condition)
+        // restore 600? Pure recompute, no sim change.
+        {
+          const auto sums = sim::district_summaries(
+              dens.cohorts(), dens.districts(),
+              sim::deficit_austerity_milli(dens.treasury()),
+              &dens.construction_queue());
+          int64_t d2_leisure = -1, d2_scale2_util = -1;
+          for (const auto& d : sums) {
+            const int64_t cap = d.homes * 3;
+            const int64_t vacant =
+                cap > d.residents ? cap - d.residents : 0;
+            const int64_t housing =
+                cap > 0 ? vacant * 1000 / cap : 0;
+            if (d.district == 2)
+              d2_leisure = d.needs.leisure;
+            const auto needs =
+                sim::needs_from_services_staffed(
+                    housing, d.services, d.residents,
+                    d.employed, d.condition, 1000, d.homes,
+                    d.jobs, d.goods_stock);
+            std::printf(
+                "util-decomp d%lld res=%lld homes=%lld "
+                "empl=%lld util=%lld needs h=%lld f=%lld "
+                "he=%lld ed=%lld le=%lld sa=%lld tr=%lld "
+                "en=%lld staff f=%lld he=%lld ed=%lld "
+                "cap/res f=%lld he=%lld ed=%lld le=%lld "
+                "sa=%lld tr=%lld gr=%lld\n",
+                (long long)d.district,
+                (long long)d.residents,
+                (long long)d.homes, (long long)d.employed,
+                (long long)d.utility_milli,
+                (long long)needs.housing,
+                (long long)needs.food,
+                (long long)needs.health,
+                (long long)needs.education,
+                (long long)needs.leisure,
+                (long long)needs.safety,
+                (long long)needs.transport,
+                (long long)needs.environment,
+                (long long)d.staffing.food,
+                (long long)d.staffing.health,
+                (long long)d.staffing.education,
+                (long long)(d.residents
+                    ? d.services.food_capacity * 1000 /
+                          d.residents : 0),
+                (long long)(d.residents
+                    ? d.services.health_capacity * 1000 /
+                          d.residents : 0),
+                (long long)(d.residents
+                    ? d.services.education_capacity * 1000 /
+                          d.residents : 0),
+                (long long)(d.residents
+                    ? d.services.leisure_capacity * 1000 /
+                          d.residents : 0),
+                (long long)(d.residents
+                    ? d.services.safety_capacity * 1000 /
+                          d.residents : 0),
+                (long long)(d.residents
+                    ? d.services.transport_capacity * 1000 /
+                          d.residents : 0),
+                (long long)(d.residents
+                    ? d.services.green_capacity * 1000 /
+                          d.residents : 0));
+            for (int64_t scale : {2, 4, 8, 64}) {
+              sim::DistrictServices s = d.services;
+              s.food_capacity *= scale;
+              s.health_capacity *= scale;
+              s.education_capacity *= scale;
+              s.leisure_capacity *= scale;
+              s.safety_capacity *= scale;
+              s.transport_capacity *= scale;
+              s.green_capacity *= scale;
+              const auto n2 =
+                  sim::needs_from_services_staffed(
+                      housing, s, d.residents, d.employed,
+                      d.condition, 1000, d.homes, d.jobs,
+                      d.goods_stock);
+              if (d.district == 2 && scale == 2)
+                d2_scale2_util =
+                    sim::district_utility_milli(n2);
+              std::printf(
+                  "util-decomp d%lld scale=%lld util=%lld "
+                  "needs f=%lld he=%lld ed=%lld le=%lld "
+                  "sa=%lld tr=%lld en=%lld\n",
+                  (long long)d.district, (long long)scale,
+                  (long long)sim::district_utility_milli(n2),
+                  (long long)n2.food, (long long)n2.health,
+                  (long long)n2.education,
+                  (long long)n2.leisure, (long long)n2.safety,
+                  (long long)n2.transport,
+                  (long long)n2.environment);
+            }
+          }
+          // Seeded D2 never got leisure/safety/
+          // transport/green (seed bundle builds only
+          // food/health/education): those needs are 0
+          // and doubling every built capacity still
+          // caps utility at 448 < 600. The fix is
+          // building the missing four (6q names them),
+          // not more of the built three.
+          assert(d2_leisure == 0);
+          assert(d2_scale2_util == 448);
+        }
       }
       // Grant wiring (slice 5b): twin cities past 1k pop,
       // one with paid mark preset. After one month the

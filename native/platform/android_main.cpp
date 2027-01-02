@@ -6,6 +6,7 @@
 #include <game-activity/native_app_glue/android_native_app_glue.h>
 #include <jni.h>
 
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <mutex>
@@ -210,12 +211,20 @@ void publish_district_info(const astivale::sim::Sim& sim) {
   // ADR 0020 slice 2: objective line from resident-weighted
   // utility across districts.
   int64_t weighted = 0, residents = 0;
+  int64_t need_weighted[7] = {};
   for (const auto& d : astivale::sim::district_summaries(
            sim.cohorts(), sim.districts(),
            astivale::sim::deficit_austerity_milli(sim.treasury()),
            &sim.construction_queue())) {
     weighted += d.utility_milli * d.residents;
     residents += d.residents;
+    const int64_t nd[7] = {d.needs.food, d.needs.health,
+                           d.needs.education,
+                           d.needs.leisure, d.needs.safety,
+                           d.needs.transport,
+                           d.needs.environment};
+    for (int k = 0; k < 7; ++k)
+      need_weighted[k] += nd[k] * d.residents;
   }
   const int64_t utility = residents > 0 ? weighted / residents : 0;
   const auto prog = astivale::sim::evaluate_objectives(
@@ -239,8 +248,18 @@ void publish_district_info(const astivale::sim::Sim& sim) {
   // line (utility below objective 3's floor).
   const std::string objective_line =
       std::string(obuf) +
-      astivale::sim::utility_dilution_hint(
-          sim.population(), utility);
+      astivale::sim::utility_dilution_hint_named(
+          sim.population(), utility,
+          residents > 0
+              ? std::array<int64_t, 7>{
+                    need_weighted[0] / residents,
+                    need_weighted[1] / residents,
+                    need_weighted[2] / residents,
+                    need_weighted[3] / residents,
+                    need_weighted[4] / residents,
+                    need_weighted[5] / residents,
+                    need_weighted[6] / residents}
+              : std::array<int64_t, 7>{});
   // Slice 3: announce each newly completed objective once
   // (log evidence + toast queue for Kotlin). Log the
   // objective line itself only when it changes.

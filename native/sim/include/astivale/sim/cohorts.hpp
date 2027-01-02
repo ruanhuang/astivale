@@ -1190,6 +1190,9 @@ struct DistrictSummary {
   // effect yet (slice 3).
   int64_t goods_stock = 0;
   int64_t goods_shortage_milli = 0;
+  // ADR 0026 slice 6q: delivered needs this summary's
+  // utility was computed from (derived, for HUD hints).
+  DistrictNeeds needs;
 };
 // ADR 0013 slice 2: employment access from a home cell:
 // every district's jobs discounted by commute distance
@@ -1459,6 +1462,7 @@ inline std::vector<DistrictSummary> district_summaries(
         housing_serviced, d.services, d.residents, d.employed,
         d.condition, austerity_milli, d.homes, d.jobs,
         d.goods_stock);
+    d.needs = needs;
     d.environment_milli = needs.environment;
     d.pollution_milli =
         pollution_reading(d.homes, d.jobs,

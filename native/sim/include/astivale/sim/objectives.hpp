@@ -6,6 +6,7 @@
 // demand, never saved. Thresholds are [GT] placeholders
 // tuned at final; rewards are presentation-only for now
 // (no treasury grant until balance evidence exists).
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -188,6 +189,44 @@ inline std::string utility_dilution_hint(
   if (utility_milli < 0) utility_milli = 0;
   if (utility_milli >= 600) return "";
   return " hint=build-services";
+}
+
+// Slice 6q (ADR 0026): name the weakest services. The
+// 6p decomposition showed seeded districts carry zero
+// leisure/safety/transport/green capacity (the seed
+// bundle builds only food/health/education), capping
+// utility near 450 however much of the built three is
+// added -- a bare build-services hint is not
+// actionable. Given citywide resident-weighted needs
+// (food, health, education, leisure, safety,
+// transport, green), append up to three weakest below
+// 400 milli, weakest first, ties in table order.
+inline std::string utility_dilution_hint_named(
+    int64_t population, int64_t utility_milli,
+    const std::array<int64_t, 7>& needs) {
+  const std::string base =
+      utility_dilution_hint(population, utility_milli);
+  if (base.empty()) return base;
+  static const char* kNames[7] = {
+      "food", "health", "education", "leisure",
+      "safety", "transport", "green"};
+  int order[7] = {0, 1, 2, 3, 4, 5, 6};
+  for (int i = 0; i < 7; ++i)
+    for (int j = i + 1; j < 7; ++j)
+      if (needs[order[j]] < needs[order[i]]) {
+        const int tmp = order[i];
+        order[i] = order[j];
+        order[j] = tmp;
+      }
+  std::string out = base;
+  int named = 0;
+  for (int i = 0; i < 7 && named < 3; ++i) {
+    if (needs[order[i]] >= 400) break;
+    out += named == 0 ? ":" : "+";
+    out += kNames[order[i]];
+    ++named;
+  }
+  return out;
 }
 
 }  // namespace astivale::sim

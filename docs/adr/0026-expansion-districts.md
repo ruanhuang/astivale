@@ -373,3 +373,24 @@ no intermediate APK to Nam.
   may not be actionable as-is. Next probe: utility
   formula components vs service capacity per
   resident, before any ratio/threshold tune [GT].
+- Slice 6p (utility decomposition probe, 2027-01-02,
+  host test): at densification month 48 the drag is
+  not housing (485-628) or the built services
+  (health/education 644-762, cap/resident ~0.75-0.90)
+  but the four services the seed bundle never builds:
+  leisure/safety/transport/green are exactly 0 in
+  seeded D2/D3 (350 permille of utility weight), so
+  doubling every built capacity still caps D2 utility
+  at 448 < 600. Food is separately capped ~302-453 by
+  goods shortage. Over-scaling capacity x8+ also
+  backfires via staffing dilution (D0 682 at x4 ->
+  495 at x8). No ratio/threshold tune [GT].
+- Slice 6q (named weakest-services hint, 2027-01-02):
+  DistrictSummary carries delivered needs; the HUD
+  objective line now names up to three weakest
+  services below 400 (e.g.
+  hint=build-services:green+transport+leisure) so
+  the 6m hint points at the missing four. Exact-state
+  tests; shell wiring CI/emulator-verified next push.
+  Seed-bundle composition (add the four?) stays a
+  balance decision for a later probe.
