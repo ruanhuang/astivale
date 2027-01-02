@@ -2,6 +2,12 @@
 // writer commits generations in a loop; driver SIGKILLs it
 // mid-write; checker must always find a readable generation
 // (all-or-nothing), never a torn one.
+// Tests must keep assert() live even in Release: many
+// asserts carry side-effecting setup calls (place/reserve/
+// push_tool/add_segment) that later checks depend on;
+// under NDEBUG they vanished and Release silently tested
+// a different scenario (found 2027-01-02, road_reading).
+#undef NDEBUG
 #include <cassert>
 #include <cstdio>
 #include <cstring>

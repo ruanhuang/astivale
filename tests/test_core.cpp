@@ -1,4 +1,10 @@
 // Phase 1 core: arena + pool acceptance tests.
+// Tests must keep assert() live even in Release: many
+// asserts carry side-effecting setup calls (place/reserve/
+// push_tool/add_segment) that later checks depend on;
+// under NDEBUG they vanished and Release silently tested
+// a different scenario (found 2027-01-02, road_reading).
+#undef NDEBUG
 #include <cassert>
 #include <cstdint>
 #include <cstdio>

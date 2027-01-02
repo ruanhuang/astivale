@@ -26,12 +26,16 @@ struct Camera {
   // (runs 53205350508/53206283393), so grazing pitches are
   // presentation-hostile; keep player tilt above them.
   static constexpr float kMinPitch = 0.34f;
-  // Attract framing [GT, screenshot decides]: ~25 deg at
-  // 3.4 km, between the streaking grazing pitch and the
-  // clean steep shot; shared by renderer + shell seed so
-  // the first gesture does not jump.
-  static constexpr float kAttractPitch = 0.44f;
-  static constexpr float kAttractDistance = 3400.0f;
+  // Attract framing [GT, screenshot decides]: ~30 deg at
+  // 2.5 km. Streak hunt closed 2027-01-02 (single-instance
+  // shot clean; streaks were density/framing), so move
+  // closer than the old 3.4 km / 25 deg where the 2.6 km
+  // city read as a small flat diamond; still below the
+  // clean steep shot (0.62 rad) and above grazing.
+  // Shared by renderer + shell seed so the first gesture
+  // does not jump.
+  static constexpr float kAttractPitch = 0.52f;
+  static constexpr float kAttractDistance = 2500.0f;
   static constexpr float kMaxPitch = 1.35f;   // ~77 deg: plan view
   static constexpr float kMaxTargetRadius = 4000.0f;
   // One full-screen drag pans roughly one view width at the

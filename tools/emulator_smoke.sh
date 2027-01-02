@@ -112,52 +112,11 @@ sleep 2
 sleep 10
 "$ADB" exec-out screencap -p > "$OUT/screenshot-fixed.png" || true
 "$ADB" logcat -d > "$OUT/logcat-fixed.txt" || true
-# Fifth launch: fixed-yaw instances only (debug_draw 5).
-# Mode 4 streaked at the left silhouette (53210687611);
-# if mode 5 is clean the ground slab interaction is the
-# cause, if it streaks the instance draw alone is.
-"$ADB" shell am force-stop "$PKG" || true
-sleep 2
-"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 5 | tee "$OUT/launch5.log"
-sleep 10
-"$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-instances.png" || true
-"$ADB" logcat -d > "$OUT/logcat-fixed-instances.txt" || true
-# Sixth launch: fixed-yaw half instances (debug_draw 6).
-# Mode 5 streaked => instance draw; mode 6 halves the
-# instance count to split base city vs placement tail.
-"$ADB" shell am force-stop "$PKG" || true
-sleep 2
-"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 6 | tee "$OUT/launch6.log"
-sleep 10
-"$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-half.png" || true
-"$ADB" logcat -d > "$OUT/logcat-fixed-half.txt" || true
-# Seventh launch: fixed-yaw sparse 100 instances
-# (debug_draw 7). Mode 6 half still streaked
-# (53216952492) => base city/pipeline; sparse split
-# per-instance geometry vs density aliasing.
-"$ADB" shell am force-stop "$PKG" || true
-sleep 2
-"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 7 | tee "$OUT/launch7.log"
-sleep 10
-"$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-sparse.png" || true
-"$ADB" logcat -d > "$OUT/logcat-fixed-sparse.txt" || true
-# Eighth launch: sparse 100 + cull-off pipeline
-# (debug_draw 8). Mode 7 streaked (53219301236).
-"$ADB" shell am force-stop "$PKG" || true
-sleep 2
-"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 8 | tee "$OUT/launch8.log"
-sleep 10
-"$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-nocull.png" || true
-"$ADB" logcat -d > "$OUT/logcat-fixed-nocull.txt" || true
-
-# Launch 9: single mid-city instance (debug_draw 9).
-# Mode 8 cull-off streaked (53222517982): not culling.
-"$ADB" shell am force-stop "$PKG" || true
-sleep 2
-"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei debug_draw 9 | tee "$OUT/launch9.log"
-sleep 12
-"$ADB" exec-out screencap -p > "$OUT/screenshot-fixed-single.png" || true
-"$ADB" logcat -d > "$OUT/logcat-fixed-single.txt" || true
+# Launches 5-9 (debug_draw 5-9 streak isolation) retired
+# 2027-01-02: single-instance shot proved the transform
+# sound and streaks were density/framing. Keeping steep
+# (3) + fixed attract (4) shots only saves ~1 min CI and
+# ~2-3 MB artifact per run.
 ls -l "$OUT"
 
 FAIL=0
@@ -200,18 +159,6 @@ grep -q "astivale debug draw mode=4" "$OUT/logcat-fixed.txt" \
   || { echo "FAIL fixed-camera debug launch not logged"; FAIL=1; }
 [ -s "$OUT/screenshot-fixed.png" ] \
   || { echo "FAIL fixed screenshot empty"; FAIL=1; }
-grep -q "astivale debug draw mode=5" "$OUT/logcat-fixed-instances.txt" \
-  || { echo "FAIL fixed-instances debug launch not logged"; FAIL=1; }
-[ -s "$OUT/screenshot-fixed-instances.png" ] \
-  || { echo "FAIL fixed-instances screenshot empty"; FAIL=1; }
-grep -q "astivale debug draw mode=6" "$OUT/logcat-fixed-half.txt" \
-  || { echo "FAIL fixed-half debug launch not logged"; FAIL=1; }
-[ -s "$OUT/screenshot-fixed-half.png" ] \
-  || { echo "FAIL fixed-half screenshot empty"; FAIL=1; }
-grep -q "astivale debug draw mode=7" "$OUT/logcat-fixed-sparse.txt" \
-  || { echo "FAIL fixed-sparse debug launch not logged"; FAIL=1; }
-[ -s "$OUT/screenshot-fixed-sparse.png" ] \
-  || { echo "FAIL fixed-sparse screenshot empty"; FAIL=1; }
 # Third launch must load the generation-2 save (regression:
 # read_generation chunk-count bug made it fall back).
 grep -q "astivale city=loaded generation=3 saved=1" "$OUT/logcat-steep.txt" \

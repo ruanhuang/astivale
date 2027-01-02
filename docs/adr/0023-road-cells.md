@@ -1,10 +1,13 @@
 # ADR 0023: Road cells (design)
 
-Status: slices 1-2b green in CI 2027-01-02 (slice 2b
-snapshot v19 AVRD commit c9de62c, run 53216952492, all
-jobs success incl. emulator smoke, save reload
-generations verified). Slice 3a presentation written
-locally, unverified until CI. Final-only unchanged.
+Status: slices 1-4c green in CI 2027-01-02 (slice 4c
+commit 014d232, run 53224326949, all jobs success incl.
+emulator smoke, founding roads=111). Slice 4d pushed
+05dcf00, CI 53225967452 pending at writing. Streak hunt
+closed: single-instance shot clean, streaks were
+density/framing; smoke debug launches 5-9 retired and
+attract framing moved to 2.5 km / 0.52 rad locally.
+Final-only unchanged.
 
 Problem: buildings claim placement cells (ADR 0021/0022)
 but nothing connects them; transport capacity is an
