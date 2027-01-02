@@ -4606,6 +4606,8 @@ int main() {
                              .completed >= 5);
               }
               auto fooded = paced;  // slice 7s twin
+              auto lean = paced;  // slice 7y twin
+              auto staffed = paced;  // slice 8a twin
               // Slice 7p probe: objective-6/7 paced
               // extension. Continue the paced policy
               // seven more cycles from cycle 17
@@ -4840,6 +4842,28 @@ int main() {
                        b.upkeep == 19050329 &&
                        b.admin_overhead == 37117908 &&
                        b.net == 14748154);
+                // Slice 7z property-levy audit: levy
+                // share of revenue and policy headroom.
+                // At the default 1/home the levy is a
+                // rounding error beside income tax;
+                // even the policy cap 10/home (burden
+                // 500 milli in migration utility,
+                // rate/20) stays a minor lever, so
+                // land-value factor widening would
+                // need a rate redesign, not a tweak
+                // [GT]. Shares in permille, exact.
+                const int64_t share_pm =
+                    b.property_tax * 1000 / revenue;
+                const int64_t max_share_pm =
+                    b.property_tax * 10 * 1000 /
+                    (b.tax_revenue + b.property_tax * 10);
+                std::printf(
+                    "seed-obj7-levy share_pm=%lld "
+                    "max_rate_share_pm=%lld\n",
+                    (long long)share_pm,
+                    (long long)max_share_pm);
+                assert(share_pm == 7);
+                assert(max_share_pm == 73);
               }
               // Slice 7s probe: food dilution twin.
               // 7p utility eased 931 -> 914 as food
@@ -4933,6 +4957,207 @@ int main() {
                     931, 930, 929, 926, 922, 917, 911};
                 assert(fr == kFoodedPop[cycle - 18]);
                 assert(fw / fr == kFoodedUtil[cycle - 18]);
+              }
+              // Slice 7y probe: lean-food pacing twin.
+              // 7s doubling food backfired via staffing
+              // dilution; the symmetric question: food
+              // at serve/2 (pop/12, D1 pop/24) from the
+              // same cycle-17 state, all else paced.
+              // Less nominal capacity but a fuller
+              // staffing pool per unit -- does
+              // delivered food hold near paced 951 and
+              // utility near 914 at cycle 24, saving
+              // construction/upkeep, or does capacity
+              // bind?
+              for (int cycle = 18; cycle < 25; ++cycle) {
+                const int64_t pop_now =
+                    lean.population();
+                const int64_t ct = static_cast<int64_t>(
+                                       lean.tick_count()) +
+                                   1;
+                for (int32_t d : {0, 1, 2})
+                  for (const auto& c :
+                       sim::maintain_service_commands(
+                           d, 100000, ct))
+                    lean.enqueue(c);
+                for (int32_t d : {0, 1, 2}) {
+                  const int64_t grow =
+                      d == 1 ? pop_now / 32 : pop_now / 16;
+                  const int64_t serve =
+                      d == 1 ? pop_now / 12 : pop_now / 6;
+                  lean.enqueue({ct, sim::CommandType::
+                                        kBuildHomes,
+                                grow, d});
+                  lean.enqueue({ct, sim::CommandType::
+                                        kAddJobs,
+                                grow, d});
+                  lean.enqueue({ct, sim::CommandType::
+                                        kAddPowerCapacity,
+                                serve, d});
+                  lean.enqueue({ct, sim::CommandType::
+                                        kAddWaterCapacity,
+                                serve, d});
+                  lean.enqueue({ct, sim::CommandType::
+                                        kAddFoodCapacity,
+                                serve / 2, d});
+                  for (auto type :
+                       {sim::CommandType::
+                            kAddHealthCapacity,
+                        sim::CommandType::
+                            kAddEducationCapacity,
+                        sim::CommandType::
+                            kAddLeisureCapacity,
+                        sim::CommandType::
+                            kAddSafetyCapacity,
+                        sim::CommandType::
+                            kAddTransportCapacity,
+                        sim::CommandType::
+                            kAddGreenCapacity})
+                    lean.enqueue({ct, type, serve, d});
+                }
+                lean.tick();
+                for (int i = 0; i < 6 * 3600 - 1; ++i)
+                  lean.tick();
+                const auto lsums = sim::district_summaries(
+                    lean.cohorts(), lean.districts(),
+                    sim::deficit_austerity_milli(
+                        lean.treasury()),
+                    &lean.construction_queue());
+                int64_t lw = 0, lr = 0, lfood = 0;
+                for (const auto& d : lsums) {
+                  lw += d.utility_milli * d.residents;
+                  lfood += d.needs.food * d.residents;
+                  lr += d.residents;
+                }
+                std::printf(
+                    "seed-obj6-lean cycle=%d pop=%lld "
+                    "city_util=%lld food=%lld "
+                    "treasury=%lld\n",
+                    cycle, (long long)lr,
+                    (long long)(lr > 0 ? lw / lr : 0),
+                    (long long)(lr > 0 ? lfood / lr : 0),
+                    (long long)lean.treasury());
+                assert(lr > 0);
+                // Exact (slice 7y): halving food
+                // capacity binds hard -- food 660 and
+                // utility 869 at cycle 24 vs paced
+                // 951/914, despite treasury +26M from
+                // saved build/upkeep. With 7s (double
+                // food 931/911) the paced pop/6 sizing
+                // sits near the staffing optimum:
+                // neither direction improves utility.
+                static const int64_t kLeanPop[7] = {
+                    332444, 404507, 491635, 596979,
+                    724127, 877706, 1063025};
+                static const int64_t kLeanUtil[7] = {
+                    921, 913, 903, 893, 885, 878, 869};
+                assert(lr == kLeanPop[cycle - 18]);
+                assert(lw / lr == kLeanUtil[cycle - 18]);
+                if (cycle == 24) {
+                  assert(lfood / lr == 660);
+                  assert(lean.treasury() == 216834573);
+                }
+              }
+              // Slice 8a probe: jobs-only staffing twin.
+              // 7o (homes+jobs pop/12) diluted services;
+              // 7s/7y bracket food capacity. Isolate the
+              // staffing pool: jobs at pop/12 (D1
+              // pop/24), homes/services paced, from
+              // cycle 17. More eligible workers should
+              // raise delivered coverage if staffing
+              // binds, at upkeep/admin cost.
+              for (int cycle = 18; cycle < 25; ++cycle) {
+                const int64_t pop_now =
+                    staffed.population();
+                const int64_t ct = static_cast<int64_t>(
+                                       staffed.tick_count()) +
+                                   1;
+                for (int32_t d : {0, 1, 2})
+                  for (const auto& c :
+                       sim::maintain_service_commands(
+                           d, 100000, ct))
+                    staffed.enqueue(c);
+                for (int32_t d : {0, 1, 2}) {
+                  const int64_t grow =
+                      d == 1 ? pop_now / 32 : pop_now / 16;
+                  const int64_t jobs_amt =
+                      d == 1 ? pop_now / 24 : pop_now / 12;
+                  const int64_t serve =
+                      d == 1 ? pop_now / 12 : pop_now / 6;
+                  staffed.enqueue({ct, sim::CommandType::
+                                           kBuildHomes,
+                                   grow, d});
+                  staffed.enqueue({ct, sim::CommandType::
+                                           kAddJobs,
+                                   jobs_amt, d});
+                  staffed.enqueue({ct, sim::CommandType::
+                                           kAddPowerCapacity,
+                                   serve, d});
+                  staffed.enqueue({ct, sim::CommandType::
+                                           kAddWaterCapacity,
+                                   serve, d});
+                  for (auto type :
+                       {sim::CommandType::
+                            kAddFoodCapacity,
+                        sim::CommandType::
+                            kAddHealthCapacity,
+                        sim::CommandType::
+                            kAddEducationCapacity,
+                        sim::CommandType::
+                            kAddLeisureCapacity,
+                        sim::CommandType::
+                            kAddSafetyCapacity,
+                        sim::CommandType::
+                            kAddTransportCapacity,
+                        sim::CommandType::
+                            kAddGreenCapacity})
+                    staffed.enqueue({ct, type, serve, d});
+                }
+                staffed.tick();
+                for (int i = 0; i < 6 * 3600 - 1; ++i)
+                  staffed.tick();
+                const auto ssums = sim::district_summaries(
+                    staffed.cohorts(), staffed.districts(),
+                    sim::deficit_austerity_milli(
+                        staffed.treasury()),
+                    &staffed.construction_queue());
+                int64_t sw = 0, sr = 0, sfood = 0;
+                for (const auto& d : ssums) {
+                  sw += d.utility_milli * d.residents;
+                  sfood += d.needs.food * d.residents;
+                  sr += d.residents;
+                }
+                std::printf(
+                    "seed-obj6-staffed cycle=%d pop=%lld "
+                    "city_util=%lld food=%lld "
+                    "treasury=%lld\n",
+                    cycle, (long long)sr,
+                    (long long)(sr > 0 ? sw / sr : 0),
+                    (long long)(sr > 0 ? sfood / sr : 0),
+                    (long long)staffed.treasury());
+                assert(sr > 0);
+                // Exact (slice 8a): jobs-only oversize
+                // does not lift delivered food (951,
+                // same as paced) -- staffing is not
+                // the binding leg at paced sizing.
+                // Extra jobs grow pop (1148207 vs
+                // 1081053) and treasury (354.9M vs
+                // 190.3M, income tax) but utility
+                // eases to 909 < 914 as housing/
+                // environment dilute. Jobs are a
+                // growth/revenue lever, not a service
+                // fix; paced sizing stands.
+                static const int64_t kStaffedPop[7] = {
+                    334926, 411666, 505908, 621517,
+                    763087, 936337, 1148207};
+                static const int64_t kStaffedUtil[7] = {
+                    929, 928, 926, 923, 919, 915, 909};
+                assert(sr == kStaffedPop[cycle - 18]);
+                assert(sw / sr == kStaffedUtil[cycle - 18]);
+                if (cycle == 24) {
+                  assert(sfood / sr == 951);
+                  assert(staffed.treasury() == 354935707);
+                }
               }
               // Slice 7o probe: housing headroom. Paced
               // utility saturates ~931 with housing

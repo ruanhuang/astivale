@@ -28,8 +28,9 @@ Monthly step, after wage income assignment:
   (ADR 0006 slice 2).
 - Construction costs (ADR 0007 slice 3): a new city starts
   with a founding treasury of 500,000 [GT]. Building one
-  unit costs homes 4, jobs 6, food 3, health 12, education
-  8, leisure 5, safety 7, transport 9, green 2 [GT]. A
+  unit costs homes 20, jobs 30, food 15, health 60, education
+  40, leisure 25, safety 35, transport 45, green 10, power 40,
+  water 30, transit 55 [GT] (x5 since 2027-01-02). A
   build the treasury cannot fully fund builds only the
   affordable whole units (partial build, exact spend,
   construction never drives the treasury negative; upkeep
@@ -68,6 +69,13 @@ Monthly step, after wage income assignment:
   treasury 148M -> 190M over paced cycles 18-24.
   `BudgetMonth.admin_overhead` reported separately; no new
   saved state (derived from population).
+- Property-levy share audit (slice 7z, 2027-01-02): at
+  megacity scale the default 1/home levy is 7 permille of
+  revenue (0.56M of 70.9M/month); even the policy cap
+  10/home reaches only 73 permille while costing 500 milli
+  migration-utility burden. The levy is a minor lever by
+  construction; making it a main revenue leg needs a rate/
+  land-value redesign [GT], not a factor tweak.
 - Not yet: business/consumption taxes, loan principal/
   credit limits, construction queue/time.
 

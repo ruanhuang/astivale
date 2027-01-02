@@ -421,6 +421,10 @@ class MainActivity : GameActivity() {
         })
         val policy = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            // Slice 8b: same backdrop as the palette bar
+            // below; the policy row floated transparent
+            // over the city in smoke screenshots.
+            setBackgroundColor(0xB0000000.toInt())
         }
         policy.addView(btn({
             val v = incomeTaxSteps[incomeTaxStep]
