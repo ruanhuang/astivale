@@ -227,6 +227,11 @@ grep -q "astivale district founded count=3" "$OUT/logcat-expansion.txt" \
   || { echo "FAIL district 2 not founded end-to-end"; FAIL=1; }
 grep -q "astivale expansion: next D3 need pop 2000" "$OUT/logcat-expansion.txt" \
   || { echo "FAIL expansion line did not advance to D3"; FAIL=1; }
+# Slice 6d: after founding D2 the city can afford D3 but
+# is below its pop gate, so the line must say grow by
+# building, not just name the gap (slice 6c evidence).
+grep -q "astivale expansion: next D3 need pop 2000.*hint=grow-build-homes+jobs" "$OUT/logcat-expansion.txt" \
+  || { echo "FAIL expansion growth hint missing"; FAIL=1; }
 [ -s "$OUT/screenshot-expansion.png" ] \
   || { echo "FAIL expansion screenshot empty"; FAIL=1; }
 grep -q "astivale tool accepted tool=1 district=2 amount=10 cell=5,7" "$OUT/logcat-d2build.txt" \

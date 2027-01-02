@@ -2600,18 +2600,28 @@ int main() {
       auto e4 = sim::expansion_quote(-3, -100, -1);
       assert(e4.next_district == 2 && !e4.eligible &&
              !e4.affordable);
-      // HUD line (slice 3b) mirrors the quote exactly.
+      // HUD line (slice 3b) mirrors the quote exactly;
+      // slice 6d hint names the next action per state:
+      // affordable-but-not-eligible says grow by building
+      // (slice 6c: waiting asymptotes below the gate).
       assert(sim::expansion_line(2, 999, 500000) ==
              "expansion: next D2 need pop 1000 (have 999) "
-             "cost 50000 eligible=0 affordable=1");
+             "cost 50000 eligible=0 affordable=1 "
+             "hint=grow-build-homes+jobs");
       assert(sim::expansion_line(2, 1000, 49999) ==
              "expansion: next D2 need pop 1000 (have 1000) "
-             "cost 50000 eligible=1 affordable=0");
+             "cost 50000 eligible=1 affordable=0 "
+             "hint=save-for-founding");
+      assert(sim::expansion_line(2, 1000, 50000) ==
+             "expansion: next D2 need pop 1000 (have 1000) "
+             "cost 50000 eligible=1 affordable=1 "
+             "hint=found-now");
       assert(sim::expansion_line(64, 100000, 999999) ==
              "expansion: district cap 64 reached");
       assert(sim::expansion_line(-3, -100, -1) ==
              "expansion: next D2 need pop 1000 (have 0) "
-             "cost 50000 eligible=0 affordable=0");
+             "cost 50000 eligible=0 affordable=0 "
+             "hint=grow-and-save");
       // Empty-district seeding hint (slice 5): missing
       // pieces named, inhabited district silent.
       assert(sim::district_seed_hint(0, 0, 0, 0) ==

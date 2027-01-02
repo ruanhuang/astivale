@@ -198,3 +198,15 @@ no intermediate APK to Nam.
   (~40k/month surplus at this size) is recorded as a
   balance [GT] to revisit with upkeep/goods evidence,
   not tuned here.
+
+- Slice 6d (growth-guidance hint, 2027-01-02):
+  expansion_line appends hint=<next action> for the
+  four gate states (found-now / save-for-founding /
+  grow-build-homes+jobs / grow-and-save); cap line
+  unchanged. Affordable-but-not-eligible is the slice
+  6c state (waiting asymptotes), so the HUD now says
+  to build instead of only naming the pop gap. Exact-
+  string host tests for all four states; emulator
+  smoke greps the D3 line carrying the growth hint
+  after founding D2 (treasury ~587k at that point in
+  CI 53259243906-era logs, so D3 is affordable).

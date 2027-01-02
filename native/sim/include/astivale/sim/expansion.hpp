@@ -55,6 +55,12 @@ inline ExpansionQuote expansion_quote(int64_t district_count,
 // ADR 0026 slice 3b: one HUD/log line for the expansion
 // gate, shared by the shell overlay and smoke logcat so
 // both show the same numbers the Sim will enforce.
+// Slice 6d appends an action hint: slice 6c proved a
+// seeded city asymptotes below the next pop gate, so
+// "need pop N" alone reads as wait; when founding is
+// affordable but not yet eligible the line must say to
+// grow by building. The other three states name their
+// own next action; the cap line stays hint-free.
 inline std::string expansion_line(int64_t district_count,
                                   int64_t population,
                                   int64_t treasury) {
@@ -66,15 +72,21 @@ inline std::string expansion_line(int64_t district_count,
                   "expansion: district cap %lld reached",
                   static_cast<long long>(kMaxDistricts));
   } else {
+    const char* hint =
+        q.eligible && q.affordable
+            ? "found-now"
+            : q.eligible ? "save-for-founding"
+            : q.affordable ? "grow-build-homes+jobs"
+                           : "grow-and-save";
     std::snprintf(
         buf, sizeof(buf),
         "expansion: next D%lld need pop %lld (have %lld) "
-        "cost %lld eligible=%d affordable=%d",
+        "cost %lld eligible=%d affordable=%d hint=%s",
         static_cast<long long>(q.next_district),
         static_cast<long long>(q.population_needed),
         static_cast<long long>(population < 0 ? 0 : population),
         static_cast<long long>(q.cost), q.eligible ? 1 : 0,
-        q.affordable ? 1 : 0);
+        q.affordable ? 1 : 0, hint);
   }
   return buf;
 }
