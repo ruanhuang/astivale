@@ -23,8 +23,9 @@ int main() {
     // Standing backdrop carries the desaturation flag.
     if ((in.seed & kBackdropSeedBit) == 0u) return 120;
     if (in.scale[1] < 2.0f || in.scale[1] > 660.0f) return 4;  // x2.2 presentation heights
-    if (in.scale[0] < 10.0f || in.scale[0] > 21.0f) return 5;
-    if (in.scale[2] < 10.0f || in.scale[2] > 21.0f) return 6;
+    // Footprint 8.4-21 m: low backdrop shrinks to 60%.
+    if (in.scale[0] < 8.0f || in.scale[0] > 21.0f) return 5;
+    if (in.scale[2] < 8.0f || in.scale[2] > 21.0f) return 6;
     // Heights quantise to 3.2 m floors.
     float floors = in.scale[1] / 3.2f;
     if (std::fabs(floors - std::round(floors)) > 0.01f) return 7;
@@ -168,8 +169,8 @@ int main() {
       return 45;
     std::printf("scene backdrop standing=%d/%d\n", standing,
                 outside);
-    // Surviving low backdrop footprints are shrunk (75% of
-    // 14-19 m = 10.5-14.25 m) so ground separates blocks;
+    // Surviving low backdrop footprints are shrunk (60% of
+    // 14-19 m = 8.4-11.4 m) so ground separates blocks;
     // towers keep their widened footprint.
     for (const Instance& in : v) {
       const float ccx = in.pos[0] + in.scale[0] * 0.5f;
@@ -179,7 +180,7 @@ int main() {
            (ccx > 224.0f && ccx < 800.0f)))
         continue;
       if (in.scale[1] > 1.0f && in.scale[1] <= 120.0f &&
-          (in.scale[0] > 14.3f || in.scale[2] > 14.3f))
+          (in.scale[0] > 11.5f || in.scale[2] > 11.5f))
         return 115;
     }
   }

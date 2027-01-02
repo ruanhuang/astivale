@@ -42,3 +42,15 @@ Final-only unchanged: no intermediate APK to Nam.
   500k) before wiring; HUD toast gains "+N" only after
   the paid mark is saved. No code until the snapshot
   slice is taken as its own unit with migration tests.
+
+- Slice 5a (local, 2027-01-02): grant pure core in
+  objectives.hpp -- objective_grant_for_id (25 per
+  milestone resident [GT], cap 500000 = founding
+  treasury; ids 1/2/3 pay 25k/125k/250k, 4-7 capped)
+  and objective_grant_due(paid, completed) (pays only
+  ids above the paid mark, exact multi-id sum, mark
+  never retreats, hostile marks clamp). Unit tests in
+  test_sim. Nothing pays yet: slice 5b persists the
+  paid mark (snapshot v20, migration baseline = already
+  achieved, no retroactive grant) and pays in the Sim
+  monthly step.

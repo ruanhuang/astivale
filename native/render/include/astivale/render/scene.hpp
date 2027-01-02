@@ -221,13 +221,17 @@ inline std::vector<Instance> make_city_scene(
         in.seed = avenue_edge ? 11u
             : ((gx / 8u + gz / 8u) % 2u == 0u) ? 7u : 10u;
       } else if (in.scale[1] <= 120.0f) {
-        // Cap too: taper can pull a widened tower footprint
-        // (up to 21 m) down to low height, and 75% of that
-        // still fills the pitch.
-        const float nx = in.scale[0] * 0.75f > 14.25f
-            ? 14.25f : in.scale[0] * 0.75f;
-        const float nz = in.scale[2] * 0.75f > 14.25f
-            ? 14.25f : in.scale[2] * 0.75f;
+        // Surviving low footprints shrink to 60% (cap
+        // 11.4 m on the 22 m pitch): at 75% the foreground
+        // still read as one dark carpet in CI 53246277223
+        // even after avenue-edge ground, because roof area
+        // covered most of each pitch. Cap too: taper can
+        // pull a widened tower footprint (up to 21 m) down
+        // to low height.
+        const float nx = in.scale[0] * 0.60f > 11.4f
+            ? 11.4f : in.scale[0] * 0.60f;
+        const float nz = in.scale[2] * 0.60f > 11.4f
+            ? 11.4f : in.scale[2] * 0.60f;
         in.pos[0] += (in.scale[0] - nx) * 0.5f;
         in.pos[2] += (in.scale[2] - nz) * 0.5f;
         in.scale[0] = nx;

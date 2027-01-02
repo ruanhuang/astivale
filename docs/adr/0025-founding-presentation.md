@@ -177,3 +177,17 @@ foreground is still a dark streaky carpet -- partly the
 seed-10 roof-darkening bug fixed in the avenue-edge
 pile above, partly standing low roofs. Avenue-edge
 seed 11 is the next response; verdict after its push.
+
+Avenue-edge evidence (CI 53246277223, commit 9aba911,
+all success incl. emulator; pop=608 objective 1 60%,
+save ok, renderer ready): avenue lines now draw faintly
+through the backdrop and the founding town reads tan
+top-right, but the foreground bottom half is still a
+dark streaky carpet of standing low roofs. Next
+presentation unit: thin/flatten foreground backdrop
+harder (distance-based) or raise camera pitch so less
+foreground fills the frame; verdict from that screenshot.
+Response written locally same session: surviving low
+backdrop footprints shrink 75% -> 60% (cap 11.4 m on the
+22 m pitch) so ground separates foreground blocks;
+host test bound updated. Screenshot verdict after push.

@@ -118,4 +118,47 @@ struct ObjectiveTracker {
   }
 };
 
+// Slice 5a: one-time treasury grant pure core (design in
+// ADR 0020 slice 5). Amount per objective is [GT] 25 per
+// milestone resident, capped at 500000 (the founding
+// treasury) so late milestones cannot dwarf the economy.
+// Payment is a function of the persisted paid high-water
+// mark only: objectives at or below the mark never pay
+// again (anti-farm on regression/re-meet), and the mark
+// never moves backwards. Wiring (snapshot v20 paid mark +
+// monthly payment in Sim) is slice 5b; nothing pays yet.
+inline constexpr int64_t kObjectiveGrantPerResident = 25;
+inline constexpr int64_t kObjectiveGrantCap = 500000;
+
+inline int64_t objective_grant_for_id(int64_t id) {
+  for (const ObjectiveDef& o : kObjectives) {
+    if (o.id != id) continue;
+    const int64_t raw =
+        o.population_at_least * kObjectiveGrantPerResident;
+    return raw < kObjectiveGrantCap ? raw
+                                    : kObjectiveGrantCap;
+  }
+  return 0;  // unknown id pays nothing, fail closed
+}
+
+struct ObjectiveGrantDue {
+  int64_t amount = 0;
+  int64_t new_paid = 0;  // paid mark after payment
+};
+
+inline ObjectiveGrantDue objective_grant_due(
+    int64_t paid, int64_t completed) {
+  if (paid < 0) paid = 0;
+  if (paid > kObjectiveCount) paid = kObjectiveCount;
+  if (completed < 0) completed = 0;
+  if (completed > kObjectiveCount) completed = kObjectiveCount;
+  ObjectiveGrantDue out;
+  out.new_paid = paid;
+  if (completed <= paid) return out;
+  for (int64_t id = paid + 1; id <= completed; ++id)
+    out.amount += objective_grant_for_id(id);
+  out.new_paid = completed;
+  return out;
+}
+
 }  // namespace astivale::sim

@@ -2542,6 +2542,36 @@ int main() {
       sim::ObjectiveTracker fresh;
       assert(fresh.observe(0) == 0);
       assert(fresh.observe(1) == 1);
+      // Grant core (slice 5a): exact amounts, cap, anti-farm.
+      assert(sim::objective_grant_for_id(1) == 25000);
+      assert(sim::objective_grant_for_id(2) == 125000);
+      assert(sim::objective_grant_for_id(3) == 250000);
+      assert(sim::objective_grant_for_id(4) == 500000);
+      assert(sim::objective_grant_for_id(7) == 500000);
+      assert(sim::objective_grant_for_id(0) == 0);
+      assert(sim::objective_grant_for_id(99) == 0);
+      assert(sim::objective_grant_for_id(-3) == 0);
+      auto g0 = sim::objective_grant_due(0, 0);
+      assert(g0.amount == 0 && g0.new_paid == 0);
+      auto g1 = sim::objective_grant_due(0, 1);
+      assert(g1.amount == 25000 && g1.new_paid == 1);
+      // Regression/re-meet never re-pays; mark never retreats.
+      auto g2 = sim::objective_grant_due(1, 0);
+      assert(g2.amount == 0 && g2.new_paid == 1);
+      auto g3 = sim::objective_grant_due(1, 1);
+      assert(g3.amount == 0 && g3.new_paid == 1);
+      // Multi-objective jump pays each id once, exact sum.
+      auto g4 = sim::objective_grant_due(1, 4);
+      assert(g4.amount == 125000 + 250000 + 500000);
+      assert(g4.new_paid == 4);
+      // Hostile marks clamp to [0, count], never overflow.
+      auto g5 = sim::objective_grant_due(-9, 99);
+      assert(g5.new_paid == sim::kObjectiveCount);
+      assert(g5.amount ==
+             25000 + 125000 + 250000 + 4 * 500000);
+      auto g6 = sim::objective_grant_due(99, 99);
+      assert(g6.amount == 0 &&
+             g6.new_paid == sim::kObjectiveCount);
     }
     // Placement grid (ADR 0021 slice 1): exact occupancy,
     // fail-closed hostile input, ground mapping consistent
