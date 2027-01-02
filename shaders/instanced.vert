@@ -51,8 +51,13 @@ vec3 palette(uint seed) {
     vec3 col = base * vary;
     if (backdrop) {
         float lum = dot(col, vec3(0.299, 0.587, 0.114));
-        col = mix(col, vec3(lum) * vec3(0.92, 0.98, 1.08), 0.62);
-        col *= 0.78;
+        // 2027-01-02 screenshot: 0.62/0.78 still let the
+        // backdrop slab dominate the founding town, so
+        // push backdrop near-monochrome and darker; the
+        // height/roof lightening below also skips backdrop
+        // seeds or it washes this treatment back out.
+        col = mix(col, vec3(lum) * vec3(0.92, 0.98, 1.08), 0.85);
+        col *= 0.62;
     }
     return col;
 }
@@ -65,14 +70,14 @@ void main() {
     vColor = palette(instSeed);
     // Taller buildings slightly lighter/cooler so downtown
     // separates from low suburbs (height tint, presentation).
-    if (instSeed != 7u && instSeed != 8u && instSeed != 9u && instSeed != 10u && instSeed != 11u && instSeed != 0xfffffffd && instSeed != 0xfffffffc) {
+    if ((instSeed & 0x80000000u) == 0u && instSeed != 7u && instSeed != 8u && instSeed != 9u && instSeed != 10u && instSeed != 11u && instSeed != 0xfffffffd && instSeed != 0xfffffffc) {
         float ht = clamp(instScale.y / 220.0, 0.0, 1.0);
         vColor = mix(vColor, vec3(0.78, 0.84, 0.90), ht * 0.35);
     }
     // Roofs darker than facades so blocks read from above;
     // tall roofs lighten toward sky so downtown separates
     // from the low roof plane instead of merging with it.
-    if (inNormal.y > 0.5 && instSeed != 7u && instSeed != 8u && instSeed != 9u && instSeed != 10u && instSeed != 11u && instSeed != 0xfffffffd && instSeed != 0xfffffffc) {
+    if (inNormal.y > 0.5 && (instSeed & 0x80000000u) == 0u && instSeed != 7u && instSeed != 8u && instSeed != 9u && instSeed != 10u && instSeed != 11u && instSeed != 0xfffffffd && instSeed != 0xfffffffc) {
         float ht = clamp(instScale.y / 220.0, 0.0, 1.0);
         vColor = mix(vColor, vec3(0.30, 0.31, 0.34), 0.45);
         vColor = mix(vColor, vec3(0.72, 0.78, 0.86), ht * 0.55);

@@ -177,10 +177,19 @@ void publish_district_info(const astivale::sim::Sim& sim) {
         static_cast<long long>(road.components),
         static_cast<long long>(road.access_milli),
         static_cast<long long>(road.edge_bonus_milli));
+    const int64_t service_capacity =
+        d.services.food_capacity + d.services.health_capacity +
+        d.services.education_capacity +
+        d.services.leisure_capacity + d.services.safety_capacity +
+        d.services.transport_capacity + d.services.green_capacity;
+    const std::string line =
+        std::string(buf) +
+        astivale::sim::district_seed_hint(d.residents, d.homes,
+                                          d.jobs, service_capacity);
     if (d.district >= 0 &&
         static_cast<size_t>(d.district) >= lines.size())
       lines.resize(static_cast<size_t>(d.district) + 1);
-    if (d.district >= 0) lines[static_cast<size_t>(d.district)] = buf;
+    if (d.district >= 0) lines[static_cast<size_t>(d.district)] = line;
   }
   // ADR 0020 slice 2: objective line from resident-weighted
   // utility across districts.

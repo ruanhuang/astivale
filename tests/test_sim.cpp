@@ -2612,6 +2612,19 @@ int main() {
       assert(sim::expansion_line(-3, -100, -1) ==
              "expansion: next D2 need pop 1000 (have 0) "
              "cost 50000 eligible=0 affordable=0");
+      // Empty-district seeding hint (slice 5): missing
+      // pieces named, inhabited district silent.
+      assert(sim::district_seed_hint(0, 0, 0, 0) ==
+             " hint=build-homes+jobs+services");
+      assert(sim::district_seed_hint(0, 10, 0, 0) ==
+             " hint=build-jobs+services");
+      assert(sim::district_seed_hint(0, 10, 5, 0) ==
+             " hint=build-services");
+      assert(sim::district_seed_hint(0, 10, 5, 3) ==
+             " hint=seeded-waiting-residents");
+      assert(sim::district_seed_hint(1, 0, 0, 0).empty());
+      assert(sim::district_seed_hint(-5, -1, -2, -3) ==
+             " hint=build-homes+jobs+services");
       // Expansion command (ADR 0026 slice 2): founding
       // pair 0+1, pop/treasury gates exact, stale id and
       // nonzero amount fail closed, snapshot keeps row 2.

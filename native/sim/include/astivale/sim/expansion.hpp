@@ -79,4 +79,28 @@ inline std::string expansion_line(int64_t district_count,
   return buf;
 }
 
+// ADR 0026 slice 5: empty-district seeding guidance. A
+// freshly founded district has no residents and silently
+// stays dead until the player seeds it; the district info
+// line appends what is still missing (homes, jobs, any
+// service capacity) while residents == 0. Pure function of
+// the summary numbers; negative inputs read as zero, an
+// inhabited or fully seeded district gets no hint.
+inline std::string district_seed_hint(int64_t residents,
+                                      int64_t homes,
+                                      int64_t jobs,
+                                      int64_t service_capacity) {
+  if (residents > 0) return "";
+  std::string missing;
+  auto add = [&missing](const char* what) {
+    if (!missing.empty()) missing += "+";
+    missing += what;
+  };
+  if (homes <= 0) add("homes");
+  if (jobs <= 0) add("jobs");
+  if (service_capacity <= 0) add("services");
+  if (missing.empty()) return " hint=seeded-waiting-residents";
+  return " hint=build-" + missing;
+}
+
 }  // namespace astivale::sim
