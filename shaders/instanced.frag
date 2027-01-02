@@ -30,6 +30,15 @@ void main() {
         if (fx > 0.18 && fx < 0.82 && fy > 0.28 && fy < 0.78)
             lit = mix(lit, vec3(0.13, 0.19, 0.27), 0.72);
     }
+    // Slice 8ad base ambient occlusion: building sides
+    // darken toward the ground contact line and lighten
+    // slightly at the parapet, so boxes sit on the plot
+    // instead of floating in one flat carpet tone.
+    if (building && abs(vNormal.y) < 0.5 && vScaleY > 3.0) {
+        float ao = mix(0.62, 1.0, smoothstep(0.0, 0.22, vLocal.y));
+        ao *= mix(1.0, 1.06, smoothstep(0.9, 1.0, vLocal.y));
+        lit *= ao;
+    }
     // Aerial perspective: far rows fade toward sky colour so
     // depth layers separate instead of one flat texture.
     float fog = clamp((vDepth - 2200.0) / 4200.0, 0.0, 1.0) * 0.18;  // was washing the city grey-blue (run 53149619575)

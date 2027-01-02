@@ -758,3 +758,28 @@ no intermediate APK to Nam.
   checker/border visible but city still reads as a flat
   carpet -- trees + window bands are the next lever,
   camera framing after that if still flat.
+- Slices 8ac-8ad camera pitch + base AO (local
+  2027-01-02): attract pitch 0.92 -> 0.80 rad (~46 deg,
+  one variable; framing lock width 1.73, town still
+  centred) so facades/window bands show instead of a
+  top-down carpet; fragment base ambient occlusion
+  darkens building sides toward the ground line.
+  Presentation only; sim/hash unchanged
+  (seed42 100k pop 2575 hash ddd29064b9f6f239).
+  Shader verdict pending CI screenshot.
+- Slice 8ae screenshot verdict (CI 53311887373,
+  2027-01-02): 8y-8ab compile/run on emulator (shell
+  pop=618, save ok, renderer ready, trees=27,
+  projected=299); seed shot HUD/policy readable but
+  trees/window bands are not discernible at attract
+  scale and the city still reads as a flat carpet with
+  backdrop dominating the top half -- 8ac lower pitch
+  (0.80 rad) + 8ad base AO are the next lever, already
+  written locally.
+- Slice 8af release-readiness audit (local 2027-01-02):
+  manifest has no launcher icon (platform default),
+  HUD/policy text is English-only in native overlay,
+  values-vi added with app name only. Icon + full
+  VI/EN HUD localisation are final-gate units, queued;
+  minSdk 29 / targetSdk 36 / landscape / no permissions
+  already match the master plan.

@@ -42,7 +42,12 @@ struct Camera {
   // 1.0 rad (CI 53258272196) read top-down/flat with
   // foreground streaks remaining, so back off one variable
   // to 0.92 rad; screenshot decides.
-  static constexpr float kAttractPitch = 0.92f;
+  // 0.80 rad (2027-01-02, slice 8ac): 0.92 read as a flat
+  // carpet in seed screenshots (CI 53310174384) even with
+  // checker/border; one pitch step lower (~46 deg) shows
+  // facades/window bands (8z) while staying above the
+  // 0.62 clean-shot floor. Screenshot decides.
+  static constexpr float kAttractPitch = 0.80f;
   // 1500 m frames the 512 m founding district (cleared in
   // the decorative scene, scene.hpp) with the backdrop
   // skyline behind it; 2500 m framed the whole 2.6 km
