@@ -48,7 +48,9 @@ ADR 0023 road cells + ADR 0024 new-city reset, all
 CI/emulator-verified 2027-01-02; founding-district
 presentation ADR 0025 option B: playable clearing,
 backdrop taper/thinning, warm founding plot, aggregate
-house projection wired into shell scene),
+house projection wired into shell scene, dynamic
+clearing by live district ids, backdrop desaturation
+flag so the playable town dominates),
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with

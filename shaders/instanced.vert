@@ -28,7 +28,12 @@ vec3 palette(uint seed) {
     if (seed == 0xfffffffeu) return vec3(0.85, 0.2, 0.16);  // blocked preview
     if (seed == 0xfffffffd) return vec3(0.13, 0.13, 0.15);  // asphalt road
     if (seed == 0xfffffffc) return vec3(0.62, 0.58, 0.52);  // projected house (muted)
-    uint h = seed * 2654435761u;
+    // Backdrop flag (bit 31, sentinels above matched
+    // first): decorative city desaturates toward grey-blue
+    // and darkens so the playable town dominates the frame
+    // (ADR 0025; foreground confetti in CI 53238610721).
+    bool backdrop = (seed & 0x80000000u) != 0u;
+    uint h = (seed & 0x7fffffffu) * 2654435761u;
     vec3 facades[8] = vec3[8](
         vec3(0.82, 0.80, 0.76),  // warm white
         vec3(0.76, 0.68, 0.56),  // sand
@@ -41,7 +46,13 @@ vec3 palette(uint seed) {
     );
     vec3 base = facades[(h >> 24) & 7u];
     float vary = 0.92 + float((h >> 16) & 31u) / 31.0 * 0.08;
-    return base * vary;
+    vec3 col = base * vary;
+    if (backdrop) {
+        float lum = dot(col, vec3(0.299, 0.587, 0.114));
+        col = mix(col, vec3(lum) * vec3(0.92, 0.98, 1.08), 0.62);
+        col *= 0.78;
+    }
+    return col;
 }
 
 void main() {

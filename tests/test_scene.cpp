@@ -19,6 +19,8 @@ int main() {
       if (in.scale[1] != 0.2f) return 4;
       continue;
     }
+    // Standing backdrop carries the desaturation flag.
+    if ((in.seed & kBackdropSeedBit) == 0u) return 120;
     if (in.scale[1] < 2.0f || in.scale[1] > 660.0f) return 4;  // x2.2 presentation heights
     if (in.scale[0] < 10.0f || in.scale[0] > 21.0f) return 5;
     if (in.scale[2] < 10.0f || in.scale[2] > 21.0f) return 6;
@@ -444,6 +446,11 @@ int main() {
     for (const auto& bi : built)
       if (bi.seed == 0xffffffffu || bi.scale[1] < 9.6f)
         return 77;
+    // Player buildings never carry the backdrop flag or a
+    // reserved ground seed (full palette colour in shader).
+    for (const auto& bi : built)
+      if ((bi.seed & kBackdropSeedBit) != 0u || bi.seed <= 9u)
+        return 121;
     std::printf("footprint ghost ok 2x2=4 amber\n");
   }
   // Tap preview ghost: valid amber 2-floor, blocked red,

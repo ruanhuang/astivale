@@ -21,6 +21,14 @@ struct Instance {
 };
 static_assert(sizeof(Instance) == 28, "instance stride must match shader");
 
+// Backdrop seed flag (ADR 0025 foreground readability,
+// 2027-01-02): standing decorative instances carry bit 31
+// so the shader desaturates/darkens the backdrop while
+// player buildings (bit clear) keep full palette colour.
+// Sentinel seeds 0xfffffffc..ff sit above this range and
+// are matched first in the shader.
+inline constexpr uint32_t kBackdropSeedBit = 0x80000000u;
+
 inline uint32_t hash32(uint32_t x) {
   x ^= x >> 16;
   x *= 0x7feb352du;
@@ -125,7 +133,7 @@ inline std::vector<Instance> make_city_scene(
       if (in.scale[0] > 21.0f) in.scale[0] = 21.0f;
       if (in.scale[2] > 21.0f) in.scale[2] = 21.0f;
     }
-    in.seed = h;
+    in.seed = h | kBackdropSeedBit;
     // Playable clearing (2027-01-02 readability audit): the
     // decorative city and the player's founding district
     // (512 m, centred on origin) occupied the same ground,
@@ -290,7 +298,11 @@ inline std::vector<Instance> make_placement_scene(
         in.scale[1] = occ ? 3.2f * static_cast<float>(3 + h % 16)
                           : 3.2f;
         // Ghost sentinel (seed 7 is the ground tint).
-        in.seed = res ? 0xffffffffu : h;
+        // Player buildings clear the backdrop bit and never
+        // collide with reserved ground seeds 7/8/9.
+        uint32_t player_seed = h & ~kBackdropSeedBit;
+        if (player_seed <= 9u) player_seed += 16u;
+        in.seed = res ? 0xffffffffu : player_seed;
         out.push_back(in);
       }
   }

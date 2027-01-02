@@ -124,3 +124,15 @@ the shell publishes a changed id list, so an expansion
 district clears its own plot instead of sitting buried
 in backdrop towers. Host test locks district 2 clearing,
 empty-list no-tint, and hostile-list safety.
+
+Dynamic clearing pushed 2027-01-02 (commit f81a901).
+Foreground desaturation written locally the same session
+(next push): standing backdrop instances carry seed bit
+31 (kBackdropSeedBit), player buildings clear it and
+never take reserved ground seeds 7/8/9; the vertex
+shader desaturates flagged instances 62% toward
+grey-blue luminance and darkens them to 78%, so the
+playable town keeps full palette colour and dominates
+the attract frame. Host tests lock the flag on standing
+backdrop and its absence on player buildings; GLSL and
+screenshot verdict wait for CI/emulator.
