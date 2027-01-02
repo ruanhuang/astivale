@@ -684,3 +684,11 @@ no intermediate APK to Nam.
   widened (old saves unaffected). Founding A/B: pop
   487/484/484, treasury +270k at 50/home over 12
   months -- lever usable, no accidental-collapse.
+- Slice 8f-8h (megacity levy twins, 2027-01-02, local):
+  8f pure audit (14M/month at 25/home, ~560k homes);
+  8g/8h paced twins cycles 18-24: 25/home pop 586679 /
+  utility 946 / treasury 482M, 10/home 664534 / 940 /
+  329.7M, default 1081053 / 914 / 190.3M. Levy trades
+  growth for treasury at scale; kept as player
+  trade-off [GT]; 8i levy_burden_hint names it on the
+  objective line at pop>=50000 + levy>=10/home.

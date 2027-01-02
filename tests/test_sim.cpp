@@ -2788,6 +2788,15 @@ int main() {
                  6322, 650, {0, 0, 0, 0, 0, 0, 0},
                  1000, 1000, 1000, 0, 0)
                  .empty());
+      // Slice 8i levy hint: silent founding/low levy,
+      // named at scale + high levy, hostile silent.
+      assert(sim::levy_burden_hint(49999, 25000).empty());
+      assert(sim::levy_burden_hint(50000, 9999).empty());
+      assert(sim::levy_burden_hint(50000, 10000) ==
+             " hint=levy-slows-growth");
+      assert(sim::levy_burden_hint(1081053, 25000) ==
+             " hint=levy-slows-growth");
+      assert(sim::levy_burden_hint(-1, -1).empty());
       // Tracker: baseline silent, growth announces once,
       // regression + re-meet never re-announces, hostile clamp.
       sim::ObjectiveTracker tr;
@@ -4695,6 +4704,8 @@ int main() {
               auto fooded = paced;  // slice 7s twin
               auto lean = paced;  // slice 7y twin
               auto staffed = paced;  // slice 8a twin
+              auto levied = paced;  // slice 8g twin
+              auto levied10 = paced;  // slice 8h twin
               // Slice 7p probe: objective-6/7 paced
               // extension. Continue the paced policy
               // seven more cycles from cycle 17
@@ -5244,6 +5255,233 @@ int main() {
                 if (cycle == 24) {
                   assert(sfood / sr == 951);
                   assert(staffed.treasury() == 354935707);
+                }
+              }
+              // Slice 8g probe: megacity levy twin.
+              // 8e raised the levy cap to 50/home with
+              // saturating burden; 8f sized it purely.
+              // Twin from cycle 17 at 25/home
+              // (25000 milli, burden 500+15000/160=593),
+              // all else paced, cycles 18-24: revenue
+              // vs growth/utility cost at megacity
+              // scale, objective 7 still clear?
+              levied.enqueue(
+                  {static_cast<int64_t>(
+                       levied.tick_count()) + 1,
+                   sim::CommandType::
+                       kSetPropertyTaxMilliPerHome,
+                   25000, 0});
+              for (int cycle = 18; cycle < 25; ++cycle) {
+                const int64_t pop_now =
+                    levied.population();
+                const int64_t ct = static_cast<int64_t>(
+                                       levied.tick_count()) +
+                                   1;
+                for (int32_t d : {0, 1, 2})
+                  for (const auto& c :
+                       sim::maintain_service_commands(
+                           d, 100000, ct))
+                    levied.enqueue(c);
+                for (int32_t d : {0, 1, 2}) {
+                  const int64_t grow =
+                      d == 1 ? pop_now / 32 : pop_now / 16;
+                  const int64_t serve =
+                      d == 1 ? pop_now / 12 : pop_now / 6;
+                  levied.enqueue({ct, sim::CommandType::
+                                          kBuildHomes,
+                                  grow, d});
+                  levied.enqueue({ct, sim::CommandType::
+                                          kAddJobs,
+                                  grow, d});
+                  levied.enqueue({ct, sim::CommandType::
+                                          kAddPowerCapacity,
+                                  serve, d});
+                  levied.enqueue({ct, sim::CommandType::
+                                          kAddWaterCapacity,
+                                  serve, d});
+                  for (auto type :
+                       {sim::CommandType::
+                            kAddFoodCapacity,
+                        sim::CommandType::
+                            kAddHealthCapacity,
+                        sim::CommandType::
+                            kAddEducationCapacity,
+                        sim::CommandType::
+                            kAddLeisureCapacity,
+                        sim::CommandType::
+                            kAddSafetyCapacity,
+                        sim::CommandType::
+                            kAddTransportCapacity,
+                        sim::CommandType::
+                            kAddGreenCapacity})
+                    levied.enqueue({ct, type, serve, d});
+                }
+                levied.tick();
+                for (int i = 0; i < 6 * 3600 - 1; ++i)
+                  levied.tick();
+                const auto vsums = sim::district_summaries(
+                    levied.cohorts(), levied.districts(),
+                    sim::deficit_austerity_milli(
+                        levied.treasury()),
+                    &levied.construction_queue());
+                int64_t vw = 0, vr = 0;
+                for (const auto& d : vsums) {
+                  vw += d.utility_milli * d.residents;
+                  vr += d.residents;
+                }
+                std::printf(
+                    "seed-obj6-levied cycle=%d pop=%lld "
+                    "city_util=%lld treasury=%lld "
+                    "levy_month=%lld\n",
+                    cycle, (long long)vr,
+                    (long long)(vr > 0 ? vw / vr : 0),
+                    (long long)levied.treasury(),
+                    (long long)levied.last_budget()
+                        .property_tax);
+                assert(vr > 0);
+                assert(levied.property_tax_milli_per_home()
+                       == 25000);
+                // Exact (slice 8g): 25/home levy is a
+                // treasury lever with a steep growth
+                // price at megacity scale -- treasury
+                // 482M vs paced 190M and utility 946
+                // vs 914 (slower growth, less dilution)
+                // but pop 586679 vs 1081053, so
+                // objective 7 (1M) does NOT clear by
+                // cycle 24; objective 6 (500k/650)
+                // clears cycle 23. Migration is the
+                // growth engine and burden 593 milli
+                // bites it directly; founding A/B (8e)
+                // understated the cost because natural
+                // increase dominates there.
+                static const int64_t kLeviedPop[7] = {
+                    280960, 306730, 344704, 392004,
+                    447820, 512404, 586679};
+                static const int64_t kLeviedUtil[7] = {
+                    949, 955, 957, 956, 954, 951, 946};
+                assert(vr == kLeviedPop[cycle - 18]);
+                assert(vw / vr == kLeviedUtil[cycle - 18]);
+                if (cycle == 23)
+                  assert(sim::evaluate_objectives(
+                             vr, levied.treasury(),
+                             vw / vr)
+                             .completed >= 6);
+                if (cycle == 24) {
+                  assert(levied.treasury() == 482269151);
+                  assert(levied.last_budget()
+                             .property_tax == 10279244);
+                  assert(sim::evaluate_objectives(
+                             vr, levied.treasury(),
+                             vw / vr)
+                             .completed < 7);
+                }
+              }
+              // Slice 8h probe: levy 10/home twin.
+              // 8e raised the levy cap to 50/home with
+              // saturating burden; 8f sized it purely.
+              // Twin from cycle 17 at 10/home (old cap, burden 500),
+              // all else paced, cycles 18-24: revenue
+              // vs growth/utility cost at megacity
+              // scale, objective 7 still clear?
+              levied10.enqueue(
+                  {static_cast<int64_t>(
+                       levied10.tick_count()) + 1,
+                   sim::CommandType::
+                       kSetPropertyTaxMilliPerHome,
+                   10000, 0});
+              for (int cycle = 18; cycle < 25; ++cycle) {
+                const int64_t pop_now =
+                    levied10.population();
+                const int64_t ct = static_cast<int64_t>(
+                                       levied10.tick_count()) +
+                                   1;
+                for (int32_t d : {0, 1, 2})
+                  for (const auto& c :
+                       sim::maintain_service_commands(
+                           d, 100000, ct))
+                    levied10.enqueue(c);
+                for (int32_t d : {0, 1, 2}) {
+                  const int64_t grow =
+                      d == 1 ? pop_now / 32 : pop_now / 16;
+                  const int64_t serve =
+                      d == 1 ? pop_now / 12 : pop_now / 6;
+                  levied10.enqueue({ct, sim::CommandType::
+                                          kBuildHomes,
+                                  grow, d});
+                  levied10.enqueue({ct, sim::CommandType::
+                                          kAddJobs,
+                                  grow, d});
+                  levied10.enqueue({ct, sim::CommandType::
+                                          kAddPowerCapacity,
+                                  serve, d});
+                  levied10.enqueue({ct, sim::CommandType::
+                                          kAddWaterCapacity,
+                                  serve, d});
+                  for (auto type :
+                       {sim::CommandType::
+                            kAddFoodCapacity,
+                        sim::CommandType::
+                            kAddHealthCapacity,
+                        sim::CommandType::
+                            kAddEducationCapacity,
+                        sim::CommandType::
+                            kAddLeisureCapacity,
+                        sim::CommandType::
+                            kAddSafetyCapacity,
+                        sim::CommandType::
+                            kAddTransportCapacity,
+                        sim::CommandType::
+                            kAddGreenCapacity})
+                    levied10.enqueue({ct, type, serve, d});
+                }
+                levied10.tick();
+                for (int i = 0; i < 6 * 3600 - 1; ++i)
+                  levied10.tick();
+                const auto vsums = sim::district_summaries(
+                    levied10.cohorts(), levied10.districts(),
+                    sim::deficit_austerity_milli(
+                        levied10.treasury()),
+                    &levied10.construction_queue());
+                int64_t vw = 0, vr = 0;
+                for (const auto& d : vsums) {
+                  vw += d.utility_milli * d.residents;
+                  vr += d.residents;
+                }
+                std::printf(
+                    "seed-obj6-levied10 cycle=%d pop=%lld "
+                    "city_util=%lld treasury=%lld "
+                    "levy_month=%lld\n",
+                    cycle, (long long)vr,
+                    (long long)(vr > 0 ? vw / vr : 0),
+                    (long long)levied10.treasury(),
+                    (long long)levied10.last_budget()
+                        .property_tax);
+                assert(vr > 0);
+                assert(levied10.property_tax_milli_per_home()
+                       == 10000);
+                // Exact (slice 8h): even the old cap
+                // 10/home trades growth for treasury
+                // at megacity scale -- pop 664534 vs
+                // paced 1081053, treasury 329.7M vs
+                // 190.3M, utility 940 vs 914. The
+                // burden curve (rate/20 to 500 at
+                // 10/home) makes levy a deliberate
+                // late-game treasury lever: objective
+                // 7 wants it low, treasury objectives
+                // want it high. Kept as a player
+                // trade-off [GT], not retuned blind;
+                // HUD must show the trade-off.
+                static const int64_t kLevied10Pop[7] = {
+                    289933, 324332, 371020, 428024,
+                    495311, 573721, 664534};
+                static const int64_t kLevied10Util[7] = {
+                    946, 951, 952, 950, 948, 945, 940};
+                assert(vr == kLevied10Pop[cycle - 18]);
+                assert(vw / vr == kLevied10Util[cycle - 18]);
+                if (cycle == 24) {
+                  assert(levied10.treasury() == 329714182);
+                  assert(levied10.last_budget()
+                             .property_tax == 4367589);
                 }
               }
               // Slice 7o probe: housing headroom. Paced

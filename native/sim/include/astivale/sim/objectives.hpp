@@ -274,4 +274,22 @@ inline std::string utility_dilution_hint_named(
   return out;
 }
 
+// Slice 8i: levy trade-off hint. The 8g/8h megacity
+// twins showed levy >= 10/home trading growth for
+// treasury at scale (pop 664534 vs 1081053 paced at
+// 10/home) while the founding A/B (8e) showed almost
+// no cost -- a player who raised the levy early gets
+// no signal when it starts binding. Above 50000
+// residents (migration-driven growth, admin-overhead
+// threshold) and levy >= 10/home, name the trade-off
+// on the objective line. Pure, fail-closed on hostile
+// inputs.
+inline std::string levy_burden_hint(
+    int64_t population,
+    int64_t property_tax_milli_per_home) {
+  if (population < 50000) return "";
+  if (property_tax_milli_per_home < 10000) return "";
+  return " hint=levy-slows-growth";
+}
+
 }  // namespace astivale::sim

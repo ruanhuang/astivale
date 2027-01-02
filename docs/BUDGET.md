@@ -103,8 +103,15 @@ Monthly step, after wage income assignment:
   becomes a real second revenue leg. Shell steps gain
   10000/25000. Slice 8f pure audit: at ~560k weighted
   homes the levy is 14M/month at 25/home and 28M at
-  cap, beside 70.4M income tax. Full megacity twin at
-  25/home still queued.
+  cap, beside 70.4M income tax.
+- Megacity levy twins (slices 8g-8h, 2027-01-02, local):
+  paced policy cycles 18-24 at 25/home ends pop 586679 /
+  utility 946 / treasury 482M (objective 7 missed,
+  objective 6 clears cycle 23); at 10/home pop 664534 /
+  940 / 329.7M; paced default 1/home pop 1081053 / 914 /
+  190.3M. Levy is a deliberate growth-for-treasury
+  trade-off at scale (migration is the growth engine,
+  burden bites it), kept [GT]; HUD must surface it.
 - Not yet: business/consumption taxes, loan principal/
   credit limits, construction queue/time.
 

@@ -289,7 +289,10 @@ void publish_district_info(const astivale::sim::Sim& sim) {
           power_worst, water_worst, condition_worst,
           residents > 0 ? housing_weighted / residents
                         : 0,
-          staffing_worst);
+          staffing_worst) +
+      astivale::sim::levy_burden_hint(
+          sim.population(),
+          sim.property_tax_milli_per_home());
   // Slice 3: announce each newly completed objective once
   // (log evidence + toast queue for Kotlin). Log the
   // objective line itself only when it changes.
