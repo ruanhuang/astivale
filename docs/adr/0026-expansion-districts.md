@@ -296,3 +296,28 @@ no intermediate APK to Nam.
   population/building throughout. Open playable-loop
   question moves to HUD guidance for months 1-4
   (what the player should do before the gate).
+
+- Slice 6i (early-build probe, 2027-01-02, host
+  test, local pile): HUD hint=grow-build-homes+jobs
+  shows from month 1, but idle already gates at
+  month 4 (slice 6h) -- is the hint asking for
+  useless spend? Building +500 homes/+300 jobs in
+  D0 at start (19000 at x5) reaches pop 1000 at
+  month 2 (1035) instead of month 4, and treasury
+  is higher than idle by month 4 (522160 vs
+  395540) because extra residents repay the build
+  in tax. The hint is honest and the months 1-4
+  loop has a real decision: build to expand sooner,
+  or wait and bank the surplus. No tune [GT].
+
+- Slice 6j (full-loop probe, 2027-01-02, host
+  test, local pile): shell start -> idle to D2 gate
+  month 4 -> found + seed D2 -> no further builds.
+  D3 gate reached at month 12 total (pop 2009,
+  treasury 841250), unlike the synthetic slice-6c
+  city that asymptoted below 2000: the still-
+  growing founding pair supplies the difference.
+  Fresh-city expansion cadence [GT]: D2 at month 4
+  idle / month 2 building early (6i), D3 at month
+  12 after one seed. Money never binds; the loop
+  is pop-paced throughout, consistent with 6f-6h.

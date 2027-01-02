@@ -130,7 +130,7 @@ class MainActivity : GameActivity() {
     // stats tick: in onCreate the sim thread has not published
     // district info yet (len=0 in run 53191031768).
     private var camSmokePending = false
-    private var hudDistrictLogged = -1
+    private var hudInfoLogged = ""
     private fun paletteAmount(): Long =
         maxOf(1L, palette[paletteIndex].defaultAmount *
             amountSteps[paletteStep] / 100)
@@ -176,9 +176,14 @@ class MainActivity : GameActivity() {
                 val count = nativeDistrictCount().coerceIn(1, 64)
                 if (paletteDistrict >= count) paletteDistrict = 0
                 val info = nativeDistrictInfo(paletteDistrict)
+                // Log on info change, not once per
+                // district: first tick can precede the
+                // scripted tool applying (CI 53275192478
+                // logged D2 queued=0, hint never updated
+                // in logcat, smoke grep missed).
                 if (info.isNotEmpty() &&
-                    hudDistrictLogged != paletteDistrict) {
-                    hudDistrictLogged = paletteDistrict
+                    hudInfoLogged != info) {
+                    hudInfoLogged = info
                     Log.i(TAG, "astivale hud district " +
                         "d=$paletteDistrict info=$info")
                 }
@@ -210,11 +215,11 @@ class MainActivity : GameActivity() {
                 (if (objective.isEmpty()) "" else "\n" + objective) +
                 (if (expansion.isEmpty()) "" else "\n" + expansion) +
                 (if (districtInfo.isEmpty()) "" else "\n" + districtInfo) +
-                // HUD compact: thermal + tap hint share
-                // one line (overlay covered the top
-                // third of the emulator frame).
-                "\nthermal=" + thermalStatus + severe +
-                " tap overlay: 12k/16k/20k" +
+                // HUD compact: thermal rides on the
+                // district line; tap-instance debug
+                // hint dropped (overlay took the top
+                // ~45% of the emulator frame).
+                " thermal=" + thermalStatus + severe +
                 if (paletteFeedback.isEmpty()) "" else "\n" + paletteFeedback
             handler.postDelayed(this, 1000)
         }

@@ -3247,6 +3247,101 @@ int main() {
         assert(active.treasury() ==
                gate_treasury - 50000 - 111500);
         assert(active.treasury() > 200000);
+        // Early-build probe (slice 6i): HUD says
+        // hint=grow-build-homes+jobs from month 1, but
+        // idle already gates at month 4 via zoning.
+        // Does building +500 homes/+300 jobs in D0 at
+        // start reach pop 1000 sooner, or is the hint
+        // asking for spend that changes nothing?
+        auto early = shell_start();
+        early.enqueue({1, sim::CommandType::kBuildHomes,
+                       500, 0});
+        early.enqueue({1, sim::CommandType::kAddJobs,
+                       300, 0});
+        int64_t early_gate = -1;
+        for (int month = 1; month <= 6; ++month) {
+          for (int i = 0; i < 3600; ++i) early.tick();
+          std::printf(
+              "shell-start early-build m%d pop=%lld "
+              "treasury=%lld\n",
+              month,
+              static_cast<long long>(early.population()),
+              static_cast<long long>(early.treasury()));
+          if (early_gate < 0 &&
+              early.population() >= 1000)
+            early_gate = month;
+        }
+        std::printf("shell-start early_gate=%lld\n",
+                    static_cast<long long>(early_gate));
+        // Hint is honest: early building halves the
+        // wait (gate month 2 vs idle month 4) and the
+        // extra residents repay the 19000 build cost
+        // in tax within the same window (treasury at
+        // month 4 is higher than idle despite spend).
+        assert(early_gate == 2);
+        assert(early.treasury() > 600000);
+        // Full-loop probe (slice 6j): shell start ->
+        // idle to D2 gate (month 4) -> found + seed D2
+        // -> how many more months to the D3 gate with
+        // no further builds? Slice 6c seeded from a
+        // synthetic pop-1000 city and asymptoted; the
+        // real start has the founding pair still
+        // growing, so the answer may differ.
+        auto loop = shell_start();
+        for (int i = 0; i < 4 * 3600; ++i) loop.tick();
+        const int64_t lt0 =
+            static_cast<int64_t>(loop.tick_count()) + 1;
+        loop.enqueue({lt0, sim::CommandType::kFoundDistrict,
+                      0, 2});
+        loop.tick();
+        assert(loop.districts().size() == 3);
+        const int64_t lt1 =
+            static_cast<int64_t>(loop.tick_count()) + 1;
+        loop.enqueue({lt1, sim::CommandType::kBuildHomes,
+                      500, 2});
+        loop.enqueue({lt1, sim::CommandType::kAddJobs,
+                      300, 2});
+        loop.enqueue({lt1,
+                      sim::CommandType::kAddFoodCapacity,
+                      500, 2});
+        loop.enqueue({lt1,
+                      sim::CommandType::kAddHealthCapacity,
+                      500, 2});
+        loop.enqueue(
+            {lt1, sim::CommandType::kAddEducationCapacity,
+             500, 2});
+        loop.enqueue({lt1,
+                      sim::CommandType::kAddPowerCapacity,
+                      500, 2});
+        loop.enqueue({lt1,
+                      sim::CommandType::kAddWaterCapacity,
+                      500, 2});
+        int64_t d3_month = -1;
+        for (int month = 5; month <= 24; ++month) {
+          for (int i = 0; i < 3600; ++i) loop.tick();
+          const auto q = sim::expansion_quote(
+              3, loop.population(), loop.treasury());
+          std::printf(
+              "shell-start loop m%d pop=%lld "
+              "treasury=%lld eligible=%d affordable=%d\n",
+              month,
+              static_cast<long long>(loop.population()),
+              static_cast<long long>(loop.treasury()),
+              q.eligible ? 1 : 0, q.affordable ? 1 : 0);
+          assert(loop.treasury() >= 0);
+          if (d3_month < 0 && q.eligible && q.affordable)
+            d3_month = month;
+        }
+        std::printf("shell-start d3_month=%lld\n",
+                    static_cast<long long>(d3_month));
+        // One seed carries the real start to D3:
+        // gate at month 12 total (8 months after
+        // founding D2), treasury 841250 -- the still-
+        // growing founding pair supplies what the
+        // synthetic slice-6c city lacked. Expansion
+        // cadence from a fresh city: D2 month 4
+        // (month 2 if building early), D3 month 12.
+        assert(d3_month == 12);
       }
       // Grant wiring (slice 5b): twin cities past 1k pop,
       // one with paid mark preset. After one month the

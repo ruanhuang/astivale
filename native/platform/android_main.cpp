@@ -924,27 +924,29 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
     std::snprintf(buf, sizeof(buf), "Astivale P3: starting...");
   } else {
     const auto f = r->frame_stats();
-    std::snprintf(buf, sizeof(buf),
-                  "Astivale P3 v0.0.3 instances=%u frames=%llu\n"
-                  "frame ms p50=%.1f p95=%.1f p99=%.1f save=%s\n"
-                  "tick=%lld pop=%lld treasury=%lld speed=%u tools=%lld\n%s",
-                  f.instances,
-                  static_cast<unsigned long long>(f.total_frames),
-                  static_cast<double>(f.p50_ms),
-                  static_cast<double>(f.p95_ms),
-                  static_cast<double>(f.p99_ms),
-                  g_save_state.load() == 1   ? "ok"
-                  : g_save_state.load() == 2 ? "FAIL"
-                                             : "pending",
-                  static_cast<long long>(g_live_tick.load()),
-                  static_cast<long long>(
-                      g_live_population.load()),
-                  static_cast<long long>(
-                      g_live_treasury.load()),
-                  g_speed.load(),
-                  static_cast<long long>(
-                      g_applied_tools.load()),
-                  f.status.data());
+    // HUD compact (2027-01-02 screenshot: overlay took
+    // the top ~45% of the frame): two stats lines.
+    // Player numbers first; frame p95 + save state
+    // stay as perf/save evidence; renderer status
+    // shows only when it is not the healthy ready
+    // line, so failures stay visible on screen.
+    const bool ready =
+        std::string(f.status.data()) == "ready: rendering";
+    std::snprintf(
+        buf, sizeof(buf),
+        "pop=%lld treasury=%lld speed=%u save=%s\n"
+        "frame ms p50=%.1f p95=%.1f tick=%lld tools=%lld%s%s",
+        static_cast<long long>(g_live_population.load()),
+        static_cast<long long>(g_live_treasury.load()),
+        g_speed.load(),
+        g_save_state.load() == 1   ? "ok"
+        : g_save_state.load() == 2 ? "FAIL"
+                                   : "pending",
+        static_cast<double>(f.p50_ms),
+        static_cast<double>(f.p95_ms),
+        static_cast<long long>(g_live_tick.load()),
+        static_cast<long long>(g_applied_tools.load()),
+        ready ? "" : "\n", ready ? "" : f.status.data());
   }
   return env->NewStringUTF(buf);
 }
