@@ -3377,6 +3377,158 @@ int main() {
           // dilutes to ~500 -- utility is a per-
           // district treadmill, not a one-time fix.
           assert(sums[2].utility_milli == 669);
+          // Slice 6u probe: objective 3 reads resident-
+          // weighted citywide utility (sim.cpp/android
+          // shell), not the best district. D2 at 669
+          // must not mask the founding pair ~500.
+          int64_t wsum = 0, rsum = 0, umin = 1000;
+          for (const auto& d : sums) {
+            wsum += d.utility_milli * d.residents;
+            rsum += d.residents;
+            if (d.residents > 0 &&
+                d.utility_milli < umin)
+              umin = d.utility_milli;
+          }
+          const int64_t city_util =
+              rsum > 0 ? wsum / rsum : 0;
+          std::printf(
+              "seed-full2 city_util=%lld min_util=%lld "
+              "pop=%lld\n",
+              (long long)city_util, (long long)umin,
+              (long long)rsum);
+          assert(city_util == 557);
+          assert(umin == 495);
+          assert(rsum == 2656);
+          assert(umin < city_util);
+          assert(city_util < sums[2].utility_milli);
+        }
+        // Slice 6v probe: rotate the service round to
+        // the founding pair (+500 all seven in D0 and
+        // D1), twelve more months: does citywide
+        // utility clear 600, or does D2 dilute below
+        // while they recover (whack-a-mole)?
+        {
+          const int64_t before = active.treasury();
+          const int64_t t = static_cast<int64_t>(
+                                active.tick_count()) +
+                            1;
+          for (int64_t d : {0, 1})
+            for (auto type :
+                 {sim::CommandType::kAddFoodCapacity,
+                  sim::CommandType::
+                      kAddHealthCapacity,
+                  sim::CommandType::
+                      kAddEducationCapacity,
+                  sim::CommandType::
+                      kAddLeisureCapacity,
+                  sim::CommandType::
+                      kAddSafetyCapacity,
+                  sim::CommandType::
+                      kAddTransportCapacity,
+                  sim::CommandType::
+                      kAddGreenCapacity})
+              active.enqueue({t, type, 500,
+                              static_cast<int32_t>(d)});
+          active.tick();
+          std::printf(
+              "seed-full3 round cost=%lld "
+              "treasury=%lld\n",
+              (long long)(before - active.treasury()),
+              (long long)active.treasury());
+          for (int i = 0; i < 12 * 3600 - 1; ++i)
+            active.tick();
+          const auto sums = sim::district_summaries(
+              active.cohorts(), active.districts(),
+              sim::deficit_austerity_milli(
+                  active.treasury()),
+              &active.construction_queue());
+          int64_t wsum = 0, rsum = 0;
+          for (const auto& d : sums) {
+            std::printf(
+                "seed-full3 d%lld res=%lld "
+                "util=%lld\n",
+                (long long)d.district,
+                (long long)d.residents,
+                (long long)d.utility_milli);
+            wsum += d.utility_milli * d.residents;
+            rsum += d.residents;
+          }
+          std::printf(
+              "seed-full3 city_util=%lld pop=%lld "
+              "treasury=%lld\n",
+              (long long)(rsum > 0 ? wsum / rsum : 0),
+              (long long)rsum,
+              (long long)active.treasury());
+          // Exact: rotating rounds lift citywide
+          // 557 -> 582 but still below 600; D0 (1599
+          // residents) only reaches 540 on the same
+          // +500 round that takes D1 (350) to 666 --
+          // rounds must scale with district size.
+          assert(rsum == 2963);
+          assert(wsum / rsum == 582);
+          assert(sums[0].utility_milli == 540);
+          assert(sums[1].utility_milli == 666);
+          assert(sums[2].utility_milli == 622);
+        }
+        // Slice 6w probe: a double round (+1000 all
+        // seven) in D0 alone, twelve months: does
+        // size-scaled service clear citywide 600?
+        {
+          const int64_t before = active.treasury();
+          const int64_t t = static_cast<int64_t>(
+                                active.tick_count()) +
+                            1;
+          for (auto type :
+               {sim::CommandType::kAddFoodCapacity,
+                sim::CommandType::kAddHealthCapacity,
+                sim::CommandType::
+                    kAddEducationCapacity,
+                sim::CommandType::kAddLeisureCapacity,
+                sim::CommandType::kAddSafetyCapacity,
+                sim::CommandType::
+                    kAddTransportCapacity,
+                sim::CommandType::kAddGreenCapacity})
+            active.enqueue({t, type, 1000, 0});
+          active.tick();
+          std::printf(
+              "seed-full4 round cost=%lld "
+              "treasury=%lld\n",
+              (long long)(before - active.treasury()),
+              (long long)active.treasury());
+          for (int i = 0; i < 12 * 3600 - 1; ++i)
+            active.tick();
+          const auto sums = sim::district_summaries(
+              active.cohorts(), active.districts(),
+              sim::deficit_austerity_milli(
+                  active.treasury()),
+              &active.construction_queue());
+          int64_t wsum = 0, rsum = 0;
+          for (const auto& d : sums) {
+            std::printf(
+                "seed-full4 d%lld res=%lld "
+                "util=%lld\n",
+                (long long)d.district,
+                (long long)d.residents,
+                (long long)d.utility_milli);
+            wsum += d.utility_milli * d.residents;
+            rsum += d.residents;
+          }
+          std::printf(
+              "seed-full4 city_util=%lld pop=%lld "
+              "treasury=%lld\n",
+              (long long)(rsum > 0 ? wsum / rsum : 0),
+              (long long)rsum,
+              (long long)active.treasury());
+          // Exact: size-scaled round clears the
+          // floor everywhere (606/608/600, citywide
+          // 604 at pop 3150). Objective 3's utility
+          // leg is reachable at ~3k pop with rotating
+          // size-scaled service rounds; treasury
+          // still grows (3.08M) -- money never binds.
+          assert(rsum == 3150);
+          assert(wsum / rsum == 604);
+          for (const auto& d : sums)
+            assert(d.utility_milli >= 600);
         }
         // Early-build probe (slice 6i): HUD says
         // hint=grow-build-homes+jobs from month 1, but

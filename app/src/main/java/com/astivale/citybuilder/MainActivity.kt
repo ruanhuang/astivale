@@ -320,8 +320,12 @@ class MainActivity : GameActivity() {
             // Compact HUD: stats stay readable in smoke
             // screenshots without covering the town plot.
             setBackgroundColor(0x66000000.toInt())
-            textSize = 12f
-            setPadding(16, 10, 16, 10)
+            textSize = 11f
+            // Top inset clears the status bar: the pop
+            // line was hidden behind it in the seed
+            // screenshot (CI 53281102368).
+            val density = resources.displayMetrics.density
+            setPadding(16, (30 * density).toInt() + 6, 16, 8)
             text = "Astivale P3: starting..."
             // Tap cycles 12k -> 16k -> 20k so the device gate can
             // reach the stretch count on a phone without adb.

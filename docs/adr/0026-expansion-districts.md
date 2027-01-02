@@ -427,3 +427,25 @@ no intermediate APK to Nam.
   495/506 in the same year. Utility is a per-district
   treadmill: the 6q named hint plus repeat service
   rounds are the intended loop. No tune [GT].
+
+- Slice 6u (citywide utility probe, 2027-01-02, host
+  test): objective 3 reads resident-weighted citywide
+  utility, not the best district. After the 6t round
+  D2 sits at 669 but citywide is 557 (min 495, pop
+  2656) -- one district's round cannot carry the
+  objective.
+- Slice 6v (rotating rounds probe, 2027-01-02, host
+  test): +500 all-seven rounds in D0+D1 (230000) and
+  twelve months lift citywide 557 -> 582, still below
+  600. Same round, different size: D1 (350 residents)
+  reaches 666, D0 (1599) only 540; D2 holds 622.
+  Service rounds must scale with district population.
+- Slice 6w (size-scaled round probe, 2027-01-02, host
+  test): a double round (+1000 all seven, 230000) in
+  D0 alone and twelve months clears the floor in
+  every district (606/608/600, citywide 604, pop
+  3150, treasury 3081842). Objective 3's utility leg
+  is reachable well before its 10000 population leg
+  with rotating size-scaled rounds; the named
+  weakest-services hint (6q) plus district size is
+  the guidance the player needs. No tune [GT].

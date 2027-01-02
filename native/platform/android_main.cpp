@@ -160,8 +160,10 @@ void publish_district_info(const astivale::sim::Sim& sim) {
         astivale::sim::road_reading(sim.roads(), d.district);
     std::snprintf(
         buf, sizeof(buf),
-        "D%d pop=%lld homes=%lld jobs=%lld employed=%lld "
-        "unemployed=%lld utility=%lld worst_service_tier=%lld "
+        // HUD compact: short labels, same fields/order
+        // (smoke greps only the D<n> prefix + hint).
+        "D%d pop=%lld homes=%lld jobs=%lld emp=%lld "
+        "unemp=%lld util=%lld tier=%lld "
         "queued=%lld cells=%lld/%lld roads=%lld/%lld "
         "access=%lld edge=%lld",
         d.district, static_cast<long long>(d.residents),
