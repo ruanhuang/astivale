@@ -2914,6 +2914,37 @@ int main() {
               quote.eligible ? 1 : 0,
               quote.affordable ? 1 : 0);
         }
+        // Treasury-surplus probe (slice 6e): decompose
+        // the month-12 budget so the ~40k/month surplus
+        // is explained, not just observed. Invariants:
+        // decomposition sums exactly, city is solvent
+        // and net-positive, and the D3 founding cost is
+        // only a few months of surplus (money must not
+        // be the pacing constraint, slice 6c) -- the
+        // printed split is the balance evidence [GT].
+        {
+          const auto& b = seeded.last_budget();
+          std::printf(
+              "treasury probe m12 tax=%lld property=%lld "
+              "fares=%lld upkeep=%lld interest=%lld "
+              "net=%lld balance=%lld\n",
+              static_cast<long long>(b.tax_revenue),
+              static_cast<long long>(b.property_tax),
+              static_cast<long long>(b.fare_revenue),
+              static_cast<long long>(b.upkeep),
+              static_cast<long long>(b.debt_interest),
+              static_cast<long long>(b.net),
+              static_cast<long long>(b.balance_after));
+          assert(b.applied && !b.deficit);
+          assert(b.net == b.tax_revenue + b.property_tax +
+                              b.fare_revenue - b.upkeep -
+                              b.debt_interest);
+          assert(b.net > 0 && b.upkeep > 0);
+          assert(b.debt_interest == 0);
+          // Founding D3 (100000) costs under four months
+          // of surplus at this size.
+          assert(100000 < 4 * b.net);
+        }
         // Seeding alone asymptotes below the D3 gate
         // (pop 1573 at month 12, gap closing ~4/month):
         // the gate must still be reachable by ordinary
@@ -2965,6 +2996,56 @@ int main() {
         assert(seeded.last_expansion().reason == 0);
         assert(seeded.last_expansion().cost == 100000);
         assert(money_before - seeded.treasury() >= 100000);
+        // Larger-city balance probe (slice 6e): seed D3
+        // with the bundle amounts and run a year; does
+        // net per resident hold as the city grows, or
+        // does upkeep catch up? Printed split is the
+        // evidence; invariants only (solvent, exact
+        // decomposition, D3 inhabited).
+        {
+          const int64_t t3 =
+              static_cast<int64_t>(seeded.tick_count()) + 1;
+          seeded.enqueue({t3, sim::CommandType::kBuildHomes,
+                          500, 3});
+          seeded.enqueue(
+              {t3, sim::CommandType::kAddJobs, 300, 3});
+          seeded.enqueue({t3,
+                          sim::CommandType::kAddFoodCapacity,
+                          500, 3});
+          seeded.enqueue(
+              {t3, sim::CommandType::kAddHealthCapacity,
+               500, 3});
+          seeded.enqueue(
+              {t3, sim::CommandType::kAddEducationCapacity,
+               500, 3});
+          seeded.enqueue(
+              {t3, sim::CommandType::kAddPowerCapacity, 500,
+               3});
+          seeded.enqueue(
+              {t3, sim::CommandType::kAddWaterCapacity, 500,
+               3});
+          for (int i = 0; i < 12 * 3600; ++i) seeded.tick();
+          const auto sums3 = sim::district_summaries(
+              seeded.cohorts(), seeded.districts());
+          const auto& b = seeded.last_budget();
+          std::printf(
+              "treasury probe m30 pop=%lld D3=%lld tax=%lld "
+              "property=%lld upkeep=%lld net=%lld "
+              "balance=%lld\n",
+              static_cast<long long>(seeded.population()),
+              static_cast<long long>(sums3[3].residents),
+              static_cast<long long>(b.tax_revenue),
+              static_cast<long long>(b.property_tax),
+              static_cast<long long>(b.upkeep),
+              static_cast<long long>(b.net),
+              static_cast<long long>(b.balance_after));
+          assert(sums3.size() == 4);
+          assert(sums3[3].residents > 100);
+          assert(b.applied && !b.deficit && b.net > 0);
+          assert(b.net == b.tax_revenue + b.property_tax +
+                              b.fare_revenue - b.upkeep -
+                              b.debt_interest);
+        }
       }
       }
       // Grant wiring (slice 5b): twin cities past 1k pop,

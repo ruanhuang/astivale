@@ -210,3 +210,23 @@ no intermediate APK to Nam.
   smoke greps the D3 line carrying the growth hint
   after founding D2 (treasury ~587k at that point in
   CI 53259243906-era logs, so D3 is affordable).
+
+- Slice 6e (treasury-surplus probe, 2027-01-02, host
+  test): month-12 budget of the seeded city decomposes
+  as tax 45000 + property 884 + fares 0 - upkeep 5800
+  - interest 0 = net 40084/month at pop 1573 (balance
+  892828). Upkeep is ~13% of revenue, so the D3
+  founding cost (100000) is ~2.5 months of surplus and
+  a seed bundle (~17k construction) under half a
+  month: after founding, money binds nothing at this
+  size and expansion pacing is purely pop/build.
+  Larger-city leg (seed D3, month 30): pop 2792, tax
+  135000 + property 1660 - upkeep 15400 = net
+  121260/month, balance 2655531. Net per resident
+  rises (25.5 -> 43.4/month) and upkeep falls to ~11%
+  of revenue: surplus scales faster than population,
+  so money binds even less at scale. No tuning yet
+  [GT]: the balance decision (raise upkeep/
+  construction costs several-fold vs money as a soft
+  constraint by design) is queued with this evidence;
+  it touches deficit/construction tests citywide.
