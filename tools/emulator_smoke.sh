@@ -85,7 +85,7 @@ sleep 2
 # ADR 0018: scripted player tool on relaunch (build 10 homes,
 # district 0); native must accept, queue, and apply it in the
 # live loop. Live tick lines prove the sim advances in real time.
-"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei tool 1 --ei district 0 --ei amount 10 --ei cell_x 5 --ei cell_z 7 --ei cam 1 | tee "$OUT/launch2.log"
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei tool 1 --ei district 0 --ei amount 10 --ei cell_x 5 --ei cell_z 7 --ei cam 1 --ei road_tool 21 --ei road_x0 2 --ei road_z0 20 --ei road_x1 12 --ei road_z1 20 | tee "$OUT/launch2.log"
 grep -q "^Error" "$OUT/launch2.log" && { echo "FAIL am start (relaunch) error"; exit 1; }
 sleep 15
 
@@ -143,8 +143,10 @@ grep -q "astivale pick district=" "$OUT/logcat.txt" \
   || { echo "FAIL district pick not logged"; FAIL=1; }
 grep -q "astivale district info district=" "$OUT/logcat.txt" \
   || { echo "FAIL district pick not logged"; FAIL=1; }
-grep -q "astivale tool applied count=1" "$OUT/logcat.txt" \
-  || { echo "FAIL scripted player tool never applied"; FAIL=1; }
+grep -q "astivale road tool=21 district=0 2,20-12,20 accepted=1" "$OUT/logcat.txt" \
+  || { echo "FAIL scripted road drag not accepted"; FAIL=1; }
+grep -q "astivale tool applied count=2" "$OUT/logcat.txt" \
+  || { echo "FAIL scripted player tools never applied"; FAIL=1; }
 grep -qE "astivale placement scene instances=[1-9]" "$OUT/logcat.txt" \
   || { echo "FAIL placed cell never reached renderer scene"; FAIL=1; }
 grep -q "astivale objective 1:" "$OUT/logcat.txt" \

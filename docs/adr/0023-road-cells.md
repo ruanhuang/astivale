@@ -73,6 +73,10 @@ with occupied/reserved building cells.
   network touches the district edge, scaled by
   coverage (saturates 128 cells) and largest-component
   share; lone edge stub earns ~0 [GT].
+- Slice 3c (local): scripted road drag in emulator
+  smoke via road_tool/road_x0..z1 intent extras through
+  the same nativeRoadTool path as touch; smoke asserts
+  accepted=1 and both scripted tools applied (count=2).
 - Slice 4d (local): road_reading() bundles cells/
   components/access/edge for the district info line
   (access=/edge= appended), so HUD numbers are the

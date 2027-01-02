@@ -216,6 +216,20 @@ class MainActivity : GameActivity() {
                 val accepted = nativePlayerTool(tool, district, amount, cellX, cellZ)
                 Log.i(TAG, "astivale tool intent tool=$tool district=$district amount=$amount cell=$cellX,$cellZ accepted=$accepted")
             }
+            // ADR 0023 slice 3b smoke proof: scripted road
+            // drag via intent extras (same nativeRoadTool
+            // path as the touch drag; native validates).
+            val roadTool = if (savedInstanceState == null)
+                intent?.getIntExtra("road_tool", 0) ?: 0 else 0
+            if (roadTool != 0) {
+                val district = intent?.getIntExtra("district", 0) ?: 0
+                val x0 = intent?.getIntExtra("road_x0", -1) ?: -1
+                val z0 = intent?.getIntExtra("road_z0", -1) ?: -1
+                val x1 = intent?.getIntExtra("road_x1", -1) ?: -1
+                val z1 = intent?.getIntExtra("road_z1", -1) ?: -1
+                val accepted = nativeRoadTool(roadTool, district, x0, z0, x1, z1)
+                Log.i(TAG, "astivale road intent tool=$roadTool district=$district $x0,$z0-$x1,$z1 accepted=$accepted")
+            }
         } catch (t: Throwable) {
             Log.e(TAG, "native tool/speed call failed", t)
         }
