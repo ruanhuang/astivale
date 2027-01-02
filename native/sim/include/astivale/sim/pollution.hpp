@@ -3,14 +3,23 @@
 
 namespace astivale::sim {
 
-// Pollution core (ADR 0011 slices 1-2; derived, no saved state).
-// Jobs emit, green capacity absorbs. Dimensionless so it
-// reads the same at any district size: industrial share =
-// jobs / (homes + jobs) in milliunits, green coverage =
-// green capacity vs residents capped at 1000 (same shape
-// as service coverage). Pollution = industrial share
-// scaled by (1000 - green_coverage/2) / 1000 [GT]: full
-// green coverage halves pollution, never erases industry.
+// Pollution core (ADR 0011 slices 1-2, ADR 0026 slice 8c;
+// derived, no saved state). Jobs emit, green capacity
+// absorbs. Dimensionless so it reads the same at any
+// district size: industrial share = jobs / (homes + jobs)
+// in milliunits, green coverage = green capacity vs
+// residents capped at 1000 (same shape as service
+// coverage). Pollution = industrial share scaled by
+// (1000 - green_coverage/2 - surplus_bonus) / 1000 [GT]:
+// full green coverage halves pollution, and a park-heavy
+// district (green capacity beyond 5x residents) absorbs
+// further -- bonus grows linearly to 250 at green >= 8x
+// residents (slice 8c: before this, green past full
+// coverage bought nothing, so environment capped at 875
+// when jobs == homes with no player lever; a deliberate
+// park-heavy build now lifts that ceiling to 938, still
+// never erasing industry. The 5x threshold keeps routine
+// service sizing on the old curve [GT]).
 // Environment need s_k = green coverage minus half the
 // pollution, clamped [0, 1000] [GT]. All rates hypotheses
 // until playtest. Hostile input fails closed:
@@ -47,9 +56,22 @@ inline PollutionReading pollution_reading(int64_t homes,
     out.green_coverage_milli =
         cov > 1000 ? 1000 : static_cast<int64_t>(cov);
   }
+  int64_t surplus_bonus = 0;
+  if (residents > 0 &&
+      static_cast<__int128>(green_capacity) >
+          static_cast<__int128>(residents) * 5) {
+    // (ratio_milli - 5000) / 12, capped at 250 (ratio 8000).
+    __int128 bonus = (static_cast<__int128>(green_capacity) *
+                          1000 / residents -
+                      5000) /
+                     12;
+    surplus_bonus = bonus > 250 ? 250
+                                : static_cast<int64_t>(bonus);
+  }
   out.pollution_milli = static_cast<int64_t>(
       static_cast<__int128>(out.industrial_share_milli) *
-      (1000 - out.green_coverage_milli / 2) / 1000);
+      (1000 - out.green_coverage_milli / 2 - surplus_bonus) /
+      1000);
   const int64_t env =
       out.green_coverage_milli - out.pollution_milli / 2;
   out.environment_milli = env < 0 ? 0 : (env > 1000 ? 1000 : env);

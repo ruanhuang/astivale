@@ -68,11 +68,15 @@ idle start reaches the D2 gate at month 4 but
 asymptotes below D3 so expansion stays build-driven;
 objective 1 lands at the month-4 D2 gate, objective 2
 needs services + more building as utility dilutes),
-slices 7k-7o objective-4/5 sizing host-verified locally:
+slices 7k-8c objective-4/5/6/7 sizing host-verified:
 per-need pacing (homes/jobs pop/16, services pop/6)
-clears 50000 pop at utility 924 and 100000 at 930,
-holding ~931 to 272952 pop, where uniform rounds decay
-under 600; pace-growth HUD hint surfaces the lesson
+clears 50000 pop at utility 924, 100000 at 930,
+500000 at cycle 21 and 1000000 at cycle 24 (utility
+914) in 3 districts, where uniform rounds decay under
+600; pace-growth/maintain/staff HUD hints surface the
+lessons; admin-overhead sink (36/resident/month above
+50k) bounds late treasury surplus; park-heavy green
+(>5x residents) lifts the environment ceiling
 per-district
 summaries with unemployment, service quality tiers and age
 structure/dependency ratio; cohort age/income bands with

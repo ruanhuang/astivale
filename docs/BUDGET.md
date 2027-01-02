@@ -76,6 +76,24 @@ Monthly step, after wage income assignment:
   migration-utility burden. The levy is a minor lever by
   construction; making it a main revenue leg needs a rate/
   land-value redesign [GT], not a factor tweak.
+- Property-levy redesign sketch (slice 8d, 2027-01-02,
+  design only, no code): the levy already carries a
+  land-value factor (ADR 0012), so the minor-lever
+  problem (7z) is the rate cap and the flat burden, not
+  the base. Candidate: raise the policy cap 10 -> 50/home
+  (megacity levy ceiling 0.56M -> ~28M/month at the
+  default land mix, ~40% of revenue -- a real second
+  leg beside income tax) and re-price burden from flat
+  property_milli/20 (500 milli at today's cap, which
+  forbids using the lever) to burden proportional to
+  levy per resident vs wage income, so a high levy on a
+  rich city costs less utility than the same levy on a
+  poor one. Must probe before implementing: founding
+  A/B at 10/25/50 per home (pop/treasury 12 months) and
+  megacity paced twin at 25/home, exact asserts; reject
+  if founding pop collapses at rates a new player might
+  pick by accident. Shell steps must gain the new range
+  in the same slice or the lever stays unreachable.
 - Not yet: business/consumption taxes, loan principal/
   credit limits, construction queue/time.
 

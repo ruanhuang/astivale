@@ -651,3 +651,28 @@ no intermediate APK to Nam.
   pop and treasury 148M -> 190M cycles 18-24 under
   full build+maintenance. Founding/headless paths
   below threshold unchanged.
+- Slices 7y-8b (pacing/levy/HUD, 2027-01-02, local):
+  7y lean-food twin (food serve/2): food 660, utility
+  869 at cycle 24 vs paced 951/914 -- with 7s
+  double-food at 931/911, paced pop/6 food sizing sits
+  near the staffing optimum. 7z property-levy audit:
+  default levy 7 permille of megacity revenue, policy
+  cap only 73 permille at 500 milli burden -- minor
+  lever by construction, redesign not tweak [GT]
+  (docs/BUDGET.md). 8a jobs-only twin (jobs pop/12):
+  food unchanged 951, pop 1148207, utility 909 < 914 --
+  jobs are a growth/revenue lever, not a service fix.
+  8b policy row gains the palette bar backdrop (it
+  floated transparent over the city in screenshots).
+- Slice 8c (park-heavy environment lever, 2027-01-02,
+  local): green past full coverage bought nothing, so
+  environment capped at 875 when jobs == homes with no
+  player lever. Green capacity beyond 5x residents now
+  absorbs further (bonus to 250 at 8x), lifting that
+  ceiling to 938; routine sizing stays on the old curve
+  (founding/paced exacts unchanged, full test suite
+  green). A broader surplus curve from 1x was tried and
+  rejected this session: it shifted every seeded probe
+  for a routine-sizing gain the staffing pool already
+  prices. Housing ceiling (~836) stays occupancy-priced
+  by design: building homes ahead is the lever [GT].

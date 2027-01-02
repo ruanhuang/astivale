@@ -2220,6 +2220,21 @@ int main() {
            half_green.environment_milli == 313);
     assert(full_green.pollution_milli == 250 &&
            full_green.environment_milli == 875);
+    // Slice 8c: park-heavy green (>5x residents) absorbs
+    // further (bonus to 250 at 8x), lifting the jobs==homes
+    // environment ceiling 875 -> 938; routine surplus at
+    // 3x stays on the old curve, 6.5x sits halfway (bonus
+    // 125, pollution 187, env 907). Surplus never erases
+    // industry and never goes negative.
+    auto triple_green = sim::pollution_reading(1000, 1000, 3000, 1000);
+    auto park_green = sim::pollution_reading(1000, 1000, 6500, 1000);
+    auto huge_green = sim::pollution_reading(1000, 1000, 100000, 1000);
+    assert(triple_green.pollution_milli == 250 &&
+           triple_green.environment_milli == 875);
+    assert(park_green.pollution_milli == 187 &&
+           park_green.environment_milli == 907);
+    assert(huge_green.pollution_milli == 125 &&
+           huge_green.environment_milli == 938);
     assert(full_green.environment_milli >
            half_green.environment_milli);
     auto empty = sim::pollution_reading(0, 0, 0, 0);
@@ -2280,7 +2295,7 @@ int main() {
                                       bare_city.districts());
     assert(g0.size() == 1 && b0.size() == 1);
     assert(b0[0].pollution_milli == 750 &&
-           g0[0].pollution_milli == 375);
+           g0[0].pollution_milli == 312);
     assert(g0[0].environment_milli > b0[0].environment_milli);
     assert(g0[0].utility_milli > b0[0].utility_milli);
     for (int i = 0; i < 3600 * 12; ++i) {
