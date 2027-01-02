@@ -16,7 +16,8 @@ int main() {
   for (const Instance& in : a) {
     if (in.seed == 7u || in.seed == 8u || in.seed == 9u ||
         in.seed == 10u || in.seed == 11u ||
-        in.seed == 12u || in.seed == 13u) {
+        in.seed == 12u || in.seed == 13u ||
+        in.seed == 15u) {
       // Ground tile: backdrop (7/10) or founding plot (8).
       if (in.scale[1] != 0.2f) return 4;
       continue;
@@ -63,7 +64,8 @@ int main() {
       return 43;
     if ((in.seed == 7u || in.seed == 8u || in.seed == 9u ||
          in.seed == 10u || in.seed == 11u ||
-        in.seed == 12u || in.seed == 13u) &&
+        in.seed == 12u || in.seed == 13u ||
+         in.seed == 15u) &&
         in.scale[1] != 0.2f) return 44;
     // Ground seed only as a flat tile (clearing or thinned
     // backdrop); never a standing building.
@@ -130,7 +132,7 @@ int main() {
       if ((inside || inside_d1) && !playable &&
           in.seed != 12u) return 112;
       if (playable && in.seed != 8u && in.seed != 9u &&
-          in.seed != 13u) return 116;
+          in.seed != 13u && in.seed != 15u) return 116;
       if (!inside && !inside_d1 && in.scale[1] <= 1.0f &&
           in.seed != 7u && in.seed != 10u &&
           in.seed != 11u)
@@ -153,15 +155,18 @@ int main() {
     std::printf("scene ground tones 7=%d 10=%d avenue=%d\n",
                 tone7, tone10, avenue11);
     int border12 = 0, checker13 = 0, founding8 = 0;
+    int checker15 = 0;
     for (const Instance& in : v) {
       if (in.seed == 12u) ++border12;
       if (in.seed == 13u) ++checker13;
+      if (in.seed == 15u) ++checker15;
       if (in.seed == 8u) ++founding8;
     }
-    if (border12 < 20 || checker13 < 20 || founding8 < 20)
+    if (border12 < 20 || checker13 < 20 || founding8 < 20 ||
+        checker15 < 20)
       return 125;
-    std::printf("scene plot border=%d checker=%d founding=%d\n",
-                border12, checker13, founding8);
+    std::printf("scene plot border=%d checker=%d/%d founding=%d\n",
+                border12, checker13, checker15, founding8);
     // Backdrop taper: nothing tall beside the clearing;
     // height allowance grows with distance from its edge.
     for (const Instance& in : v) {
@@ -248,7 +253,8 @@ int main() {
                          ccz > 288.0f && ccz < 800.0f;
       if (in_d2) {
         if (in.scale[1] > 1.0f ||
-            (in.seed != 9u && in.seed != 12u)) return 117;
+            (in.seed != 9u && in.seed != 12u &&
+             in.seed != 15u)) return 117;
         ++d2_tiles;
       }
     }
@@ -256,7 +262,8 @@ int main() {
     auto none = make_city_scene(12000, 42, {});
     for (const Instance& in : none)
       if (in.seed == 8u || in.seed == 9u ||
-          in.seed == 12u || in.seed == 13u) return 119;
+          in.seed == 12u || in.seed == 13u ||
+          in.seed == 15u) return 119;
     std::vector<int64_t> hostile(200, -5);
     hostile.push_back(2);
     auto hv = make_city_scene(12000, 42, hostile);
@@ -528,7 +535,7 @@ int main() {
     // Player buildings never carry the backdrop flag or a
     // reserved ground seed (full palette colour in shader).
     for (const auto& bi : built)
-      if ((bi.seed & kBackdropSeedBit) != 0u || bi.seed <= 13u)
+      if ((bi.seed & kBackdropSeedBit) != 0u || bi.seed <= 15u)
         return 121;
     std::printf("footprint ghost ok 2x2=4 amber\n");
   }
@@ -586,6 +593,44 @@ int main() {
     astivale::sim::RoadGrid empty(0);
     if (!make_road_scene(empty, 10).empty()) return 99;
     std::printf("road scene ok cells=9 flat asphalt\n");
+  }
+
+  // Slice 8y street trees: founding cross (127 road cells)
+  // yields 31 trees (every 4th cell, junction once), all
+  // seed 14, canopy inside its road cell, deterministic,
+  // budget-truncated, empty on hostile budget.
+  {
+    astivale::sim::PlacementGrid bg(1);
+    astivale::sim::RoadGrid rg(1);
+    if (!rg.add_segment(bg, 0, 0, 32, 63, 32)) return 140;
+    if (!rg.add_segment(bg, 0, 32, 0, 32, 63)) return 141;
+    auto trees = make_street_tree_scene(rg, 1000);
+    if (trees.size() != 31) return 142;
+    for (const auto& in : trees) {
+      if (in.seed != kTreeSeed || in.scale[0] != 2.4f ||
+          in.scale[2] != 2.4f || in.pos[1] != 0.0f ||
+          (in.scale[1] != 4.8f && in.scale[1] != 6.4f))
+        return 143;
+      const int64_t cx = static_cast<int64_t>(
+          (in.pos[0] + 256.0f) / 8.0f);
+      const int64_t cz = static_cast<int64_t>(
+          (in.pos[2] + 256.0f) / 8.0f);
+      if (!rg.is_road(0, cx, cz) || (cx + cz) % 4 != 0)
+        return 144;
+      if (in.pos[0] < -256.0f || in.pos[0] > 253.6f ||
+          in.pos[2] < -256.0f || in.pos[2] > 253.6f)
+        return 145;
+    }
+    if (scene_checksum(trees) !=
+        scene_checksum(make_street_tree_scene(rg, 1000)))
+      return 146;
+    if (make_street_tree_scene(rg, 5).size() != 5)
+      return 147;
+    if (!make_street_tree_scene(rg, 0).empty()) return 148;
+    astivale::sim::RoadGrid empty(0);
+    if (!make_street_tree_scene(empty, 10).empty())
+      return 149;
+    std::printf("street trees ok n=31 cross deterministic\n");
   }
 
   // ADR 0023 slice 3b: road drag preview core.

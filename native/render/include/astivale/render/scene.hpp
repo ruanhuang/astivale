@@ -190,9 +190,11 @@ inline std::vector<Instance> make_city_scene(
       // carpet in founding screenshots).
       if (!in_playable) {
         in.seed = 12u;
-      } else if (in_founding &&
-                 ((gx / 4u + gz / 4u) % 2u == 1u)) {
-        in.seed = 13u;
+      } else if ((gx / 4u + gz / 4u) % 2u == 1u) {
+        // Slice 8aa: later districts checker too (seed 15,
+        // cooler alt) so district 1+ plots are not one flat
+        // tint beside the founding checker.
+        in.seed = in_founding ? 13u : 15u;
       } else {
         in.seed = in_founding ? 8u : 9u;
       }
@@ -356,10 +358,10 @@ inline std::vector<Instance> make_placement_scene(
                           : 3.2f;
         // Ghost sentinel (seed 7 is the ground tint).
         // Player buildings clear the backdrop bit and never
-        // collide with reserved ground seeds 7/8/9/10/11/12/13.
+        // collide with reserved seeds 7..15 (ground/tree).
         uint32_t player_seed = h & ~kBackdropSeedBit &
                              ~kProjectionSeedBit;
-        if (player_seed <= 13u) player_seed += 16u;
+        if (player_seed <= 15u) player_seed += 16u;
         in.seed = res ? 0xffffffffu : player_seed;
         out.push_back(in);
       }
@@ -397,6 +399,47 @@ inline std::vector<Instance> make_road_scene(
         in.scale[1] = 0.3f;
         in.scale[2] = 8.0f;
         in.seed = kRoadSeed;
+        out.push_back(in);
+      }
+  }
+  return out;
+}
+
+
+// Slice 8y street trees (presentation only): every fourth
+// road cell (x+z divisible by 4, so junctions count once)
+// carries a small green canopy box at a hash-chosen cell
+// corner, breaking the flat asphalt/tan founding frame with
+// modern street greenery. Deterministic order (district,
+// z, x), truncated at max_instances; never mutates roads,
+// no sim/save/hash effect. Seed 14 is the shader tree tint.
+inline constexpr uint32_t kTreeSeed = 14u;
+inline std::vector<Instance> make_street_tree_scene(
+    const sim::RoadGrid& roads, uint32_t max_instances) {
+  std::vector<Instance> out;
+  if (max_instances == 0) return out;
+  out.reserve(max_instances);
+  for (int64_t d = 0; d < roads.district_count(); ++d) {
+    const sim::GridCell cell = sim::spiral_cell(d);
+    const float ox = static_cast<float>(cell.x) * 512.0f - 256.0f;
+    const float oz = static_cast<float>(cell.y) * 512.0f - 256.0f;
+    for (int64_t z = 0; z < sim::kPlacementCellsPerSide; ++z)
+      for (int64_t x = 0; x < sim::kPlacementCellsPerSide; ++x) {
+        if (!roads.is_road(d, x, z) || (x + z) % 4 != 0)
+          continue;
+        if (out.size() >= max_instances) return out;
+        const uint32_t h = hash32(static_cast<uint32_t>(
+            d * 4096 + z * 64 + x) * 2654435761u ^ 0x7ee5u);
+        Instance in{};
+        const float cx = (h & 1u) ? 5.0f : 0.6f;
+        const float cz = (h & 2u) ? 5.0f : 0.6f;
+        in.pos[0] = ox + static_cast<float>(x) * 8.0f + cx;
+        in.pos[1] = 0.0f;
+        in.pos[2] = oz + static_cast<float>(z) * 8.0f + cz;
+        in.scale[0] = 2.4f;
+        in.scale[1] = (h & 4u) ? 6.4f : 4.8f;
+        in.scale[2] = 2.4f;
+        in.seed = kTreeSeed;
         out.push_back(in);
       }
   }

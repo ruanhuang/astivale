@@ -740,3 +740,21 @@ no intermediate APK to Nam.
   8u border + 8v checker are the next contrast lever;
   if they do not separate the playable union, camera
   framing (not more palette) is the following unit.
+- Slices 8y-8aa street greenery + windows (local
+  2027-01-02): 8y street trees (every 4th road cell,
+  seed 14 canopy at a hash corner, founding cross 31
+  trees host-locked, wired after roads in the 1024
+  instance budget); 8z fragment window bands (dark grid
+  per 3.2 m floor / six bays on building side faces,
+  ground/tree/road/ghost excluded); 8aa later-district
+  checker seed 15 (cooler alt, 207 tiles at 12k beside
+  founding checker 240). Presentation only; sim/hash
+  unchanged (seed42 100k pop 2575 hash ddd29064b9f6f239).
+  Shader verdict pending CI screenshot.
+- Slice 8ab screenshot verdict (CI 53310174384,
+  2027-01-02): 8u-8x compile/run on emulator (shell
+  pop=618, save ok, renderer ready, roads=111,
+  projected=299); seed shot HUD/policy readable,
+  checker/border visible but city still reads as a flat
+  carpet -- trees + window bands are the next lever,
+  camera framing after that if still flat.

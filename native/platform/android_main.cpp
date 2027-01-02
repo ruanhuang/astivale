@@ -624,6 +624,17 @@ extern "C" void android_main(struct android_app* app) {
       inst.insert(inst.end(), road_inst.begin(),
                   road_inst.end());
     }
+    // Slice 8y street trees share the same budget, after
+    // roads and before projection (real streets first).
+    size_t tree_count = 0;
+    if (inst.size() < 1024) {
+      auto tree_inst = astivale::render::make_street_tree_scene(
+          sim.roads(),
+          static_cast<uint32_t>(1024 - inst.size()));
+      tree_count = tree_inst.size();
+      inst.insert(inst.end(), tree_inst.begin(),
+                  tree_inst.end());
+    }
     // Projected aggregate houses fill the remaining budget
     // after real placement + roads (real cells always win).
     size_t projected_count = 0;
@@ -652,9 +663,10 @@ extern "C" void android_main(struct android_app* app) {
       inst.insert(inst.end(), ghost.begin(), ghost.end());
     }
     LOGI("astivale placement scene instances=%zu "
-         "preview=%zu roads=%zu projected=%zu occupied=%lld "
-         "reserved=%lld",
-         inst.size(), preview_count, road_count, projected_count,
+         "preview=%zu roads=%zu trees=%zu projected=%zu "
+         "occupied=%lld reserved=%lld",
+         inst.size(), preview_count, road_count, tree_count,
+         projected_count,
          static_cast<long long>(
              sim.placement().total_occupied()),
          static_cast<long long>(
