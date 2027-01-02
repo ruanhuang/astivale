@@ -105,7 +105,10 @@ class MainActivity : GameActivity() {
         PaletteEntry(22, "Demolish road", "Phá đường", 0),
         // ADR 0026 slice 3b: amount 0; native substitutes
         // the expected new district id (see android_main).
-        PaletteEntry(23, "New district", "Quận mới", 0)
+        PaletteEntry(23, "New district", "Quận mới", 0),
+        // ADR 0026 slice 6b: amount 0; native expands only
+        // the missing seed pieces for the selected district.
+        PaletteEntry(24, "Seed district", "Gieo quận", 0)
     )
     private val amountSteps = longArrayOf(10, 50, 100, 500, 1000)
     private var paletteIndex = 0
@@ -137,6 +140,7 @@ class MainActivity : GameActivity() {
         // Expansion has no amount step / target district;
         // the HUD expansion line shows pop needed + cost.
         if (e.tool == 23) return name
+        if (e.tool == 24) return "$name @D$paletteDistrict"
         return "$name x${paletteAmount()} @D$paletteDistrict"
     }
     private val statsTick = object : Runnable {
@@ -485,7 +489,8 @@ class MainActivity : GameActivity() {
         }
         // Tool 23: amount must be 0, district substituted
         // natively with the expected new id.
-        val amount = if (e.tool == 23) 0L else paletteAmount()
+        val amount = if (e.tool == 23 || e.tool == 24) 0L
+            else paletteAmount()
         val target = if (e.tool == 23) 0 else paletteDistrict
         var accepted = false
         if (loadError == null) try {

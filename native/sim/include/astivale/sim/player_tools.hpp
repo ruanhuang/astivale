@@ -40,6 +40,9 @@ enum class PlayerTool : uint32_t {
   kDemolishRoad = 22,    // single cell, make_road_command
   kFoundDistrict = 23,   // ADR 0026: district = expected
                          // new id, amount must be 0
+  kSeedDistrict = 24,    // ADR 0026 slice 6b: amount 0;
+                         // queue expands the seed bundle
+                         // against live sim state at drain
 };
 
 // One tap may queue at most this many units [GT]; larger
@@ -164,6 +167,36 @@ inline std::optional<Command> make_road_command(
   return std::nullopt;
 }
 
+// ADR 0026 slice 6b: seed bundle -> build commands, one
+// per nonzero piece, district-wide (no placement cell).
+// Hostile bundle fields (negative / oversized) are skipped
+// piece by piece; a negative district yields no commands.
+inline std::vector<Command> seed_bundle_commands(
+    const SeedBundle& bundle, int32_t district,
+    uint64_t tick) {
+  std::vector<Command> out;
+  if (district < 0) return out;
+  const struct {
+    int64_t amount;
+    CommandType type;
+  } pieces[] = {
+      {bundle.homes, CommandType::kBuildHomes},
+      {bundle.jobs, CommandType::kAddJobs},
+      {bundle.food, CommandType::kAddFoodCapacity},
+      {bundle.health, CommandType::kAddHealthCapacity},
+      {bundle.education, CommandType::kAddEducationCapacity},
+      {bundle.power, CommandType::kAddPowerCapacity},
+      {bundle.water, CommandType::kAddWaterCapacity},
+  };
+  for (const auto& piece : pieces) {
+    if (piece.amount <= 0 || piece.amount > kMaxToolUnits)
+      continue;
+    out.push_back(
+        Command{tick, piece.type, piece.amount, district});
+  }
+  return out;
+}
+
 // Full maintenance set: budget split evenly across the 7
 // services, remainder to the earliest services, exact sum.
 // Empty when invalid.
@@ -202,6 +235,23 @@ class PlayerCommandQueue {
   bool push_tool(PlayerTool tool, int32_t district,
                  int64_t amount, int32_t cell_x = -1,
                  int32_t cell_z = -1) {
+    if (tool == PlayerTool::kSeedDistrict) {
+      // Slice 6b: stage a marker only; the bundle depends
+      // on live district state, so it expands in
+      // drain_into. A second pending seed for the same
+      // district is rejected (no double-order).
+      if (district < 0 || amount != 0 || cell_x != -1 ||
+          cell_z != -1)
+        return false;
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (pending_.size() + pending_seeds_.size() >=
+          kCapacity)
+        return false;
+      for (int32_t pending : pending_seeds_)
+        if (pending == district) return false;
+      pending_seeds_.push_back(district);
+      return true;
+    }
     if (tool == PlayerTool::kMaintainServices) {
       // Maintenance is district-wide; a cell fails closed.
       if (cell_x != -1 || cell_z != -1) return false;
@@ -232,13 +282,95 @@ class PlayerCommandQueue {
     pending_.push_back(*cmd);
     return true;
   }
+  // Outcome of the most recent seed expansion (slice 6b),
+  // for shell log/HUD evidence; take_* consumes it.
+  struct SeedOutcome {
+    int32_t district = -1;
+    size_t pieces = 0;
+  };
+  std::optional<SeedOutcome> take_seed_outcome() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto out = seed_outcome_;
+    seed_outcome_.reset();
+    return out;
+  }
+
   // Move all staged commands into the sim, stamped with
-  // next_tick. Returns how many were enqueued.
+  // next_tick. Seed markers expand against the sim's live
+  // district summaries first (only missing pieces, never
+  // double-ordered; inhabited/unknown district expands to
+  // zero pieces). Returns how many commands were enqueued.
   size_t drain_into(Sim& sim, uint64_t next_tick) {
     std::vector<Command> staged;
+    std::vector<int32_t> seeds;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       staged.swap(pending_);
+      seeds.swap(pending_seeds_);
+    }
+    for (int32_t district : seeds) {
+      SeedBundle bundle;
+      for (const auto& d : district_summaries(
+               sim.cohorts(), sim.districts(),
+               deficit_austerity_milli(sim.treasury()),
+               &sim.construction_queue())) {
+        if (d.district != district) continue;
+        int64_t queued_kind[12] = {};
+        for (const auto& row :
+             sim.construction_queue().rows) {
+          if (row.district != district || row.kind < 0 ||
+              row.kind > 11)
+            continue;
+          const int64_t left =
+              row.units_total - row.units_done;
+          if (left > 0) queued_kind[row.kind] += left;
+        }
+        const int64_t service_capacity =
+            d.services.food_capacity +
+            d.services.health_capacity +
+            d.services.education_capacity +
+            d.services.leisure_capacity +
+            d.services.safety_capacity +
+            d.services.transport_capacity +
+            d.services.green_capacity;
+        bundle = district_seed_bundle(
+            d.residents, d.homes, d.jobs, service_capacity,
+            queued_kind[0], queued_kind[1],
+            queued_kind[2] + queued_kind[3] +
+                queued_kind[4] + queued_kind[5] +
+                queued_kind[6] + queued_kind[7] +
+                queued_kind[8]);
+        if (d.residents <= 0) {
+          // Refine per piece: the bundle's service gate is
+          // aggregate, so a district with food built but
+          // no power would otherwise skip power/water.
+          auto piece = [](int64_t built, int64_t queued,
+                          int64_t want) {
+            return built <= 0 && queued <= 0 ? want : 0;
+          };
+          bundle.homes = piece(d.homes, queued_kind[0], 500);
+          bundle.jobs = piece(d.jobs, queued_kind[1], 300);
+          bundle.food = piece(d.services.food_capacity,
+                              queued_kind[2], 500);
+          bundle.health = piece(d.services.health_capacity,
+                                queued_kind[3], 500);
+          bundle.education =
+              piece(d.services.education_capacity,
+                    queued_kind[4], 500);
+          bundle.power =
+              piece(d.power_capacity, queued_kind[9], 500);
+          bundle.water =
+              piece(d.water_capacity, queued_kind[10], 500);
+        }
+        break;
+      }
+      auto cmds =
+          seed_bundle_commands(bundle, district, next_tick);
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        seed_outcome_ = SeedOutcome{district, cmds.size()};
+      }
+      for (const Command& c : cmds) staged.push_back(c);
     }
     for (Command& c : staged) {
       c.tick = next_tick;
@@ -251,18 +383,23 @@ class PlayerCommandQueue {
   // Returns how many were dropped.
   size_t clear() {
     std::lock_guard<std::mutex> lock(mutex_);
-    const size_t dropped = pending_.size();
+    const size_t dropped =
+        pending_.size() + pending_seeds_.size();
     pending_.clear();
+    pending_seeds_.clear();
+    seed_outcome_.reset();
     return dropped;
   }
   size_t size() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return pending_.size();
+    return pending_.size() + pending_seeds_.size();
   }
 
  private:
   mutable std::mutex mutex_;
   std::vector<Command> pending_;
+  std::vector<int32_t> pending_seeds_;
+  std::optional<SeedOutcome> seed_outcome_;
 };
 
 }  // namespace astivale::sim

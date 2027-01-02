@@ -2659,6 +2659,69 @@ int main() {
         assert(hostile.homes == 500 && hostile.jobs == 300 &&
                hostile.food == 500);
       }
+      // Seed wiring (slice 6b): bundle -> commands exact,
+      // queue marker expands against live state only for
+      // missing pieces; duplicate pending seed rejected;
+      // inhabited district expands to zero pieces.
+      {
+        sim::SeedBundle bundle;
+        bundle.homes = 500;
+        bundle.power = 500;
+        bundle.water = -1;  // hostile piece skipped
+        const auto cmds =
+            sim::seed_bundle_commands(bundle, 2, 99);
+        assert(cmds.size() == 2);
+        assert(cmds[0].type == sim::CommandType::kBuildHomes &&
+               cmds[0].amount == 500 && cmds[0].district == 2 &&
+               cmds[0].tick == 99);
+        assert(cmds[1].type ==
+               sim::CommandType::kAddPowerCapacity);
+        assert(sim::seed_bundle_commands(bundle, -1, 99)
+                   .empty());
+        // Empty D2 with food already built: seed orders
+        // the other six pieces (power/water included).
+        sim::CohortTable cohorts;
+        cohorts.append_row(0);
+        cohorts.residents[0] = 1000;
+        sim::DistrictTable districts;
+        districts.append_row(0);
+        districts.append_row(1);
+        districts.append_row(2);
+        districts.homes[0] = 1000;
+        districts.food_capacity[2] = 500;
+        auto city = sim::Sim::restore(
+            42, 0, cohorts, districts, 500000, 100, 1000,
+            sim::ConstructionQueue{}, sim::ZoningTable{},
+            sim::PlacementGrid(3), {}, sim::RoadGrid(3), 1);
+        sim::PlayerCommandQueue q;
+        assert(!q.push_tool(sim::PlayerTool::kSeedDistrict,
+                            2, 1));
+        assert(!q.push_tool(sim::PlayerTool::kSeedDistrict,
+                            -1, 0));
+        assert(q.push_tool(sim::PlayerTool::kSeedDistrict,
+                           2, 0));
+        assert(!q.push_tool(sim::PlayerTool::kSeedDistrict,
+                            2, 0));
+        assert(q.size() == 1);
+        assert(q.drain_into(city, 1) == 6);
+        const auto outcome = q.take_seed_outcome();
+        assert(outcome && outcome->district == 2 &&
+               outcome->pieces == 6);
+        assert(!q.take_seed_outcome());
+        city.tick();
+        assert(city.queued_units() ==
+               500 + 300 + 500 * 4);
+        // Inhabited district: zero pieces, no commands.
+        assert(q.push_tool(sim::PlayerTool::kSeedDistrict,
+                           0, 0));
+        assert(q.drain_into(city, 2) == 0);
+        const auto inhabited = q.take_seed_outcome();
+        assert(inhabited && inhabited->pieces == 0);
+        // Unknown district also expands to zero.
+        assert(q.push_tool(sim::PlayerTool::kSeedDistrict,
+                           9, 0));
+        assert(q.drain_into(city, 3) == 0);
+      }
       // Expansion command (ADR 0026 slice 2): founding
       // pair 0+1, pop/treasury gates exact, stale id and
       // nonzero amount fail closed, snapshot keeps row 2.
@@ -3776,7 +3839,7 @@ int main() {
     // and at every amount step (UI can never stage junk).
     sim::ToolPalette pal(2);
     pal.set_city_state(1000, 50000);  // expansion unlocked
-    assert(sim::kPaletteEntryCount == 19);
+    assert(sim::kPaletteEntryCount == 20);
     for (size_t i = 0; i < sim::kPaletteEntryCount; ++i) {
       pal.select(i);
       assert(!pal.selected().label_en.empty());
@@ -3828,7 +3891,7 @@ int main() {
     // gate or when unaffordable, stages district=count/0.
     {
       sim::ToolPalette ep(2);
-      ep.select(sim::kPaletteEntryCount - 1);
+      ep.select(sim::kPaletteEntryCount - 2);
       assert(ep.selected().tool ==
              sim::PlayerTool::kFoundDistrict);
       sim::PlayerCommandQueue q;
@@ -3844,7 +3907,7 @@ int main() {
       assert(q.drain_into(sink, 7) == 1);
       assert(q.size() == 0);
     }
-    std::printf("tool palette ok entries=19 steps=5\n");
+    std::printf("tool palette ok entries=20 steps=5\n");
   }
 
   // ADR 0021 slice 2b: placed build reserves its cell,

@@ -56,6 +56,10 @@ inline constexpr PaletteEntry kPaletteEntries[] = {
     // gates on the live expansion quote (pop + treasury).
     {PlayerTool::kFoundDistrict, "New district",
      "Quận mới", 0},
+    // ADR 0026 slice 6b: amount step ignored; the queue
+    // expands only the missing seed pieces at drain.
+    {PlayerTool::kSeedDistrict, "Seed district",
+     "Gieo quận", 0},
 };
 inline constexpr size_t kPaletteEntryCount =
     sizeof(kPaletteEntries) / sizeof(kPaletteEntries[0]);
@@ -151,13 +155,17 @@ class ToolPalette {
     // selected district, and only while quote allows.
     const bool expand =
         selected().tool == PlayerTool::kFoundDistrict;
+    const bool seed =
+        selected().tool == PlayerTool::kSeedDistrict;
     const bool accepted =
         expand
             ? (selected_enabled() &&
                queue.push_tool(selected().tool,
                                district_count_, 0))
-            : queue.push_tool(selected().tool, district_,
-                              amount());
+            : seed ? queue.push_tool(selected().tool,
+                                     district_, 0)
+                   : queue.push_tool(selected().tool,
+                                     district_, amount());
     if (accepted) {
       ++applied_;
     } else {

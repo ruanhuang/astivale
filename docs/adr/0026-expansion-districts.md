@@ -163,3 +163,16 @@ no intermediate APK to Nam.
   their warm facade matches the tan founding plot, so at
   centred framing (CI 53264650192) they merged into the
   ground plane; screenshot decides.
+- Slice 6b (seed wiring, 2027-01-02): PlayerTool 24
+  kSeedDistrict (amount 0) stages a marker in
+  PlayerCommandQueue; at drain it expands against the
+  live district summary + queued breakdown into one
+  build command per missing piece (seed_bundle_commands,
+  per-piece refinement so food-built-but-no-power still
+  orders power/water). Duplicate pending seed for the
+  same district is rejected; inhabited/unknown districts
+  expand to zero pieces. Palette entry "Seed district" /
+  "Gieo quận" in native + Kotlin mirrors; shell logs
+  "district seeded d=N pieces=M"; smoke seeds D2 after
+  the D2-build launch and greps pieces=6 + the
+  building- hint.

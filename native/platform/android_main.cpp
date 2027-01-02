@@ -729,6 +729,11 @@ extern "C" void android_main(struct android_app* app) {
         const auto expansion_before = sim.last_expansion();
         const size_t applied = g_player_queue.drain_into(
             sim, sim.tick_count() + 1);
+        if (const auto seed =
+                g_player_queue.take_seed_outcome()) {
+          LOGI("astivale district seeded d=%d pieces=%zu",
+               seed->district, seed->pieces);
+        }
         if (applied > 0) {
           g_applied_tools.fetch_add(
               static_cast<int64_t>(applied));

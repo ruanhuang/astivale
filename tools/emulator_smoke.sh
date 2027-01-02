@@ -140,7 +140,18 @@ grep -q "^Error" "$OUT/launch-d2build.log" && { echo "FAIL am start (d2 build) e
 sleep 12
 "$ADB" exec-out screencap -p > "$OUT/screenshot-d2build.png" || true
 "$ADB" logcat -d > "$OUT/logcat-d2build.txt" || true
-# Seventh launch: ADR 0024 slice 2 reset proof. new_city=1
+# Seventh launch: ADR 0026 slice 6b seed proof. D2 has
+# homes built/queued from the sixth launch, so seeding it
+# must order the other six pieces (jobs/food/health/
+# education/power/water) in one tap.
+"$ADB" shell am force-stop "$PKG" || true
+sleep 2
+"$ADB" shell am start -W -n "$PKG/.MainActivity" --ei tool 24 --ei district 2 --ei palette_district 2 | tee "$OUT/launch-seed.log"
+grep -q "^Error" "$OUT/launch-seed.log" && { echo "FAIL am start (seed) error"; exit 1; }
+sleep 12
+"$ADB" exec-out screencap -p > "$OUT/screenshot-seed.png" || true
+"$ADB" logcat -d > "$OUT/logcat-seed.txt" || true
+# Eighth launch: ADR 0024 slice 2 reset proof. new_city=1
 # must clear the store in the live loop and re-found as
 # generation 1 (city=reset), not load generation 5.
 "$ADB" shell am force-stop "$PKG" || true
@@ -230,6 +241,14 @@ grep -q "astivale hud district d=2 info=D2 " "$OUT/logcat-d2build.txt" \
   || { echo "FAIL HUD selected-district info not D2"; FAIL=1; }
 grep -q "hint=build-jobs+services building-homes" "$OUT/logcat-d2build.txt" \
   || { echo "FAIL empty-district seed hint missing"; FAIL=1; }
+grep -q "astivale tool accepted tool=24 district=2 amount=0" "$OUT/logcat-seed.txt" \
+  || { echo "FAIL seed tool not accepted"; FAIL=1; }
+grep -q "astivale district seeded d=2 pieces=6" "$OUT/logcat-seed.txt" \
+  || { echo "FAIL district 2 not seeded with six pieces"; FAIL=1; }
+grep -q "hint=building-homes+jobs+services" "$OUT/logcat-seed.txt" \
+  || { echo "FAIL seed hint did not switch to building"; FAIL=1; }
+[ -s "$OUT/screenshot-seed.png" ] \
+  || { echo "FAIL seed screenshot empty"; FAIL=1; }
 grep -qE "astivale tool save generation=[0-9]+ districts=3" "$OUT/logcat-expansion.txt" \
   || { echo "FAIL founded district not persisted"; FAIL=1; }
 grep -q "astivale city=reset generation=1 saved=1" "$OUT/logcat-reset.txt" \
