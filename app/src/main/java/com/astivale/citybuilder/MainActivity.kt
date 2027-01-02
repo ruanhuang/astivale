@@ -143,14 +143,14 @@ class MainActivity : GameActivity() {
 • Xây nhà ở + việc làm trước, rồi dịch vụ (thực phẩm, y tế, giáo dục, điện, nước...) để dân hài lòng và chuyển đến.
 • Công cụ Đường: kéo trên bản đồ. Quận mới: mở khi đủ dân, sau đó dùng Gieo quận.
 • Nút tốc độ: 1x/2x/4x/tạm dừng. Thuế thu nhập và thuế nhà ở hàng trên.
-• Dòng mục tiêu ở trên cho biết đích tiếp theo; số (+x/tháng) cạnh ngân khố là lãi/lỗ tháng gần nhất; khi lỗ, dòng dự trữ cho biết ngân khố còn đủ mấy tháng, thuế cao quá sẽ đuổi dân.
+• Dòng mục tiêu ở trên cho biết đích tiếp theo; số (+x/tháng) cạnh ngân khố là lãi/lỗ tháng gần nhất; khi lỗ, dòng dự trữ cho biết ngân khố còn đủ mấy tháng, thuế cao quá sẽ đuổi dân; nhà-ở/việc-làm gần 100% là lúc xây thêm nhà/việc.
 • Thành phố tự lưu mỗi tháng trong game. Chạm ? lần nữa để đóng.""" else """How to play Astivale
 • Drag with one finger to pan. Pinch with two fingers to zoom, rotate and tilt. Double-tap zooms in one step.
 • Tap a district to select it. Bottom row: pick a tool, district and amount, then tap Apply.
 • Build homes + jobs first, then services (food, health, education, power, water...) so residents stay content and move in.
 • Road tool: drag on the map. New district unlocks as population grows; then use Seed district.
 • Speed button: 1x/2x/4x/pause. Income and property tax are in the top row.
-• The objective line up top shows the next goal; the (+x/mo) beside the treasury is last month's net; when bleeding, the runway shows how many months the treasury covers, taxes set too high drive residents away.
+• The objective line up top shows the next goal; the (+x/mo) beside the treasury is last month's net; when bleeding, the runway shows how many months the treasury covers, taxes set too high drive residents away; occ/jobs near 100% means build more homes/jobs.
 • The city auto-saves every in-game month. Tap ? again to close."""
     // ADR 0024 slice 2: two-tap new-city confirm; first tap
     // arms for 5 s, second tap inside the window resets.

@@ -181,4 +181,33 @@ inline std::string budget_runway_line(
   return " runway=~" + std::to_string(months) + "mo";
 }
 
+// Slices 8bq/8br capacity fill: housing occupancy and
+// jobs filled as whole percents (floor, capped 999) so
+// the player sees when to build more homes/jobs without
+// dividing pop/homes in their head. Empty when the
+// capacity is zero. Pure presentation, overflow-safe
+// for city-scale values (divide before multiply).
+inline int64_t fill_percent(int64_t used, int64_t cap) {
+  if (cap <= 0 || used <= 0) return 0;
+  const unsigned __int128 pct =
+      (static_cast<unsigned __int128>(used) * 100) /
+      static_cast<unsigned __int128>(cap);
+  return pct > 999 ? 999 : static_cast<int64_t>(pct);
+}
+inline std::string housing_fill_line(
+    int64_t population, int64_t homes,
+    HudLang lang = HudLang::kEn) {
+  if (homes <= 0) return "";
+  return (lang == HudLang::kVi ? " nhà-ở=" : " occ=") +
+         std::to_string(fill_percent(population, homes)) +
+         "%";
+}
+inline std::string jobs_fill_line(
+    int64_t employed, int64_t jobs,
+    HudLang lang = HudLang::kEn) {
+  if (jobs <= 0) return "";
+  return (lang == HudLang::kVi ? " việc-làm=" : " jobs=") +
+         std::to_string(fill_percent(employed, jobs)) + "%";
+}
+
 }  // namespace astivale::sim

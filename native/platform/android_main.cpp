@@ -58,6 +58,9 @@ std::atomic<int64_t> g_live_tick{0};
 std::atomic<int64_t> g_live_population{0};
 std::atomic<int64_t> g_live_treasury{0};
 std::atomic<int64_t> g_live_budget_net{0};  // 8bk last monthly net
+std::atomic<int64_t> g_live_homes{0};  // 8bq occupancy
+std::atomic<int64_t> g_live_jobs{0};  // 8br jobs fill
+std::atomic<int64_t> g_live_employed{0};
 std::atomic<int64_t> g_applied_tools{0};
 // ADR 0024 slice 2: new-city request crosses JNI->sim thread
 // as an atomic; the live loop applies it (clear_all +
@@ -583,6 +586,9 @@ extern "C" void android_main(struct android_app* app) {
   g_live_tick.store(static_cast<int64_t>(sim.tick_count()));
   g_live_population.store(sim.population());
   g_live_treasury.store(sim.treasury());
+  g_live_homes.store(sim.homes());
+  g_live_jobs.store(sim.jobs());
+  g_live_employed.store(sim.employed());
         g_live_budget_net.store(sim.last_budget().net);
   g_district_count.store(static_cast<int64_t>(
       sim.districts().district.size()));
@@ -786,6 +792,9 @@ extern "C" void android_main(struct android_app* app) {
               static_cast<int64_t>(sim.tick_count()));
           g_live_population.store(sim.population());
           g_live_treasury.store(sim.treasury());
+  g_live_homes.store(sim.homes());
+  g_live_jobs.store(sim.jobs());
+  g_live_employed.store(sim.employed());
         g_live_budget_net.store(sim.last_budget().net);
           g_district_count.store(static_cast<int64_t>(
               sim.districts().district.size()));
@@ -923,6 +932,9 @@ extern "C" void android_main(struct android_app* app) {
             static_cast<int64_t>(sim.tick_count()));
         g_live_population.store(sim.population());
         g_live_treasury.store(sim.treasury());
+  g_live_homes.store(sim.homes());
+  g_live_jobs.store(sim.jobs());
+  g_live_employed.store(sim.employed());
         g_live_budget_net.store(sim.last_budget().net);
         g_district_count.store(static_cast<int64_t>(
             sim.districts().district.size()));
@@ -1039,7 +1051,7 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
     std::snprintf(
         buf, sizeof(buf),
         "pop=%lld treasury=%lld (%s)%s speed=%u save=%s %s\n"
-        "frame ms p50=%.1f p95=%.1f tick=%lld tools=%lld%s%s",
+        "frame ms p50=%.1f p95=%.1f tick=%lld tools=%lld%s%s%s%s",
         static_cast<long long>(g_live_population.load()),
         static_cast<long long>(g_live_treasury.load()),
         astivale::sim::budget_trend_line(
@@ -1063,6 +1075,14 @@ Java_com_astivale_citybuilder_MainActivity_nativeGetStats(JNIEnv* env,
         static_cast<double>(f.p95_ms),
         static_cast<long long>(g_live_tick.load()),
         static_cast<long long>(g_applied_tools.load()),
+        astivale::sim::housing_fill_line(
+            g_live_population.load(), g_live_homes.load(),
+            astivale::sim::hud_lang_from_code(
+                g_hud_lang_code.load())).c_str(),
+        astivale::sim::jobs_fill_line(
+            g_live_employed.load(), g_live_jobs.load(),
+            astivale::sim::hud_lang_from_code(
+                g_hud_lang_code.load())).c_str(),
         ready ? "" : "\n", ready ? "" : f.status.data());
   }
   return env->NewStringUTF(buf);

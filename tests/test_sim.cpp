@@ -7937,6 +7937,17 @@ int main() {
     assert(sim::budget_runway_line(7500, -2500,
                                    sim::HudLang::kVi) ==
            " dự trữ ~3 tháng");
+    // Slices 8bq/8br capacity fill.
+    assert(sim::housing_fill_line(618, 1000) == " occ=61%");
+    assert(sim::housing_fill_line(1500, 1000) == " occ=150%");
+    assert(sim::housing_fill_line(10, 0).empty());
+    assert(sim::housing_fill_line(0, 1000) == " occ=0%");
+    assert(sim::jobs_fill_line(300, 300) == " jobs=100%");
+    assert(sim::jobs_fill_line(1, 3) == " jobs=33%");
+    assert(sim::jobs_fill_line(5, 0).empty());
+    assert(sim::housing_fill_line(618, 1000,
+                                  sim::HudLang::kVi) ==
+           " nhà-ở=61%");
     assert(sim::city_date_line(3600 * 25, sim::HudLang::kVi) ==
            "Năm 3 Tháng 2");
     assert(sim::expansion_line(2, 999, 500000,

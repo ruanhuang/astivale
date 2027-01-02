@@ -985,3 +985,11 @@ no intermediate APK to Nam.
   exact host tests (floor/cap/empty cases).
 - Slice 8bp help runway guidance (local 2027-01-02):
   help bullet explains the runway figure (VI/EN).
+- Slice 8bq housing occupancy (local 2027-01-02): HUD
+  frame line appends occ=NN% (VI nhà-ở=) from live
+  pop/homes, pure housing_fill_line with exact tests.
+- Slice 8br jobs fill (local 2027-01-02): HUD frame
+  line appends jobs=NN% (VI việc-làm=) from live
+  employed/jobs, pure jobs_fill_line with exact tests.
+- Slice 8bs help capacity guidance (local 2027-01-02):
+  help bullet explains occ/jobs near 100% (VI/EN).
